@@ -1,4 +1,4 @@
-"""Build one tiny synthetic field with every device and decoder."""
+"""Build one tiny synthetic field serially and with every device and decoder."""
 
 import json
 import os
@@ -81,8 +81,12 @@ class PipelineTest(unittest.TestCase):
             )
             (tmp / "movers.json").write_text(json.dumps([mover | dict(ve=0.01, vn=0)]))
             outputs = {}
-            for device in ("cpu", "metal"):
-                for decoder in ("astropy", "native"):
+            # The standalone V9 process is the serial reference, with no driver.
+            for device in ("serial", "cpu", "metal"):
+                for decoder in ("astropy", "native")[: 1 if device == "serial" else 2]:
+                    driver = [str(HERE / "v10_process.py")]
+                    if device == "serial":
+                        driver = []
                     out = tmp / f"{device}_{decoder}"
                     code = out / "code"
                     shutil.copytree(
@@ -98,7 +102,7 @@ class PipelineTest(unittest.TestCase):
                         [
                             sys.executable,
                             "-B",
-                            str(HERE / "v10_process.py"),
+                            *driver,
                             str(code / "s2_process.py"),
                             "--fakes-file",
                             str(tmp / "movers.json"),
@@ -109,20 +113,22 @@ class PipelineTest(unittest.TestCase):
                         check=False,
                     )
                     self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                    profile = json.loads((out / "profile.json").read_text())
-                    self.assertEqual(
-                        (profile["device"], profile["decoder"]), (device, decoder)
-                    )
-                    # A declined file would silently compare astropy with itself.
-                    stage = f"{decoder}_decode_and_mask"
-                    self.assertEqual(profile["calls"][stage], 9)
+                    if driver:
+                        profile = json.loads((out / "profile.json").read_text())
+                        self.assertEqual(
+                            (profile["device"], profile["decoder"]), (device, decoder)
+                        )
+                        # A declined file would silently compare astropy with itself.
+                        stage = f"{decoder}_decode_and_mask"
+                        self.assertEqual(profile["calls"][stage], 9)
                     outputs[device, decoder] = (out / "nightly_fakes1.npz").read_bytes()
                     with np.load(out / "nightly_fakes1.npz") as z:
                         self.assertEqual(len(z["mjd"]), 5)
                         snr = z["psi"] / np.sqrt(np.maximum(z["phi"], 1e-9))
                         self.assertGreater((z["phi"] > 0).mean(), 0.5)
                         self.assertGreater(snr.max(), 5)
-            first = outputs["cpu", "astropy"]
+            self.assertEqual(len(outputs), 5)
+            first = outputs["serial", "astropy"]
             for key, data in outputs.items():
                 self.assertTrue(data == first, key)
 

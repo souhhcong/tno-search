@@ -208,6 +208,21 @@ json.dump(fakes, open(os.path.join(WORK, "fakes.json"), "w"), indent=1)
 P = np.exp(-((np.arange(-8, 9)[None, :]) ** 2 + (np.arange(-8, 9)[:, None]) ** 2) / (2 * sig_pix**2))
 P /= P.sum()
 sumP2 = float((P**2).sum())
+
+
+def each(work, items, threads):
+    """Independent steps in order, concurrently under the V10 driver."""
+    if not prep:
+        return [work(x) for x in items]
+
+    def timed(x):
+        tick(None)
+        return work(x)
+
+    with ThreadPoolExecutor(threads) as pool:
+        return list(pool.map(timed, items))
+
+
 nights = {}
 for band in sorted(set(x["band"] for x in exps)):
     bx = [x for x in exps if x["band"] == band]
@@ -221,28 +236,45 @@ for band in sorted(set(x["band"] for x in exps)):
     tick("template")
     tsig = 1.4826 * np.nanmedian(np.abs(tmpl - np.nanmedian(tmpl)))
     starmask = ndimage.binary_dilation(tmpl > 30 * tsig, iterations=int(3 / PIX))
-    for x in bx:
+    tick("star_mask")
+
+    def difference(x):
         d = x.pop("img")        # reuse the memory, a block holds gigabytes of exposures
         d -= tmpl
         d[starmask] = np.nan
         s = 1.4826 * np.nanmedian(np.abs(d - np.nanmedian(d)))
+        tick("differences")
+        return d, s
+
+    for x, (d, s) in zip(bx, each(difference, bx, 6)):
         nights.setdefault(int(np.floor(x["mjd"] - 0.625)), []).append((x["mjd"], d, s, band))
-    tick("differences")
+    tick("differences_wall")
     print(f"band {band}: {len(bx)} exps over {nn} nights; masked {starmask.mean():.1%} around bright stars")
 
-out_mjd, psis, phis = [], [], []
-for n in sorted(nights):
-    lst = nights[n]
-    D = np.stack([d for _, d, _, _ in lst])
-    w = np.array([1 / s**2 for _, _, s, _ in lst])[:, None, None] * np.isfinite(D)
+
+
+def coadd(D, sigma):
+    """Inverse-variance mean and variance of one night's exposures."""
+    w = np.array([1 / s**2 for s in sigma])[:, None, None] * np.isfinite(D)
     Dz = np.nan_to_num(D)
     mean = (Dz * w).sum(0) / np.maximum(w.sum(0), 1e-12)
-    if len(lst) >= 3:   # clip per-exposure outliers (cosmic rays, artefacts) at 5 sigma
+    if len(D) >= 3:   # clip per-exposure outliers (cosmic rays, artefacts) at 5 sigma
         resid = np.abs(Dz - mean) * np.sqrt(w)
         w = w * (resid < 5)
     wsum = w.sum(0)
     comb = (Dz * w).sum(0) / np.maximum(wsum, 1e-12)
-    var = np.where(wsum > 0, 1 / np.maximum(wsum, 1e-12), np.inf)
+    return comb, np.where(wsum > 0, 1 / np.maximum(wsum, 1e-12), np.inf)
+
+
+def combine(n):
+    """Matched-filter maps of one night."""
+    lst = nights[n]
+    # Pixels are independent here. Strips keep the double-precision work in cache.
+    rows = 64 if prep else NY
+    strips = [coadd(np.stack([d[y:y+rows] for _, d, _, _ in lst]), [s for _, _, s, _ in lst])
+              for y in range(0, NY, rows)]
+    comb, var = (np.concatenate(a) for a in zip(*strips))
+    del strips
     tick("coadd")
     # pixel noise is correlated after resampling+smoothing; rescale var empirically below
     ok = np.isfinite(var)
@@ -258,12 +290,18 @@ for n in sorted(nights):
     scale = 1.4826 * np.median(np.abs(snr[m] - np.median(snr[m])))
     psi /= scale**2   # = inflating var by scale^2: SNR -> SNR/scale, flux psi/phi unchanged
     phi /= scale**2
-    mjd = float(np.mean([t for t, _, _, _ in lst]))
-    out_mjd.append(mjd)
-    psis.append(psi.astype(np.float32))
-    phis.append(phi.astype(np.float32))
+    result = float(np.mean([t for t, _, _, _ in lst])), psi.astype(np.float32), phi.astype(np.float32)
     tick("normalize")
-    print(f"night {n}: {len(lst)} exps ({''.join(sorted(b for *_, b in lst))}), noise rescale {scale:.2f}", flush=True)
+    return *result, scale
+
+
+out_mjd, psis, phis = [], [], []
+for n, (mjd, psi, phi, scale) in zip(sorted(nights), each(combine, sorted(nights), 4)):
+    out_mjd.append(mjd)
+    psis.append(psi)
+    phis.append(phi)
+    print(f"night {n}: {len(nights[n])} exps ({''.join(sorted(b for *_, b in nights[n]))}), noise rescale {scale:.2f}", flush=True)
+tick("combine_wall")
 
 tag = f"_fakes{NFAKE}" if NFAKE else ""
 if EXPORT:

@@ -1,5 +1,7 @@
 # TNO search progress
 
+- [V10.3 combination](scripts/V10_3.md) — parallel differences and nightly coadds. The full chain takes 33.9 seconds per E1 tile, down from 42.6, with byte-identical maps and about 3 GB peak memory. 73 tests passed. E2 remains reserved.
+
 - [V10.2 decoding](scripts/V10_2.md) — native FITS decoding with six workers. 58.13 to 28.92 seconds across two E1 tiles and S1, with byte-identical maps, candidates and evaluations. Metal failures now retry once and then stop instead of moving to the CPU. 73 tests passed, including real GPU checks. E2 remains reserved.
 
 - [V10.1 preparation](scripts/V10_1.md) — 108.88 to 60.95 seconds across two E1 tiles and S1. Maps, candidate files and recovery reports were byte-identical, with 215/360 injections recovered and 210 full-track matches. 59 tests passed. E2 remains reserved.
