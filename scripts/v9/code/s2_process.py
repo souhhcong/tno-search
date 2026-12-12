@@ -104,11 +104,14 @@ def process_exposure(entry):
         with fits.open(fi) as f:
             ph = f[0].header
             h = f[1].header
-            data = f[1].data.astype(np.float32)
-        if os.path.exists(fm):
-            with fits.open(fm) as f:
-                data[f[1].data != 0] = np.nan
-        tick("decode_and_mask")
+            tick("image_header")
+            data = prep.read(fi, fm) if prep else None
+            if data is None:
+                data = f[1].data.astype(np.float32)
+                if os.path.exists(fm):
+                    with fits.open(fm) as g:
+                        data[g[1].data != 0] = np.nan
+                tick("astropy_decode_and_mask")
         zp = ph.get("MAGZERO") or h.get("MAGZERO")
         if zp is None:
             continue

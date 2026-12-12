@@ -9,12 +9,14 @@ import numpy as np
 
 
 class MetalError(RuntimeError):
-    pass
+    code = None
 
 
 def check(code):
     if code:
-        raise MetalError(f"Metal preparation failed ({code})")
+        exc = MetalError(f"Metal preparation failed ({code})")
+        exc.code = code
+        raise exc
 
 
 class Backend:

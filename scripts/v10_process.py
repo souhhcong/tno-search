@@ -11,12 +11,16 @@ from collections import Counter
 from pathlib import Path
 
 import numpy as np
+from logged import alert
 from scipy import ndimage
+
+RESTARTED = "V10_METAL_RESTARTED"
 
 
 class Preparation:
-    def __init__(self, backend=None):
+    def __init__(self, backend=None, decoder=None):
         self.backend = backend
+        self.decoder = decoder
         self.local = threading.local()
         self.lock = threading.Lock()
         self.seconds = Counter()
@@ -30,6 +34,14 @@ class Preparation:
                 self.seconds[stage] += elapsed
                 self.calls[stage] += 1
         self.local.previous = now
+
+    def read(self, image, mask):
+        """Masked native pixels, or None to use the astropy reference path."""
+        if not self.decoder:
+            return None
+        data = self.decoder.read(image, mask)
+        self.tick("native_decode_and_mask" if data is not None else "native_declined")
+        return data
 
     def project(self, *args):
         from resample import project
@@ -77,7 +89,23 @@ def select_backend(mode):
     except (OSError, RuntimeError, subprocess.CalledProcessError) as exc:
         if mode == "metal":
             raise
-        print("Using CPU preparation because Metal is unavailable", exc, flush=True)
+        alert(f"Using CPU preparation because Metal is unavailable: {exc}")
+        return None
+
+
+def select_decoder(mode):
+    if mode not in ("auto", "astropy", "native"):
+        raise ValueError("V10_DECODE must be auto, astropy or native")
+    if mode == "astropy":
+        return None
+    from v10_decode import Decoder
+
+    try:
+        return Decoder()
+    except (OSError, RuntimeError, subprocess.CalledProcessError) as exc:
+        if mode == "native":
+            raise
+        alert(f"Using astropy decoding because the native build failed: {exc}")
         return None
 
 
@@ -86,7 +114,9 @@ def main():
     sys.path.insert(0, str(entry.parent))
     start = time.perf_counter()
     mode = os.getenv("V10_PREP", os.getenv("V10_DEVICE", "auto"))
-    prep = Preparation(select_backend(mode))
+    # Forced CPU preparation stays on the astropy reference path by default.
+    decode = os.getenv("V10_DECODE", "astropy" if mode == "cpu" else "auto")
+    prep = Preparation(select_backend(mode), select_decoder(decode))
     setup = time.perf_counter() - start
     from v10_prep_gpu import MetalError
 
@@ -95,17 +125,21 @@ def main():
             str(entry), init_globals=dict(preparation=prep), run_name="__main__"
         )
     except MetalError as exc:
-        if mode != "auto":
+        # One retry on Metal in a fresh process, so no partial maps survive.
+        # A repeated failure stops the build instead of hiding it on the CPU.
+        if os.getenv(RESTARTED):
+            alert(f"Metal failed again, stopping. V10_PREP=cpu avoids it: {exc}")
             raise
-        # Restart in a fresh process to avoid mixing stages or retaining maps.
-        print("Restarting preparation on CPU", exc, flush=True)
+        alert(f"Metal failed during preparation, restarting it on Metal: {exc}")
         os.execve(
             sys.executable,
             [sys.executable, "-B", __file__, str(entry), *sys.argv[1:]],
-            dict(os.environ, V10_PREP="cpu"),
+            dict(os.environ, V10_PREP="metal", **{RESTARTED: "1"}),
         )
     report = dict(
         device="metal" if prep.backend else "cpu",
+        decoder="native" if prep.decoder else "astropy",
+        metal_restarted=bool(os.getenv(RESTARTED)),
         setup=setup,
         seconds=prep.seconds,
         calls=prep.calls,

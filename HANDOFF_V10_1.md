@@ -1,5 +1,7 @@
 # TNO search handoff · 12 December 2026
 
+**Update:** the FITS experiment proposed below is done, see [V10.2](scripts/V10_2.md). It also replaced the mid-run CPU fallback with one Metal retry.
+
 V10.1 is complete. No pending benchmark or download needs resuming. The job instructions in [HANDOFF.md](HANDOFF.md) are historical.
 
 ## Start here

@@ -6,6 +6,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from logged import alert
+
 
 def main():
     entry = Path(sys.argv.pop(1)).resolve()
@@ -21,14 +23,18 @@ def main():
             and sys.platform == "darwin"
             and os.uname().machine == "arm64"
         ):
-            from v10_gpu import grid_search
+            from v10_gpu import Unavailable, grid_search
 
             try:
                 return grid_search(*args, **kwargs)
-            except (RuntimeError, OSError, subprocess.CalledProcessError) as exc:
+            except (Unavailable, OSError, subprocess.CalledProcessError) as exc:
                 if device == "metal":
                     raise
-                print("Falling back to CPU", exc, flush=True)
+                alert(f"Searching on CPU because Metal is unavailable: {exc}")
+            except RuntimeError as exc:
+                # Each call sets up Metal again. A second failure propagates.
+                alert(f"Metal failed during the grid search, retrying: {exc}")
+                return grid_search(*args, **kwargs)
         return cpu(*args, **kwargs)
 
     fast_stack.search = dispatch

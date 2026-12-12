@@ -10,6 +10,10 @@ import numpy as np
 ARC = np.degrees(1.0) * 3600
 
 
+class Unavailable(RuntimeError):
+    """Metal could not be set up, as opposed to failing during a search."""
+
+
 def checked(code):
     if code:
         raise RuntimeError(
@@ -114,7 +118,9 @@ def library(shader, prefix=b""):
     code = prefix + source.with_name(shader).read_bytes()
     if shader == "v10_score.metal":
         code += source.with_name("v10_motion.metal").read_bytes()
-    checked(m.setup(code))
+    status = m.setup(code)
+    if status:
+        raise Unavailable(f"Metal setup failed ({status})")
     return m
 
 

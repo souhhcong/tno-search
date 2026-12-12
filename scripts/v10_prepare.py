@@ -2,10 +2,10 @@
 
 import os
 import shutil
-import subprocess
 import sys
 from pathlib import Path
 
+import logged
 import v9_search as v9
 from cross_archive import ROOT as CROSS
 from cross_archive import read
@@ -51,21 +51,18 @@ def prepare(tile, seed):
             cfg = code / "fields.py"
             cfg.write_text(cfg.read_text() + f"\nOUT = {str(dest)!r}\n")
             print("Injecting", dest, flush=True)
-            with (dest / "prepare.log").open("w") as log:
-                subprocess.run(
-                    [
-                        sys.executable,
-                        "-B",
-                        str(PROCESS),
-                        str(code / "s2_process.py"),
-                        "--fakes-file",
-                        str(folder / "fakes.json"),
-                    ],
-                    env=dict(os.environ, S2_PREP_THREADS="3"),
-                    stdout=log,
-                    stderr=subprocess.STDOUT,
-                    check=True,
-                )
+            logged.run(
+                [
+                    sys.executable,
+                    "-B",
+                    str(PROCESS),
+                    str(code / "s2_process.py"),
+                    "--fakes-file",
+                    str(folder / "fakes.json"),
+                ],
+                dest / "prepare.log",
+                env=dict(os.environ, S2_PREP_THREADS="6"),
+            )
             if read(dest / "fakes.json") != read(folder / "fakes.json"):
                 raise ValueError("inconsistent injection")
             (dest / "done").touch()

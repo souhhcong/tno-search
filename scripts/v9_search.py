@@ -4,10 +4,10 @@ import argparse
 import json
 import os
 import shutil
-import subprocess
 import sys
 from pathlib import Path
 
+import logged
 from validated_search import FIELDS
 
 FIELDS = dict(
@@ -60,14 +60,16 @@ def run(
     def step(cmd, *args):
         hook = {"stack": stack_driver, "process": process_driver}.get(cmd)
         driver = [str(hook)] if hook else []
-        with (work / (cmd + ".log")).open("w") as stream:
-            subprocess.run(
-                [sys.executable, "-B", *driver, str(code / f"s2_{cmd}.py"), *args],
-                env=dict(os.environ, S2_THREADS="8", S2_PREP_THREADS="3"),
-                stdout=stream,
-                stderr=subprocess.STDOUT,
-                check=True,
-            )
+        logged.run(
+            [sys.executable, "-B", *driver, str(code / f"s2_{cmd}.py"), *args],
+            work / (cmd + ".log"),
+            # The V10 driver decodes without the GIL, so it can use more workers.
+            env=dict(
+                os.environ,
+                S2_THREADS="8",
+                S2_PREP_THREADS="6" if process_driver else "3",
+            ),
+        )
 
     if cached:
         src = Path(cached)

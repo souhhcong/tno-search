@@ -3,9 +3,9 @@
 import hashlib
 import os
 import shutil
-import subprocess
 import sys
 
+import logged
 import numpy as np
 from cross_archive import RAW, ROOT, read, save
 from v9_search import SOURCE
@@ -44,6 +44,8 @@ MAP_EXTENT = {cfg["extent"]!r}
         "v10_prep.m",
         "v10_prep.metal",
         "v10_interpolate.c",
+        "v10_decode.py",
+        "v10_decode.c",
     ):
         signature.update(driver.with_name(name).read_bytes())
     for src in inputs(cfg["plan"]):
@@ -68,14 +70,11 @@ MAP_EXTENT = {cfg["extent"]!r}
         SOURCE, code, dirs_exist_ok=True, ignore=shutil.ignore_patterns("__pycache__")
     )
     (code / "fields.py").write_text(settings)
-    with (folder / "prepare.log").open("w") as log:
-        subprocess.run(
-            [sys.executable, "-B", str(driver), str(code / "s2_process.py")],
-            check=True,
-            stdout=log,
-            stderr=subprocess.STDOUT,
-            env=dict(os.environ, S2_PREP_THREADS="3"),
-        )
+    logged.run(
+        [sys.executable, "-B", str(driver), str(code / "s2_process.py")],
+        folder / "prepare.log",
+        env=dict(os.environ, S2_PREP_THREADS="6"),
+    )
     with np.load(dest) as z:
         if (
             read(folder / "fakes.json")
