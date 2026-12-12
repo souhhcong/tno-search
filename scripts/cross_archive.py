@@ -11,8 +11,9 @@ from field_search import Field
 ROOT = Path("data/cross_season")
 RAW = ROOT / "raw"
 CACHE = Path("data/candidate_a")
-# The archive is slow per connection and refuses more than 8 on each of 3 servers.
-WORKERS = 22
+# The archive refuses more than 8 connections per server. It has 3 servers, but
+# all requests can land on one of them, so 22 in total led to failed downloads.
+WORKERS = 8
 CHUNK = 3
 
 

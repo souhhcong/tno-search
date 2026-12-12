@@ -42,7 +42,7 @@ Run on 12 December 2026 for the seven frozen E1 candidates. None linked and noth
 - Depth was adequate. A source at the 2016 discovery flux would score about 7 to 11 on the correct 2015 and 2017 trajectory. Discovery fluxes are biased high, so this is optimistic.
 - This lowers confidence in the candidates without excluding them. The search linked 88 of 135 eligible simulated movers correctly. The 2014 and 2018 result is weak evidence, because only 5 of 115 simulated movers passed on an unrefined trajectory.
 
-The final run used `.venv/bin/python -B scripts/cross_season.py` on a complete cache. Repeating it reused every map and gave identical outputs. The archive refuses more than eight connections per server across three servers, so cross_archive.py uses 22 workers. Direct downloads from Europe ran at 1 to 2 MB/s. A Phoenix VPN exit peaked at 39 MB/s and settled near 7 MB/s.
+The final run used `.venv/bin/python -B scripts/cross_season.py` on a complete cache. Repeating it reused every map and gave identical outputs. The archive refuses more than eight connections per server across three servers. That run used 22 workers. Later requests often landed on one server and failed, so cross_archive.py now uses 8. Direct downloads from Europe ran at 1 to 2 MB/s. A Phoenix VPN exit peaked at 39 MB/s and settled near 7 MB/s.
 
 [Report](../../data/cross_season/REPORT.md) · [Results](../../data/cross_season/results.json)
 

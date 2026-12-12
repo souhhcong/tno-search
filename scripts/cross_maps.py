@@ -44,6 +44,7 @@ MAP_EXTENT = {cfg["extent"]!r}
         "v10_prep.m",
         "v10_prep.metal",
         "v10_interpolate.c",
+        "v10_combine.c",
         "v10_decode.py",
         "v10_decode.c",
     ):

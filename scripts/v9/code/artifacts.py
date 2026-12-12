@@ -3,17 +3,33 @@
 import numpy as np
 
 
-def mask_impulses(image, fwhm):
+def local_maxima(image, cut):
+    y, x = np.nonzero(image[3:-3, 3:-3] > cut)
+    y, x = y + 3, x + 3
+    core = image[y, x]
+    local = np.ones(len(y), bool)
+    for dy in (-1, 0, 1):
+        for dx in (-1, 0, 1):
+            local &= image[y + dy, x + dx] <= core
+    return y[local], x[local]
+
+
+def sky(image):
+    """Median and robust noise of a calibrated CCD."""
+    sample = image[::9, ::9]
+    median = np.nanmedian(sample)
+    return median, 1.4826 * np.nanmedian(np.abs(sample - median))
+
+
+def mask_impulses(image, fwhm, maxima=None, level=None):
     # Do not classify poorly sampled stars or masked neighborhoods.
     if not np.isfinite(fwhm) or fwhm < 2.8:
         return 0
-    sample = image[::9, ::9]
-    median = np.nanmedian(sample)
-    noise = 1.4826 * np.nanmedian(np.abs(sample - median))
+    median, noise = level or sky(image)
     if not np.isfinite(noise) or noise <= 0:
         return 0
-    y, x = np.nonzero(image[3:-3, 3:-3] > median + 10 * noise)
-    y, x = y + 3, x + 3
+    # Only a local maximum can pass below, so drop the rest before cutting stamps.
+    y, x = (maxima or local_maxima)(image, median + 10 * noise)
     size = 0
     # Compare nearby flux with the core on both axes. A thin column or
     # a single-pixel strike lacks the support of a seeing-limited source.

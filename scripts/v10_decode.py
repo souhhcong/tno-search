@@ -138,35 +138,55 @@ class Decoder:
             lib = self.lib = ct.CDLL(str(out))
         p, n = ct.c_void_p, ct.c_int64
         lib.decode_ccd.argtypes = [p, p, n, p, p, n, ct.c_int, ct.c_int, ct.c_int, n, p]
+        lib.decode_window.argtypes = [p, p, n, p, p, n, *[ct.c_int] * 3, n]
+        lib.decode_window.argtypes += [*[ct.c_int] * 4, p]
         if lib.decode_setup():
             raise RuntimeError("dither sequence")
 
-    def read(self, image, mask=None):
-        """Masked float32 pixels, or None if astropy should read this CCD."""
+    def open(self, image, mask=None):
+        """Shape and a window decoder for a CCD, or None if astropy should read it.
+
+        The decoder takes (x0, x1, y0, y1) and the address of a packed float32
+        window. It returns whether the rows were valid.
+        """
         try:
             shape, table, heap, get = tiles(image, IMAGE, "PB")
             block, dither = get("ZVAL1"), get("ZDITHER0")
             if not all(type(v) is int and v > 0 for v in (block, dither)):
                 raise Unsupported("compression settings")
             flags = (None, None, 0)
+            keep = None
             if mask and os.path.exists(mask):
                 mshape, mtable, mheap, _ = tiles(mask, MASK, "PI")
                 if mshape != shape:
                     raise Unsupported("mask shape")
                 flags = (mtable.ctypes.data, mheap.ctypes.data, mheap.size)
+                keep = mtable, mheap
         except Unsupported:
             return None
         ny, nx = shape
+
+        def decode(window, address, _keep=keep):
+            return not self.lib.decode_window(
+                table.ctypes.data,
+                heap.ctypes.data,
+                heap.size,
+                *flags,
+                nx,
+                ny,
+                block,
+                dither,
+                *window,
+                address,
+            )
+
+        return shape, decode
+
+    def read(self, image, mask=None):
+        """Masked float32 pixels, or None if astropy should read this CCD."""
+        found = self.open(image, mask)
+        if found is None:
+            return None
+        shape, decode = found
         out = np.empty(shape, np.float32)
-        code = self.lib.decode_ccd(
-            table.ctypes.data,
-            heap.ctypes.data,
-            heap.size,
-            *flags,
-            nx,
-            ny,
-            block,
-            dither,
-            out.ctypes.data,
-        )
-        return None if code else out
+        return out if decode((0, shape[1], 0, shape[0]), out.ctypes.data) else None

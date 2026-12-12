@@ -4,7 +4,8 @@ from scipy import ndimage
 
 SIGMA = 0.8
 
-def project(data, source, target, shape, prep=None):
+def mesh(source, target, shape):
+    """Source coordinates on sparse knots, and the output positions between them."""
     def knots(n):
         return np.unique(np.r_[np.arange(0,n,32),n-1])
     h,w = shape
@@ -15,6 +16,10 @@ def project(data, source, target, shape, prep=None):
         raise ValueError("invalid CCD mesh")
     gy = np.interp(np.arange(h),y,np.arange(len(y)))
     gx = np.interp(np.arange(w),x,np.arange(len(x)))
+    return v,u,gy,gx
+
+def project(data, source, target, shape, prep=None):
+    v,u,gy,gx = mesh(source,target,shape)
     if prep and prep.backend:
         coords = prep.backend.mesh(v, u, gy, gx)
     else:
