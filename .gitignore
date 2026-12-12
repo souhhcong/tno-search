@@ -1,0 +1,21 @@
+# Data, downloads and results (about 85 GB). Includes all candidate records.
+/data/
+
+# Contains exact positions and motions of unpublished candidates. Keep local.
+/scripts/make_outreach_summary.py
+
+# Environment, caches and compiled libraries
+.venv/
+__pycache__/
+*.pyc
+.ruff_cache/
+.ipynb_checkpoints/
+*.so
+*.dylib
+*.o
+*.air
+*.metallib
+.DS_Store
+.env
+.env.*
+.claude/settings.local.json
