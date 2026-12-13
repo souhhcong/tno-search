@@ -8,7 +8,8 @@ The detector is **not ready for production data**. Do not start new full-field d
 
 - Baseline to beat: `v10_baseline`.
 - `v14_klip_paco` looked better on the fields it was built on, then failed on X2 and C1 (157 vs 160 of 300 fakes at the matched 5-false-alarm cutoff). Do not promote it.
-- The multi-season search (`v13_multiseason`) is the strongest lead. It beats the single-season baseline by about 0.38 mag on the tuning tile (five seasons) and 0.33 mag on X2 (three seasons).
+- **`v13_d180` passed its frozen validation on X2 `t-03+02` on 13 December 2026** (371 against 302 of 600 fakes, 0.37 mag deeper). Next is the evaluation step. It is still not cleared for production.
+- The multi-season search (`v13_multiseason`) is the version it grew from. It beats the single-season baseline by about 0.38 mag on the tuning tile (five seasons) and 0.33 mag on X2 (three seasons).
 - The local-noise step (`v13_local`) helped on the tuning tile but not on X2, and missed its validation by one fake.
 
 ## The loop: tune, validate, evaluate
@@ -64,7 +65,7 @@ Only the clean map and anti-parallax were checked for false alarms (best peak 7.
 
 ### `v13_d180`: 180–2000 AU, accuracy and speed (13 December 2026)
 
-Same 600 fakes (250–2000 AU), shuffles and tile as above, run with `tile5.py run --dmin 180`. Not validated yet.
+Same 600 fakes (250–2000 AU), shuffles and tile as above, run with `tile5.py run --dmin 180`. Validation 2 below passed.
 
 | Version | Cutoff at 5 false alarms/deg² | Fakes found | At zero false alarms | 50% depth | Clean tile | Shuffled tile |
 |---|---|---|---|---|---|---|
@@ -72,6 +73,8 @@ Same 600 fakes (250–2000 AU), shuffles and tile as above, run with `tile5.py r
 | **`v13_d180`** | **8.29** | **466 (+5, −6)** | **466 (+7, −5)** | **25.39** | **1.1 s** | **1.2 s** |
 
 Neither shows a clean-sky peak above its cutoff. The linker now ranks paths on the 2015 and 2017 nights first, then scores the best 1,024 per seed on all other-season nights.
+
+At 180–250 AU, which the 600 fakes do not cover, the old version finds 402 and the new one 396 of 573 fakes (+19, −25, p = 0.45), each at its own cutoff. No loss is proven, but up to about 3% is possible. By magnitude, the new version finds 171 of 188 at 20–23, 116 of 125 at 23–24, 99 of 126 at 24–25 and 10 of 134 at 25–26. These fakes were added to the finished maps with a round star shape, which is an easier test than fakes in the raw images.
 
 Faster settings that lost fakes, so do not retry them as they are: fewer paths per seed plus a higher starting cutoff (0.65 s, 459 found), a 1.5″ starting grid (446), wider merging of starting points (456), and re-ranking on the coarse map before the fine check (460). Refining the starting points at full resolution does not reduce their velocity error.
 
@@ -94,6 +97,20 @@ Code and criteria were frozen first (`data/bench/validate_x2_t-03+02/freeze.json
 Repeat runs of the GPU linker differ by about 1 fake in 150, cause unknown.
 
 The maps with fakes for both tiles were deleted to save space. `tile5.py build` recreates them in about 5 minutes.
+
+### Validation 2: X2 `t-03+02`, `v13_d180`, 13 December 2026 — passed
+
+Code and criteria were frozen first (`data/bench/validate_x2_t-03+02_d180/freeze.json`). 600 new fakes at 250–2000 AU, three seasons, run once with `tile5.py --tile x2_d180`.
+
+| Search | Cutoff at 5 false alarms/deg² | Fakes found | At zero false alarms | 50% depth | Clean-sky peaks | Clean tile |
+|---|---|---|---|---|---|---|
+| `v10_baseline` | 6.98 | 302 | 291 | 24.56 | 1 | 2.3 s |
+| **`v13_d180`** | **8.25** | **371 (+73, −4)** | **358 (+69, −2)** | **24.93** | **0** | **1.1 s** |
+
+- Another 300 fakes at 180–250 AU were reported only, because `v10_baseline` does not search there: `v13_d180` finds 172, with 50% depth 24.72.
+- This is the second validation on this tile, with new fakes but the same images and the same night shuffles. Nothing was tuned on it. Use a different tile for the next validation.
+
+The maps with fakes were deleted to save space. `tile5.py build --tile x2_d180` recreates them in about 6 minutes.
 
 The exact evaluation tiles in each field have not been picked yet. Pick them before looking at any results.
 

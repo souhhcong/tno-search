@@ -51,6 +51,9 @@ class Tile:
     seeds: tuple[int, ...]
     folder: str
     frozen: bool = False
+    near_seeds: tuple[int, ...] = ()  # extra rounds at 180-250 AU, reported but not part of the verdict
+    new: str = "v13_local"  # the version being validated
+    d_min: float = 250.0  # nearest distance that version searches
 
 
 TILES = {
@@ -66,6 +69,13 @@ TILES = {
         "overnight/x2/field/tiles/t-03+02/raw",
         (("15_17", "overnight/seasons/wide_x2_t-03+02_1/t-03+02_1_adjacent.json", "overnight/seasons/x2/raw"),),
         (20280201, 20280202, 20280203, 20280204), "validate_x2_t-03+02", frozen=True,
+    ),
+    "x2_d180": Tile(
+        "x2", "t-03+02", 35.16167273120349, -6.078766666666667,
+        "overnight/x2/field/tiles/t-03+02/raw",
+        (("15_17", "overnight/seasons/wide_x2_t-03+02_1/t-03+02_1_adjacent.json", "overnight/seasons/x2/raw"),),
+        (20280301, 20280302, 20280303, 20280304), "validate_x2_t-03+02_d180", frozen=True,
+        near_seeds=(20280305, 20280306), new="v13_d180", d_min=180.0,
     ),
 }
 LO, HI = 57680.0, 57724.0
@@ -169,10 +179,10 @@ def build(d_min: float = 250.0) -> None:
         mjds=np.array([p[1]["mjd_obs"] for p in plans], dtype=float),
         bands=[p[1]["ifilter"][0] for p in plans],
         mag_range=MAG_RANGE,
-        dist_range=(float(d_min), 2000.0),
     )
-    for seed in (0, *SEEDS):
-        truth = draw_population(n=N_FAKES if seed else 0, seed=seed, **common)
+    for seed in (0, *SEEDS, *T.near_seeds):
+        dist = (180.0, 250.0) if seed in T.near_seeds else (float(d_min), 2000.0)
+        truth = draw_population(n=N_FAKES if seed else 0, seed=seed, dist_range=dist, **common)
         for layer in LAYERS:
             out = maps_path(seed, layer)
             if out.is_file():
@@ -286,7 +296,7 @@ def run_single(name: str = "v10_baseline", detector: str = "v10", transform=None
     (ROOT / "runs" / name).mkdir(parents=True, exist_ok=True)
     go("clean", clean)
     go("anti", clean, anti=True)
-    for seed in SEEDS:
+    for seed in (*SEEDS, *T.near_seeds):
         maps = prepared(seed)
         go(f"fakes_{seed}", maps)
         if transform is not None:
@@ -315,7 +325,7 @@ def run_multi(name: str = "v13_multiseason", transform=None, d_min: float = 250.
         cands = run_v13(layers, anti, d_min=d_min)
         save(name, part, cands, time.perf_counter() - t0)
 
-    for seed in SEEDS:
+    for seed in (*SEEDS, *T.near_seeds):
         go(f"fakes_{seed}", prepared(seed))
     clean = prepared(0)
     go("clean", clean)
@@ -328,10 +338,10 @@ def run_multi(name: str = "v13_multiseason", transform=None, d_min: float = 250.
         ])
 
 
-def fake_rows() -> list[dict]:
+def fake_rows(seeds: tuple[int, ...] | None = None) -> list[dict]:
     """Truth for all rounds, with the nights and seasons that really saw each fake."""
     rows = []
-    for seed in SEEDS:
+    for seed in SEEDS if seeds is None else seeds:
         base = ROOT / f"round_{seed}"
         seen: dict[int, set[int]] = {}
         for layer in LAYERS:
@@ -354,9 +364,9 @@ def score(name: str) -> tuple[list[dict], dict]:
     def cands(part: str) -> list[dict]:
         return json.loads((folder / f"{part}.json").read_text())["candidates"]
 
-    rows = fake_rows()
-    found = {seed: cands(f"fakes_{seed}") for seed in SEEDS}
-    for f in rows:
+    rows, near = fake_rows(), fake_rows(T.near_seeds)
+    found = {seed: cands(f"fakes_{seed}") for seed in (*SEEDS, *T.near_seeds)}
+    for f in (*rows, *near):
         best = max((c["score"] for c in found[f["seed"]]
                     if np.hypot(c["e0"] - f["e0"], c["n0"] - f["n0"]) < MATCH_ARCSEC), default=None)
         f["best_score"] = f["best_track_score"] = best
@@ -364,12 +374,19 @@ def score(name: str) -> tuple[list[dict], dict]:
     covered = json.loads((ROOT / "runs" / "v10_baseline" / "covered.json").read_text())
     area = (1 + SHUFFLES) * covered * BOX_AREA_DEG2
     clean = [c["score"] for c in cands("clean")]
-    ops = {}
+    ops, near_ops = {}, {}
     for op, target in OPS:
         thr, far, n = far_threshold(ctrl, area, target)
-        ops[op] = _summarize_pooled_op(rows, thr, far, n, sum(s > thr for s in clean))
+        above = sum(s > thr for s in clean)
+        ops[op] = _summarize_pooled_op(rows, thr, far, n, above)
+        if near:
+            near_ops[op] = _summarize_pooled_op(near, thr, far, n, above)
     seconds = json.loads((folder / "clean.json").read_text())["seconds"]
-    return rows, dict(ctrl_area_deg2=round(area, 3), seconds_per_tile=seconds, operating_points=ops)
+    rep = dict(ctrl_area_deg2=round(area, 3), seconds_per_tile=seconds, operating_points=ops)
+    if near:
+        rep["near_180_250"] = near_ops
+        (folder / "fakes_near.json").write_text(json.dumps(near))
+    return rows, rep
 
 
 NAMES = ("v10_baseline", "v13_multiseason", "v10_local", "v13_local")
@@ -382,12 +399,28 @@ CRITERIA = {
 }
 
 
+CRITERIA_D180 = {
+    "deeper_than_single": "v13_d180 finds more fakes than v10_baseline at far_5, one-sided paired p < 0.05",
+    "useful_depth": "v13_d180 is at least 0.10 mag deeper (m50) than v10_baseline at far_5",
+    "clean_sky": "v13_d180 has at most one clean-sky peak above its far_5 cutoff",
+    "note": "Judged on the 250-2000 AU fakes, the range both searches cover. "
+            "The 180-250 AU rounds are reported and do not affect the verdict.",
+}
+
+
+def searches() -> tuple[str, ...]:
+    """Versions that must have run before a verdict is given."""
+    return NAMES if T.new == "v13_local" else ("v10_baseline", T.new)
+
+
 def protocol() -> dict:
     files = [*sorted((REPO_ROOT / "scripts" / "bench").glob("*")), *sorted((REPO_ROOT / "scripts" / "v9" / "code").glob("*")),
              *sorted((REPO_ROOT / "scripts").glob("v10_*")), *sorted((REPO_ROOT / "scripts").glob("fast_stack.py"))]
     return dict(
         tile=f"{T.field}/{TILE}", seeds=list(SEEDS), fakes_per_seed=N_FAKES, mag_range=list(MAG_RANGE), shuffles=SHUFFLES,
-        shuffle_seed=SHUFFLE_SEED, match_arcsec=MATCH_ARCSEC, searches=list(NAMES), criteria=CRITERIA,
+        shuffle_seed=SHUFFLE_SEED, match_arcsec=MATCH_ARCSEC, searches=list(searches()),
+        criteria=CRITERIA if T.new == "v13_local" else CRITERIA_D180,
+        **(dict(near_seeds=list(T.near_seeds), d_min=T.d_min) if T.near_seeds else {}),
         sha256={str(f.relative_to(REPO_ROOT)): hashlib.sha256(f.read_bytes()).hexdigest()
                 for f in files if f.suffix in (".py", ".c", ".m", ".metal")},
     )
@@ -409,14 +442,16 @@ def check_frozen() -> None:
 
 def verdict(out: dict) -> dict:
     d = {n: r["operating_points"] for n, r in out["detectors"].items()}
-    new, base, plain = d["v13_local"], d["v10_baseline"], d["v13_multiseason"]
+    new, base = d[T.new], d["v10_baseline"]
     hits = lambda x, op: x[op]["overall"]["hits"]  # noqa: E731
     checks = dict(
         deeper_than_single=hits(new, "far_5") > hits(base, "far_5") and new["far_5"]["p"] < 0.05,
         useful_depth=new["far_5"]["m50"] - base["far_5"]["m50"] >= 0.10,
-        noise_step_helps_or_is_harmless=all(hits(new, op) >= hits(plain, op) - 3 for op in ("far_5", "zero_ctrl")),
         clean_sky=new["far_5"]["clean_above"] <= 1,
     )
+    if T.new == "v13_local":
+        plain = d["v13_multiseason"]
+        checks["noise_step_helps_or_is_harmless"] = all(hits(new, op) >= hits(plain, op) - 3 for op in ("far_5", "zero_ctrl"))
     return dict(checks=checks, passed=all(checks.values()))
 
 
@@ -433,7 +468,7 @@ def report(names: tuple[str, ...] = ("v10_baseline", "v13_multiseason")) -> dict
             rep["operating_points"][op] |= dict(gained=gained, lost=lost, p=float(p))
         out["detectors"][n] = rep
         (ROOT / "runs" / n / "fakes.json").write_text(json.dumps(rows))
-    if set(NAMES) <= set(names):
+    if set(searches()) <= set(names):
         out["verdict"] = verdict(out)
     (ROOT / "report.json").write_text(json.dumps(out, indent=1))
     print(f"{out['tile']}: {out['fakes']} fakes, controls {base['ctrl_area_deg2']} deg2")
@@ -442,6 +477,9 @@ def report(names: tuple[str, ...] = ("v10_baseline", "v13_multiseason")) -> dict
             o = rep["operating_points"][op]
             print(f"{op:10s}{n:18s} thr {o['threshold']:6.3f}  ctrl {o['ctrl_fp']:2d}  clean {o['clean_above']:2d}  "
                   f"hits {o['overall']['hits']:3d}  m50 {o['m50']}  +{o['gained']} -{o['lost']} p={o['p']:.2g}")
+    for n, rep in out["detectors"].items():
+        for op, o in rep.get("near_180_250", {}).items():
+            print(f"180-250 AU {op:10s}{n:18s} hits {o['overall']['hits']:3d}/{o['overall']['total']}  m50 {o['m50']}")
     if "verdict" in out:
         print(json.dumps(out["verdict"], indent=1))
     return out
@@ -464,6 +502,11 @@ if __name__ == "__main__":
         freeze()
     elif action == "build":
         build(d_min=args.dmin)
+    elif action == "run" and T.new != "v13_local":
+        if T.frozen and (ROOT / "runs").exists():
+            raise SystemExit("this validation has already been run; it runs once")
+        run_single()
+        run_multi(T.new, d_min=T.d_min)
     elif action == "run" and args.dmin != 250.0:
         tag = f"v13_d{int(round(args.dmin))}" + ("_local" if args.local else "")
         if args.local:
