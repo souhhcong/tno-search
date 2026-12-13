@@ -1,6 +1,8 @@
 """Run E1 cross-season follow-up from the project root. Offline unless --fetch."""
 
 import argparse
+import concurrent.futures as cf
+import threading
 
 import numpy as np
 from astropy.time import Time
@@ -157,6 +159,44 @@ def report(results):
     (ROOT / "REPORT.md").write_text("\n".join(lines) + "\n")
 
 
+def _run_stage(stage, plan, jobs, allow_fetch, parser, evaluate_fn):
+    missing = sum(not f.is_file() for f in inputs(plan))
+    print(stage, len(plan), "exposures, missing", missing, "files", flush=True)
+    if missing:
+        if not allow_fetch:
+            parser.error("incomplete cache, run with --fetch")
+        if len(jobs) > 1:
+            manifests = {
+                job["name"]: list(
+                    inputs(read(ROOT / f"{job['name']}_{stage}.json")["plan"])
+                )
+                for job in jobs
+            }
+            priority = {f.name for f in manifests[jobs[0]["name"]]}
+            pending = list(jobs)
+            futures = {}
+            lock = threading.Lock()
+            with cf.ThreadPoolExecutor(1) as eval_pool:
+
+                def dispatch():
+                    with lock:
+                        ready = [
+                            j
+                            for j in pending
+                            if all(f.is_file() for f in manifests[j["name"]])
+                        ]
+                        for j in ready:
+                            pending.remove(j)
+                            futures[j["name"]] = eval_pool.submit(evaluate_fn, j)
+
+                dispatch()
+                fetch(plan, on_done=dispatch, priority=priority)
+                dispatch()
+                return [futures[j["name"]].result() for j in jobs]
+        fetch(plan)
+    return [evaluate_fn(job) for job in jobs]
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument(
@@ -166,6 +206,16 @@ def main():
         "--plan", action="store_true", help="Show missing files without building maps"
     )
     p.add_argument("--adjacent-only", action="store_true")
+    p.add_argument(
+        "--linked-reserve",
+        action="store_true",
+        help="Only fetch and evaluate reserve years for candidates that linked in adjacent",
+    )
+    p.add_argument(
+        "--narrow-reserve",
+        action="store_true",
+        help="Use a 38\" fixed-track reserve box instead of the full 50\"/yr corridor (faster, may shift scores by ~0.05)",
+    )
     args = p.parse_args()
     if not (ROOT / "inventory.json").exists():
         if not args.fetch:
@@ -175,22 +225,30 @@ def main():
         p.error(
             "E1 inputs changed, archive the previous cross_season folder before restarting"
         )
-    stages = ["adjacent"] if args.adjacent_only else ["adjacent", "reserve"]
-    for stage in stages:
-        path = ROOT / (stage + ".json")
-        plan = read(path) if path.exists() else prepare(stage == "reserve")
-        missing = sum(not f.is_file() for f in inputs(plan))
-        print(stage, len(plan), "exposures, missing", missing, "files", flush=True)
-        if missing and not args.plan:
-            if not args.fetch:
-                p.error("incomplete cache, run with --fetch")
-            fetch(plan)
+    adj_path = ROOT / "adjacent.json"
+    adj_plan = read(adj_path) if adj_path.exists() else prepare(False)
     if args.plan:
+        missing = sum(not f.is_file() for f in inputs(adj_plan))
+        print("adjacent", len(adj_plan), "exposures, missing", missing, "files", flush=True)
+        if not args.adjacent_only:
+            res_path = ROOT / "reserve.json"
+            if res_path.exists():
+                res_plan = read(res_path)
+            elif args.narrow_reserve:
+                jobs = read(ROOT / "queue.json")
+                trajs = {j["name"]: j["q"] for j in jobs if j["tier"] == 0}
+                res_plan = prepare(True, trajectories=trajs, write=False)
+            else:
+                res_plan = prepare(True, write=False)
+            missing = sum(not f.is_file() for f in inputs(res_plan))
+            print("reserve", len(res_plan), "exposures, missing", missing, "files", flush=True)
         return
     jobs = read(ROOT / "queue.json")
+    adj_results = _run_stage(
+        "adjacent", adj_plan, jobs, args.fetch, p, lambda job: evaluate(job, "adjacent")
+    )
     results = []
-    for job in jobs:
-        a = evaluate(job, "adjacent")
+    for job, a in zip(jobs, adj_results, strict=True):
         row = dict(
             job,
             adjacent=a,
@@ -199,17 +257,50 @@ def main():
         if a["accepted"]:
             row["status"] = "Link for review"
         results.append(row)
-    if "reserve" in stages:
-        for row in results:
-            if row["tier"] != 0:
-                continue
-            a = row["adjacent"]
-            b = evaluate(row, "reserve", a)
-            row["reserve"] = b
-            if a["accepted"] and b["accepted"]:
-                row["status"] = "Review both stages"
-            elif b["accepted"]:
-                row["status"] = "Review reserve only"
+    if not args.adjacent_only:
+        reserve_rows = [
+            row
+            for row in results
+            if row["tier"] == 0
+            and (not args.linked_reserve or row["adjacent"]["accepted"])
+        ]
+        if reserve_rows:
+            res_path = ROOT / "reserve.json"
+            if res_path.exists():
+                res_plan = read(res_path)
+            else:
+                names = (
+                    {row["name"] for row in reserve_rows}
+                    if args.linked_reserve
+                    else None
+                )
+                if args.narrow_reserve:
+                    trajs = {
+                        row["name"]: (
+                            row["adjacent"]["q"]
+                            if row["adjacent"]["accepted"]
+                            else row["q"]
+                        )
+                        for row in reserve_rows
+                    }
+                    res_plan = prepare(True, trajectories=trajs, names=names)
+                else:
+                    res_plan = prepare(True, trajectories=None, names=names)
+            res_results = _run_stage(
+                "reserve",
+                res_plan,
+                reserve_rows,
+                args.fetch,
+                p,
+                lambda row: evaluate(row, "reserve", row["adjacent"]),
+            )
+            for row, b in zip(reserve_rows, res_results, strict=True):
+                a = row["adjacent"]
+                row["reserve"] = b
+                if a["accepted"] and b["accepted"]:
+                    row["status"] = "Review both stages"
+                elif b["accepted"]:
+                    row["status"] = "Review reserve only"
     if args.adjacent_only:
         save(ROOT / "adjacent_results.json", results)
     else:
