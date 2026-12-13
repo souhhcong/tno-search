@@ -8,6 +8,8 @@ season, and every path is carried back to the same reference date before the lis
 
 from __future__ import annotations
 
+import math
+
 import numpy as np
 
 from bench import v13_gpu
@@ -41,7 +43,7 @@ def reaches_box(se, sn, up, uq, slope_norm, s_hat, p_hat, par_ref, dt_ref, box, 
 
 
 def link_from(layers, season, anti, seed_thr, seeds_per_arcmin2, tile_ra, tile_dec, ref_mjd, box, tol=1.5,
-              d_min: float = DEFAULT_D_MIN, d_max: float = DEFAULT_D_MAX) -> list[dict]:
+              d_min: float = DEFAULT_D_MIN, d_max: float = DEFAULT_D_MAX, reuse_pyramid: bool = False) -> list[dict]:
     anchor = _season(layers, season)
     if anchor is None or len(anchor.mjd) < 3:
         return []
@@ -49,11 +51,23 @@ def link_from(layers, season, anti, seed_thr, seeds_per_arcmin2, tile_ra, tile_d
     ref_s = float(ref_mjd) if abs(np.mean(anchor.mjd) - ref_mjd) < 60 else 0.5 * float(anchor.mjd.min() + anchor.mjd.max())
     kw = dict(anti_parallax=anti, tile_ra=tile_ra, tile_dec=tile_dec, ref_mjd=ref_mjd)
     dt_ref = float(ref_mjd - ref_s)
+    unit = lambda mjd: _offsets_custom(np.atleast_1d(mjd), ref_s, 1 / 500, (0.0, 0.0), **kw) * 500.0  # noqa: E731
+    par_ref = unit(ref_mjd)[0]
     if dt_ref == 0.0:
         seed_box = box
     else:
         h, w = anchor.psi.shape[1:]
-        seed_box = ((-0.5 * w * anchor.pix, 0.5 * w * anchor.pix), (-0.5 * h * anchor.pix, 0.5 * h * anchor.pix))
+        half_e, half_n = 0.5 * w * anchor.pix, 0.5 * h * anchor.pix
+        v_esc_max = ESC * (inv_max ** 1.5)
+        drift = v_esc_max * abs(dt_ref) + 20.0
+        par_e = (inv_min * par_ref[0], inv_max * par_ref[0])
+        par_n = (inv_min * par_ref[1], inv_max * par_ref[1])
+        seed_box = (
+            (max(-half_e, box[0][0] - max(par_e) - drift), min(half_e, box[0][1] - min(par_e) + drift)),
+            (max(-half_n, box[1][0] - max(par_n) - drift), min(half_n, box[1][1] - min(par_n) + drift)),
+        )
+        if seed_box[0][1] <= seed_box[0][0] or seed_box[1][1] <= seed_box[1][0]:
+            return []
     area = (seed_box[0][1] - seed_box[0][0]) * (seed_box[1][1] - seed_box[1][0]) / 3600.0
     seeds = _extract_anchor_seeds(anchor, list(range(len(anchor.mjd))), seed_thr, int(seeds_per_arcmin2 * area), ref_s=ref_s,
                                   peak_size=3, step=2, tol=tol, box_e=seed_box[0], box_n=seed_box[1],
@@ -61,7 +75,6 @@ def link_from(layers, season, anti, seed_thr, seeds_per_arcmin2, tile_ra, tile_d
     if not seeds:
         return []
 
-    unit = lambda mjd: _offsets_custom(np.atleast_1d(mjd), ref_s, 1 / 500, (0.0, 0.0), **kw) * 500.0  # noqa: E731
     d = anchor.mjd - ref_s
     slope = (d[:, None] * unit(anchor.mjd)).sum(0) / float((d * d).sum())
     slope_norm = float(np.hypot(*slope))
@@ -70,7 +83,6 @@ def link_from(layers, season, anti, seed_thr, seeds_per_arcmin2, tile_ra, tile_d
     se, sn, inv, start = (np.array([s[k] for s in seeds]) for k in ("e", "n", "inv_d", "score"))
     u = np.array([[s["ve"], s["vn"]] for s in seeds]) + inv[:, None] * slope
     up, uq = u @ s_hat, u @ p_hat
-    par_ref = unit(ref_mjd)[0]
     if dt_ref != 0.0:
         k = reaches_box(se, sn, up, uq, slope_norm, s_hat, p_hat, par_ref, dt_ref, box,
                         inv_min=inv_min, inv_max=inv_max)
@@ -87,7 +99,8 @@ def link_from(layers, season, anti, seed_thr, seeds_per_arcmin2, tile_ra, tile_d
         np.concatenate([np.full(len(L.mjd), i) for i, L in enumerate(layers)]).astype(np.int32),
         np.concatenate([np.arange(len(L.mjd)) for L in layers]).astype(np.int32),
         [L.psi for L in layers], [L.phi for L in layers], np.array([L.origin_e for L in layers], np.float32),
-        np.array([L.origin_n for L in layers], np.float32), np.array([L.pix for L in layers], np.float32), cap=CAP,
+        np.array([L.origin_n for L in layers], np.float32), np.array([L.pix for L in layers], np.float32),
+        cap=CAP, reuse_pyramid=reuse_pyramid,
     )
     e0, n0 = e + inv * par_ref[0] + ve * dt_ref, n + inv * par_ref[1] + vn * dt_ref
     (be0, be1), (bn0, bn1) = box
@@ -100,17 +113,44 @@ def link_from(layers, season, anti, seed_thr, seeds_per_arcmin2, tile_ra, tile_d
 def merge(cands: list[dict], radius: float = MERGE) -> list[dict]:
     """Keep the best path within the radius on the reference date."""
     cands = sorted(cands, key=lambda c: (-c["score"], c["e0"], c["n0"]))
-    xy = np.array([[c["e0"], c["n0"]] for c in cands]).reshape(-1, 2)
-    kept, kxy = [], np.empty((len(cands), 2))
-    for c, p in zip(cands, xy):
-        if not kept or (np.hypot(*(kxy[: len(kept)] - p).T) >= radius).all():
-            kxy[len(kept)] = p
+    grid: dict[tuple[int, int], list[tuple[float, float]]] = {}
+    r2 = radius * radius
+    inv_r = 1.0 / radius
+    kept: list[dict] = []
+    for c in cands:
+        e0, n0 = c["e0"], c["n0"]
+        cx = math.floor(e0 * inv_r)
+        cy = math.floor(n0 * inv_r)
+        hit = False
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                pts = grid.get((cx + dx, cy + dy))
+                if not pts:
+                    continue
+                for ke, kn in pts:
+                    de = e0 - ke
+                    dn = n0 - kn
+                    if de * de + dn * dn < r2:
+                        hit = True
+                        break
+                if hit:
+                    break
+            if hit:
+                break
+        if not hit:
             kept.append(c)
+            grid.setdefault((cx, cy), []).append((e0, n0))
     return kept
 
 
 def search(layers, anti=False, anchors=ANCHORS, seed_thr=4.2, seeds_per_arcmin2=260, *, tile_ra, tile_dec, ref_mjd,
            box=((-300.0, 300.0), (-300.0, 300.0)), d_min: float = DEFAULT_D_MIN, d_max: float = DEFAULT_D_MAX) -> list[dict]:
-    return merge([c for a in anchors
-                  for c in link_from(layers, a, anti, seed_thr, seeds_per_arcmin2, tile_ra, tile_dec, ref_mjd, box,
-                                     d_min=d_min, d_max=d_max)])
+    out = []
+    built = False
+    for a in anchors:
+        got = link_from(layers, a, anti, seed_thr, seeds_per_arcmin2, tile_ra, tile_dec, ref_mjd, box,
+                        d_min=d_min, d_max=d_max, reuse_pyramid=built)
+        if got:
+            built = True
+            out.extend(got)
+    return merge(out)

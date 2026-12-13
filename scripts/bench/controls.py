@@ -80,19 +80,16 @@ def _exec_detector(
 
     cpu_search = fast_stack.search
     if detector_name == "v10":
-        device = os.getenv("V10_DEVICE", "auto")
+        device = os.getenv("V10_DEVICE", "metal")
 
         def dispatch(*args, **kwargs):
-            if device == "metal" or (
-                device == "auto" and sys.platform == "darwin" and os.uname().machine == "arm64"
-            ):
+            if device != "cpu":  # a GPU failure stops the run; it never moves to the CPU
                 from v10_gpu import Unavailable, grid_search, scan_library
 
                 try:
                     return grid_search(*args, floor=4.99, **kwargs)
                 except (Unavailable, OSError, subprocess.CalledProcessError):
-                    if device == "metal":
-                        raise
+                    raise
                 except RuntimeError:
                     scan_library.cache_clear()
                     return grid_search(*args, floor=4.99, **kwargs)
@@ -112,7 +109,7 @@ def _exec_detector(
 
 
 DETECTORS: dict[str, str] = {
-    "v10": "V10 Metal-accelerated shift-and-stack (auto CPU fallback)",
+    "v10": "V10 Metal-accelerated shift-and-stack",
     "v9_cpu": "V9 CPU shift-and-stack",
     "v11_dist": "V10 + analytical distance-stratified trials calibration (Idea #5)",
     "v11_llr": "Redescending outlier-mixture LLR replacing CAP=+-4 & binary chi2 (Idea #2A)",

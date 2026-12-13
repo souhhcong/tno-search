@@ -21,6 +21,7 @@ sys.path.insert(0, str(Path("scripts").resolve()))
 sys.path.insert(0, str(CODE))
 (HERE/"tmp").mkdir(exist_ok=True)
 os.environ["TMPDIR"] = str((HERE/"tmp").resolve())
+os.environ.setdefault("V10_DEVICE", "metal")  # stop if the GPU fails, never fall back to the CPU
 
 import field_search as fs  # noqa: E402
 from archive_pool import ArchivePool  # noqa: E402

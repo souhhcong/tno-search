@@ -233,7 +233,7 @@ def run_v13(layers: list, anti: bool = False, d_min: float = 250.0) -> list[dict
     return search_5season_v13(
         three_layers(layers), anti_parallax=anti, tile_ra=RA, tile_dec=DEC, ref_mjd=REF,
         box_e=(-300.0, 300.0), box_n=(-300.0, 300.0), max_seeds=SEEDS_PER_ARCMIN2 * 100,
-        d_min=d_min,
+        d_min=d_min, device="gpu",
     )
 
 

@@ -1,6 +1,8 @@
 #include <math.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
 
 #define TOP_K 24
 
@@ -349,4 +351,233 @@ void link_seed_batch(
         out_n_val[i] = best_nv;
         out_n_seas[i] = best_ns;
     }
+}
+
+static inline int is_finite_f32(float x) {
+    uint32_t u;
+    memcpy(&u, &x, sizeof(u));
+    return (u & 0x7f800000u) != 0x7f800000u;
+}
+
+static int cmp_double(const void *a, const void *b) {
+    double da = *(const double *)a;
+    double db = *(const double *)b;
+    return (da > db) - (da < db);
+}
+
+static double median_sorted(const double *a, int n) {
+    if (n <= 0) return 0.0;
+    if (n & 1) return a[n >> 1];
+    return 0.5 * (a[(n >> 1) - 1] + a[n >> 1]);
+}
+
+void refine_and_vet_batch(
+    int n_cands,
+    const double *cand_score, const double *cand_e0, const double *cand_n0,
+    const double *cand_dist_au, const double *cand_ve, const double *cand_vn,
+    int n_nights, const float *dt_all, const float *par_e, const float *par_n,
+    const int *layer_id, const int *night_in_layer,
+    int n_layers, const float **psis, const float **phis,
+    const int *hs, const int *ws,
+    const float *orig_es, const float *orig_ns, const float *pixs,
+    double cap, double box_e0, double box_e1, double box_n0, double box_n1,
+    int use_bg_slack, double bg_slack,
+    int use_mad_slack, double mad_slack,
+    int uncapped_refit, double min_score,
+    double *out_score, double *out_ring_med, double *out_ring_mad,
+    double *out_e0, double *out_n0, int *out_vetted
+) {
+    if (n_cands <= 0 || n_layers <= 0) return;
+    double pix0 = (double)pixs[0];
+    int rad = (int)llround(7.0 / pix0);
+    int core_rad = (int)llround(3.5 / pix0);
+    int c0 = rad - core_rad;
+    int size = 2 * rad + 1;
+    int core_size = 2 * core_rad + 1;
+    int npix = size * size;
+    int ncore = core_size * core_size;
+
+    uint8_t *ring_mask = (uint8_t *)malloc((size_t)npix);
+    uint8_t *core_sub_mask = (uint8_t *)malloc((size_t)ncore);
+    double *sp_c = (double *)malloc((size_t)npix * sizeof(double));
+    double *sf = (double *)malloc((size_t)npix * sizeof(double));
+    double *sp_u_core = (double *)malloc((size_t)ncore * sizeof(double));
+    double *max_p = (double *)malloc((size_t)ncore * sizeof(double));
+    double *max_pf = (double *)malloc((size_t)ncore * sizeof(double));
+    double *snr_u = (double *)malloc((size_t)ncore * sizeof(double));
+    double *vals = (double *)malloc((size_t)npix * sizeof(double));
+    double *devs = (double *)malloc((size_t)npix * sizeof(double));
+
+    for (int dy = -rad; dy <= rad; ++dy) {
+        for (int dx = -rad; dx <= rad; ++dx) {
+            double r = hypot((double)dx, (double)dy) * pix0;
+            int idx = (dy + rad) * size + (dx + rad);
+            ring_mask[idx] = (r >= 3.5 && r <= 6.5) ? 1 : 0;
+            if (dy >= -core_rad && dy <= core_rad && dx >= -core_rad && dx <= core_rad) {
+                core_sub_mask[(dy + core_rad) * core_size + (dx + core_rad)] = (r <= 3.5) ? 1 : 0;
+            }
+        }
+    }
+
+    for (int ci = 0; ci < n_cands; ++ci) {
+        double raw_score = cand_score[ci];
+        double e0 = cand_e0[ci];
+        double n0 = cand_n0[ci];
+        if (raw_score < min_score) {
+            out_score[ci] = raw_score;
+            out_ring_med[ci] = 0.0;
+            out_ring_mad[ci] = 1.0;
+            out_e0[ci] = e0;
+            out_n0[ci] = n0;
+            out_vetted[ci] = 0;
+            continue;
+        }
+
+        double inv_d = 1.0 / cand_dist_au[ci];
+        double ve = cand_ve[ci];
+        double vn = cand_vn[ci];
+
+        memset(sp_c, 0, (size_t)npix * sizeof(double));
+        memset(sf, 0, (size_t)npix * sizeof(double));
+        if (uncapped_refit) {
+            memset(sp_u_core, 0, (size_t)ncore * sizeof(double));
+            memset(max_p, 0, (size_t)ncore * sizeof(double));
+            memset(max_pf, 0, (size_t)ncore * sizeof(double));
+        }
+        int n_clipped = 0;
+
+        for (int k = 0; k < n_nights; ++k) {
+            int lid = layer_id[k];
+            int nl = night_in_layer[k];
+            int h = hs[lid], w = ws[lid];
+            double pix = (double)pixs[lid];
+            double cx = 0.5 * (double)w - 0.5;
+            double cy = 0.5 * (double)h - 0.5;
+            double ek = e0 + inv_d * (double)par_e[k] + ve * (double)dt_all[k];
+            double nk = n0 + inv_d * (double)par_n[k] + vn * (double)dt_all[k];
+            int ix = (int)llrint(cx - (ek - (double)orig_es[lid]) / pix);
+            int iy = (int)llrint(cy + (nk - (double)orig_ns[lid]) / pix);
+            if (ix < rad || ix >= w - rad || iy < rad || iy >= h - rad) continue;
+
+            const float *p_img = psis[lid] + (size_t)nl * (size_t)h * (size_t)w;
+            const float *f_img = phis[lid] + (size_t)nl * (size_t)h * (size_t)w;
+            int clipped_night = 0;
+
+            for (int dy = 0; dy < size; ++dy) {
+                size_t row_off = (size_t)(iy - rad + dy) * (size_t)w + (size_t)(ix - rad);
+                int out_row = dy * size;
+                int cy_sub = dy - c0;
+                int in_cy = (cy_sub >= 0 && cy_sub < core_size);
+                for (int dx = 0; dx < size; ++dx) {
+                    float a = p_img[row_off + (size_t)dx];
+                    float b = f_img[row_off + (size_t)dx];
+                    int ok = is_finite_f32(a) && is_finite_f32(b) && (b > 0.0f);
+                    double ff = ok ? (double)b : 0.0;
+                    double pu = ok ? (double)a : 0.0;
+                    double lim = cap * sqrt(ff);
+                    double pc = (pu < -lim) ? -lim : ((pu > lim) ? lim : pu);
+                    int oi = out_row + dx;
+                    sp_c[oi] += pc;
+                    sf[oi] += ff;
+                    if (uncapped_refit && in_cy) {
+                        int cx_sub = dx - c0;
+                        if (cx_sub >= 0 && cx_sub < core_size) {
+                            int ci_sub = cy_sub * core_size + cx_sub;
+                            sp_u_core[ci_sub] += pu;
+                            if (ok && core_sub_mask[ci_sub] && pu >= 0.99 * lim) {
+                                clipped_night = 1;
+                            }
+                            if (pu > max_p[ci_sub]) {
+                                max_p[ci_sub] = pu;
+                                max_pf[ci_sub] = ff;
+                            }
+                        }
+                    }
+                }
+            }
+            if (clipped_night) n_clipped += 1;
+        }
+
+        double ring_med = 0.0, ring_mad = 1.0;
+        if (use_bg_slack || use_mad_slack) {
+            int n_ring = 0;
+            for (int m = 0; m < npix; ++m) {
+                if (ring_mask[m] && sf[m] > 0.0) {
+                    vals[n_ring++] = sp_c[m] / sqrt(sf[m]);
+                }
+            }
+            if (n_ring >= 20) {
+                qsort(vals, (size_t)n_ring, sizeof(double), cmp_double);
+                ring_med = median_sorted(vals, n_ring);
+                for (int j = 0; j < n_ring; ++j) devs[j] = fabs(vals[j] - ring_med);
+                qsort(devs, (size_t)n_ring, sizeof(double), cmp_double);
+                ring_mad = 1.4826 * median_sorted(devs, n_ring);
+            }
+            double adj = raw_score;
+            if (use_bg_slack && ring_med > bg_slack) adj -= (ring_med - bg_slack);
+            if (use_mad_slack && ring_mad > mad_slack) adj /= (ring_mad / mad_slack);
+            out_score[ci] = adj;
+            out_ring_med[ci] = ring_med;
+            out_ring_mad[ci] = ring_mad;
+            out_vetted[ci] = 1;
+        } else {
+            out_score[ci] = raw_score;
+            out_ring_med[ci] = 0.0;
+            out_ring_mad[ci] = 1.0;
+            out_vetted[ci] = 0;
+        }
+
+        if (uncapped_refit && n_clipped >= 2) {
+            double max_sub = -1e9;
+            int best_py = 0, best_px = 0;
+            for (int py = 0; py < core_size; ++py) {
+                for (int px = 0; px < core_size; ++px) {
+                    int m = py * core_size + px;
+                    int sf_idx = (py + c0) * size + (px + c0);
+                    double sf_drop1 = sf[sf_idx] - max_pf[m];
+                    if (sf_drop1 < 0.0) sf_drop1 = 0.0;
+                    double s = (sf_drop1 > 0.0) ? ((sp_u_core[m] - max_p[m]) / sqrt(sf_drop1)) : 0.0;
+                    snr_u[m] = s;
+                    if (core_sub_mask[m] && s > max_sub) {
+                        max_sub = s;
+                        best_py = py;
+                        best_px = px;
+                    }
+                }
+            }
+            if (max_sub > raw_score + 0.5) {
+                double dy = (double)(best_py - core_rad);
+                double dx = (double)(best_px - core_rad);
+                if (best_py >= 1 && best_py < core_size - 1 && best_px >= 1 && best_px < core_size - 1) {
+                    double ws_sum = 0.0, wy_sum = 0.0, wx_sum = 0.0;
+                    for (int wy = -1; wy <= 1; ++wy) {
+                        for (int wx = -1; wx <= 1; ++wx) {
+                            double w3 = snr_u[(best_py + wy) * core_size + (best_px + wx)];
+                            if (w3 > 0.0) {
+                                ws_sum += w3;
+                                wy_sum += w3 * (double)wy;
+                                wx_sum += w3 * (double)wx;
+                            }
+                        }
+                    }
+                    if (ws_sum > 0.0) {
+                        dy += wy_sum / ws_sum;
+                        dx += wx_sum / ws_sum;
+                    }
+                }
+                double e_new = e0 - dx * pix0;
+                double n_new = n0 + dy * pix0;
+                if (e_new >= box_e0 - 5.0 && e_new <= box_e1 + 5.0 && n_new >= box_n0 - 5.0 && n_new <= box_n1 + 5.0) {
+                    e0 = e_new;
+                    n0 = n_new;
+                }
+            }
+        }
+        out_e0[ci] = e0;
+        out_n0[ci] = n0;
+    }
+
+    free(ring_mask); free(core_sub_mask); free(sp_c); free(sf);
+    free(sp_u_core); free(max_p); free(max_pf); free(snr_u);
+    free(vals); free(devs);
 }

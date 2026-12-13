@@ -16,6 +16,7 @@ HERE = Path("data/e1_v10_3")
 SCRIPTS = Path("scripts").resolve()
 sys.path.insert(0, str(SCRIPTS))
 os.environ["TMPDIR"] = str((HERE / "tmp").resolve())
+os.environ.setdefault("V10_DEVICE", "metal")  # stop if the GPU fails, never fall back to the CPU
 
 
 def offline():

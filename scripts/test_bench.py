@@ -510,13 +510,32 @@ class TestV12NativeAndV13MultiSeason(unittest.TestCase):
         self.assertGreaterEqual(max(t["covered_seasons"] for t in truth), 4)
 
 
+class TestNoSilentCpuFallback(unittest.TestCase):
+    def test_gpu_failure_stops_instead_of_using_the_cpu(self):
+        from unittest.mock import patch
+
+        from bench import v13_gpu
+        from bench.v11_algos import _run_scan_dist
+
+        p = f = np.ones((4, 16, 16), np.float32)
+        offs = np.zeros((1, 2, 4), np.int64)
+        with patch.object(v13_gpu, "_load_metal", return_value=None):
+            for device in ("auto", "gpu"):
+                with self.assertRaisesRegex(RuntimeError, "not falling back"):
+                    v13_gpu.use_gpu(device)
+                with self.assertRaisesRegex(RuntimeError, "not falling back"):
+                    _run_scan_dist(p, f, offs, np.zeros(1), 0, 0, 8, 8, device=device)
+            self.assertFalse(v13_gpu.use_gpu("cpu"))
+        with self.assertRaises(ValueError):
+            v13_gpu.use_gpu("gpuu")
+
+
 class TestV13MetalParity(unittest.TestCase):
     def test_scan_dist_gpu_vs_cpu_parity(self):
         from bench import v13_gpu
         from bench.v11_algos import _run_scan_dist
 
-        if not v13_gpu.metal_available():
-            self.skipTest("Metal GPU unavailable in current environment")
+        self.assertTrue(v13_gpu.metal_available(), "Metal GPU missing or its code failed to compile")
 
         rng = np.random.default_rng(12345)
         n, h, w = 8, 96, 96
@@ -551,8 +570,7 @@ class TestV13MetalParity(unittest.TestCase):
     def test_link_seeds_gpu_vs_cpu_parity(self):
         from bench import v13_gpu
 
-        if not v13_gpu.metal_available():
-            self.skipTest("Metal GPU unavailable in current environment")
+        self.assertTrue(v13_gpu.metal_available(), "Metal GPU missing or its code failed to compile")
 
         layers = load_5season_e1()
         inj, truth = inject_5season_fakes(layers, n_fakes=40, seed=909, mag_range=(23.8, 25.2))
@@ -693,8 +711,7 @@ class TestPlanetX2Range(unittest.TestCase):
         from bench import tile5, v13_gpu
         from bench.v13_multiseason import SeasonLayer, _en_to_xy, _season_id_from_mjd
 
-        if not v13_gpu.metal_available():
-            self.skipTest("Metal GPU unavailable in current environment")
+        self.assertTrue(v13_gpu.metal_available(), "Metal GPU missing or its code failed to compile")
         tile5.use("e1")
         if not tile5.maps_path(0, "2016").is_file():
             self.skipTest("E1 t-04+02 round_0 maps not present")
@@ -784,6 +801,202 @@ class TestPlanetX2Range(unittest.TestCase):
             for g in c_gpu_small[:10]
         )
         self.assertGreaterEqual(matched, 7)
+
+    def test_scan_dist_gpu_positive_only_matches_two_sign(self):
+        from bench import v13_gpu
+
+        self.assertTrue(v13_gpu.metal_available(), "Metal GPU missing or its code failed to compile")
+
+        rng = np.random.default_rng(12345)
+        for n_nights in (5, 8):
+            h, w = 80, 96
+            p = rng.normal(0.0, 2.0, (n_nights, h, w)).astype(np.float32)
+            f = rng.uniform(0.5, 2.0, (n_nights, h, w)).astype(np.float32)
+            p[:, 30, 40] += 8.0 * f[:, 30, 40]
+            offs = np.zeros((64, 2, n_nights), dtype=np.int32)
+            for t in range(64):
+                dx = (t % 8) - 4
+                dy = (t // 8) - 4
+                offs[t, 0] = np.round(np.linspace(-dx, dx, n_nights)).astype(np.int32)
+                offs[t, 1] = np.round(np.linspace(-dy, dy, n_nights)).astype(np.int32)
+            bon = rng.uniform(0.0, 0.2, 64).astype(np.float32)
+
+            res_two = v13_gpu.scan_dist_gpu(p, f, offs, bon, 10, 10, 60, 60, floor=4.0, positive_only=False)
+            res_pos = v13_gpu.scan_dist_gpu(p, f, offs, bon, 10, 10, 60, 60, floor=4.0, positive_only=True)
+            np.testing.assert_array_equal(res_pos[1][0], res_two[1][0])
+            np.testing.assert_array_equal(res_pos[1][1], res_two[1][1])
+
+    def test_link_seeds_gpu_is_bit_deterministic(self):
+        from bench import tile5, v13_gpu
+        from bench.v13_multiseason import search_5season_v13
+
+        self.assertTrue(v13_gpu.metal_available(), "Metal GPU missing or its code failed to compile")
+        if not tile5.maps_path(0, "2016").exists():
+            self.skipTest("E1 tuning maps not present")
+
+        three = tile5.three_layers(tile5.load_layers(0))
+        kw = dict(tile_ra=tile5.RA, tile_dec=tile5.DEC, ref_mjd=tile5.REF, box_e=(-300.0, 300.0), box_n=(-300.0, 300.0), max_seeds=1500, d_min=180.0, device="gpu")
+        r1 = search_5season_v13(three, **kw)
+        r2 = search_5season_v13(three, **kw)
+        self.assertEqual(len(r1), len(r2))
+        for a, b in zip(r1, r2, strict=True):
+            self.assertEqual(a["score"], b["score"])
+            self.assertEqual(a["e0"], b["e0"])
+            self.assertEqual(a["n0"], b["n0"])
+            self.assertEqual(a["dist_au"], b["dist_au"])
+            self.assertEqual(a["ve"], b["ve"])
+            self.assertEqual(a["vn"], b["vn"])
+
+    def test_v13_uncapped_centroid_refit_and_cr_immunity(self):
+        from bench.v13_multiseason import SeasonLayer, _refine_and_vet_5season
+
+        n_nights = 15
+        h, w = 80, 80
+        pix = 0.5
+        mjd = np.linspace(57000.0, 58000.0, n_nights)
+        dt_all = mjd - 57500.0
+        par_e = np.zeros(n_nights, dtype=np.float32)
+        par_n = np.zeros(n_nights, dtype=np.float32)
+        yy, xx = np.mgrid[0:h, 0:w]
+        cx, cy = w / 2.0 - 0.5, h / 2.0 - 0.5
+        sig_pix = 1.6 / 2.3548 / pix * np.sqrt(2.0)
+
+        # 1. Bright object at (e0=0, n0=0) -> (cx, cy), clipping CAP=4.0 on all 15 nights
+        psi_b = np.zeros((n_nights, h, w), dtype=np.float32)
+        phi_b = np.ones((n_nights, h, w), dtype=np.float32)
+        kern = np.exp(-0.5 * ((xx - cx) ** 2 + (yy - cy) ** 2) / (sig_pix**2))
+        psi_b[:] = (20.0 * kern).astype(np.float32)
+        layers_b = [SeasonLayer("s0", mjd, psi_b, phi_b, 0.0, 0.0, pix, np.arange(n_nights, dtype=np.int32) // 5)]
+        # Intentionally shift candidate by 2.5" on the CAP=4.0 plateau
+        cands_b = [dict(score=15.0, e0=2.5, n0=-1.5, dist_au=300.0, ve=0.0, vn=0.0)]
+        _refine_and_vet_5season(cands_b, layers_b, dt_all, par_e, par_n, (-20.0, 20.0), (-20.0, 20.0))
+        self.assertLess(np.hypot(cands_b[0]["e0"], cands_b[0]["n0"]), 0.5)
+
+        # 2. Faint object at (e0=0, n0=0) with single-night +50 sigma CR 2.5" away
+        psi_f = np.zeros((n_nights, h, w), dtype=np.float32)
+        psi_f[:] = (2.0 * kern).astype(np.float32)
+        cr_x = cx - 2.5 / pix
+        psi_f[0] += (50.0 * np.exp(-0.5 * ((xx - cr_x) ** 2 + (yy - cy) ** 2) / (sig_pix**2))).astype(np.float32)
+        layers_f = [SeasonLayer("s0", mjd, psi_f, phi_b, 0.0, 0.0, pix, np.arange(n_nights, dtype=np.int32) // 5)]
+        cands_f = [dict(score=8.0, e0=0.0, n0=0.0, dist_au=300.0, ve=0.0, vn=0.0)]
+        _refine_and_vet_5season(cands_f, layers_f, dt_all, par_e, par_n, (-20.0, 20.0), (-20.0, 20.0))
+        self.assertAlmostEqual(cands_f[0]["e0"], 0.0, places=5)
+        self.assertAlmostEqual(cands_f[0]["n0"], 0.0, places=5)
+
+    def test_v13_ring_bg_suppresses_halo_without_hurting_clean_sky(self):
+        from bench.v13_multiseason import SeasonLayer, _refine_and_vet_5season
+
+        n_nights = 15
+        h, w = 80, 80
+        pix = 0.5
+        mjd = np.linspace(57000.0, 58000.0, n_nights)
+        dt_all = mjd - 57500.0
+        par_e = np.zeros(n_nights, dtype=np.float32)
+        par_n = np.zeros(n_nights, dtype=np.float32)
+        phi = np.ones((n_nights, h, w), dtype=np.float32)
+        yy, xx = np.mgrid[0:h, 0:w]
+        cx, cy = w / 2.0 - 0.5, h / 2.0 - 0.5
+
+        # 1. Broad positive halo (+1.0 per night -> +3.87 sigma over 15 nights) across 14" patch
+        psi_halo = np.zeros((n_nights, h, w), dtype=np.float32)
+        patch = np.hypot(xx - cx, yy - cy) * pix <= 10.0
+        psi_halo[:, patch] = 1.0
+        layers_h = [SeasonLayer("s0", mjd, psi_halo, phi, 0.0, 0.0, pix, np.arange(n_nights, dtype=np.int32) // 5)]
+        c_halo = [dict(score=10.0, e0=0.0, n0=0.0, dist_au=300.0, ve=0.0, vn=0.0)]
+        _refine_and_vet_5season(c_halo, layers_h, dt_all, par_e, par_n, (-20.0, 20.0), (-20.0, 20.0), bg_slack=0.5, mad_slack=1.5)
+        self.assertLess(c_halo[0]["score"], 8.0)
+
+        # 2. Noisy patch (zero-mean ring with rmad > 1.5) is penalized by mad_slack
+        rng = np.random.default_rng(7)
+        psi_noisy = rng.normal(0.0, 2.2, (n_nights, h, w)).astype(np.float32)
+        layers_n = [SeasonLayer("s0", mjd, psi_noisy, phi, 0.0, 0.0, pix, np.arange(n_nights, dtype=np.int32) // 5)]
+        c_noisy = [dict(score=9.5, e0=0.0, n0=0.0, dist_au=300.0, ve=0.0, vn=0.0)]
+        _refine_and_vet_5season(c_noisy, layers_n, dt_all, par_e, par_n, (-20.0, 20.0), (-20.0, 20.0), bg_slack=0.5, mad_slack=1.5)
+        self.assertGreater(c_noisy[0]["ring_mad"], 1.5)
+        self.assertLess(c_noisy[0]["score"], 8.5)
+
+        # 3. Clean point source on zero-mean sky: score must be unchanged
+        sig_pix = 1.6 / 2.3548 / pix * np.sqrt(2.0)
+        psi_pt = np.zeros((n_nights, h, w), dtype=np.float32)
+        psi_pt[:] = (2.5 * np.exp(-0.5 * ((xx - cx) ** 2 + (yy - cy) ** 2) / (sig_pix**2))).astype(np.float32)
+        layers_p = [SeasonLayer("s0", mjd, psi_pt, phi, 0.0, 0.0, pix, np.arange(n_nights, dtype=np.int32) // 5)]
+        c_pt = [dict(score=9.5, e0=0.0, n0=0.0, dist_au=300.0, ve=0.0, vn=0.0)]
+        _refine_and_vet_5season(c_pt, layers_p, dt_all, par_e, par_n, (-20.0, 20.0), (-20.0, 20.0), bg_slack=0.5, mad_slack=1.5)
+        self.assertAlmostEqual(c_pt[0]["score"], 9.5, places=5)
+
+
+    def test_scan_anchor_gpu_matches_unpruned_scan(self):
+        from unittest.mock import patch
+
+        import fast_stack
+        from bench import v13_gpu
+
+        rng = np.random.default_rng(99)
+        for n_nights in (5, 8):
+            psi = rng.normal(0.0, 1.0, (n_nights, 240, 260)).astype(np.float32)
+            phi = np.ones_like(psi)
+            psi[1, 60:70, 60:90] = np.nan
+            psi[:, 120, 130] += 3.0
+            t = np.linspace(-1.0, 1.0, n_nights)
+            vx, vy = (g.ravel() for g in np.meshgrid(np.linspace(-12, 12, 64), np.linspace(-12, 12, 64)))
+            offs = np.rint(np.stack([vx[:, None] * t, vy[:, None] * t], axis=1)).astype(np.int32)
+            p, f = fast_stack.prepare(psi[:, ::2, ::2], phi[:, ::2, ::2], 4.0)
+            ref, _ = v13_gpu.scan_dist_gpu(p, f, offs, np.zeros(len(offs)), 20, 20, 80, 80, positive_only=True)[1]
+            with patch.object(v13_gpu, "scan_dist_gpu", side_effect=AssertionError("took the slow path")):
+                for _ in range(2):  # the second call reuses the cached track groups
+                    got, _ = v13_gpu.scan_anchor_gpu(psi, phi, offs, 20, 20, 80, 80, step=2, cap=4.0, floor=3.5)
+                    above = ref >= 3.5
+                    self.assertGreater(int(above.sum()), 20)
+                    np.testing.assert_allclose(got[above], ref[above], atol=1e-5)
+                    self.assertFalse(np.any(got[~above] >= 3.5 + 1e-5))
+
+    def test_linker_handles_map_origin_and_missing_inner_seasons(self):
+        from bench import tile5
+        from bench.v13_multiseason import SeasonLayer
+
+        seed = tile5.SEEDS[0]
+        if not tile5.maps_path(seed, "2016").exists():
+            self.skipTest("E1 tuning maps with fakes not present")
+        layers = tile5.load_layers(seed)
+        bright = [f for f in tile5.fake_rows() if f["seed"] == seed and f["mag_r"] < 24.0 and f["nights_on_ccd"] >= 6 and f["seasons"] == 5]
+        self.assertGreater(len(bright), 10)
+
+        def found(cands):
+            return sum(any(np.hypot(c["e0"] - f["e0"], c["n0"] - f["n0"]) < 2.0 and c["score"] > 8.3 for c in cands) for f in bright)
+
+        full = tile5.run_v13(layers, d_min=180.0)
+        self.assertGreaterEqual(found(full), 0.9 * len(bright))
+
+        # Cutting 96 pixels off one side moves the map centre by 24"; the sky positions must not move.
+        cut = [layers[0]] + [
+            SeasonLayer(L.name, L.mjd, np.ascontiguousarray(L.psi[:, :, 96:]), np.ascontiguousarray(L.phi[:, :, 96:]),
+                        L.origin_e - 48 * L.pix, L.origin_n, L.pix, L.season_ids)
+            for L in layers[1:]
+        ]
+        self.assertGreaterEqual(found(tile5.run_v13(cut, d_min=180.0)), found(full) - 1)
+        del cut
+
+        # 2015 and 2017 missing: the first linking pass has to rank paths on 2014 and 2018 instead.
+        inner = layers[1]
+        layers[1] = SeasonLayer(inner.name, inner.mjd, inner.psi, np.zeros_like(inner.phi), 0.0, 0.0, inner.pix, inner.season_ids)
+        self.assertGreaterEqual(found(tile5.run_v13(layers, d_min=180.0)), 0.8 * len(bright))
+
+    def test_vetting_is_the_same_in_batches_and_one_by_one(self):
+        from bench.v13_multiseason import SeasonLayer, _refine_and_vet_5season
+
+        rng = np.random.default_rng(3)
+        n_nights, size = 15, 200
+        mjd = np.linspace(57000.0, 58000.0, n_nights)
+        psi = rng.normal(0.0, 1.5, (n_nights, size, size)).astype(np.float32)
+        psi[2, 50:60, :] = np.nan
+        layers = [SeasonLayer("s0", mjd, psi, np.ones_like(psi), 0.0, 0.0, 0.5, np.arange(n_nights, dtype=np.int32) // 5)]
+        zero = np.zeros(n_nights, dtype=np.float32)
+        args = (layers, mjd - 57500.0, zero, zero, (-45.0, 45.0), (-45.0, 45.0))
+        cands = [dict(score=float(s), e0=float(e), n0=float(n), dist_au=300.0, ve=0.0, vn=0.0)
+                 for s, e, n in zip(rng.uniform(7.0, 12.0, 600), *rng.uniform(-40.0, 40.0, (2, 600)))]
+        batch = _refine_and_vet_5season([dict(c) for c in cands], *args)  # large enough to use several threads
+        single = [_refine_and_vet_5season([dict(c)], *args)[0] for c in cands]
+        self.assertEqual(batch, single)
 
 
 if __name__ == "__main__":

@@ -181,7 +181,7 @@ def _stage_code(
 
 def _run_process(code_dir: Path, args: list[str], log_path: Path, keep_dq7: bool) -> float:
     env = dict(
-        os.environ,
+        {"V10_DEVICE": "metal", **os.environ},  # stop if the GPU fails; "cpu" only when set by hand
         S2_THREADS="8",
         S2_PREP_THREADS="6",
     )

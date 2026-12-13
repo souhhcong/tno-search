@@ -376,13 +376,10 @@ def score_v11_morph(
 # ---- Parallel C Grid Runners ----
 
 def _run_scan_dist(p, f, offs, bonus, x0, y0, width, height, threads=8, device="auto", floor=None):
-    if device != "cpu" and p.size < 2**31:
-        from bench import v13_gpu
+    from bench import v13_gpu
 
-        if v13_gpu.metal_available():
-            return v13_gpu.scan_dist_gpu(p, f, offs, bonus, x0, y0, width, height, floor=floor)
-        if device == "gpu":
-            raise RuntimeError("Metal GPU requested but unavailable")
+    if v13_gpu.use_gpu(device):
+        return v13_gpu.scan_dist_gpu(p, f, offs, bonus, x0, y0, width, height, floor=floor)
     n, h, w = p.shape
     d = np.asarray(offs, dtype=np.int64)
     x, y = d[:, 0] + x0, d[:, 1] + y0

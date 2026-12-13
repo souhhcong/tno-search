@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ctypes
 import json
+import math
 import os
 import subprocess
 import sys
@@ -266,7 +267,9 @@ def _load_v13_kernel():
         lib = ctypes.CDLL(str(lib_path))
 
     f32p = np.ctypeslib.ndpointer(dtype=np.float32, flags="C_CONTIGUOUS")
+    f64p = np.ctypeslib.ndpointer(dtype=np.float64, flags="C_CONTIGUOUS")
     i32p = np.ctypeslib.ndpointer(dtype=np.int32, flags="C_CONTIGUOUS")
+    vp_p = ctypes.POINTER(ctypes.c_void_p)
 
     lib.link_seed_batch.argtypes = [
         ctypes.c_int, ctypes.c_int,
@@ -284,6 +287,18 @@ def _load_v13_kernel():
         i32p, i32p,
     ]
     lib.link_seed_batch.restype = None
+    lib.refine_and_vet_batch.argtypes = [
+        ctypes.c_int,
+        f64p, f64p, f64p, f64p, f64p, f64p,
+        ctypes.c_int, f32p, f32p, f32p, i32p, i32p,
+        ctypes.c_int, vp_p, vp_p, i32p, i32p, f32p, f32p, f32p,
+        ctypes.c_double, ctypes.c_double, ctypes.c_double, ctypes.c_double, ctypes.c_double,
+        ctypes.c_int, ctypes.c_double,
+        ctypes.c_int, ctypes.c_double,
+        ctypes.c_int, ctypes.c_double,
+        f64p, f64p, f64p, f64p, f64p, i32p,
+    ]
+    lib.refine_and_vet_batch.restype = None
     return lib
 
 
@@ -385,12 +400,13 @@ def _extract_anchor_seeds(
     mjd_s = L.mjd[night_idx]
     if ref_s is None:
         ref_s = float(0.5 * (mjd_s.min() + mjd_s.max()))
-    psi_s = L.psi[night_idx, ::step, ::step]
-    phi_s = L.phi[night_idx, ::step, ::step]
-    p_prep, f_prep = fast_stack.prepare(psi_s, phi_s, CAP)
+    h_full, w_full = L.psi.shape[1], L.psi.shape[2]
+    h_s = (h_full + step - 1) // step
+    w_s = (w_full + step - 1) // step
 
     if full_map:
-        cov = (f_prep > 0).sum(axis=0) >= 4
+        phi_sub = L.phi[night_idx, ::step, ::step]
+        cov = (np.isfinite(phi_sub) & (phi_sub > 0)).sum(axis=0) >= 4
         if not np.any(cov):
             return []
         ys_c, xs_c = np.nonzero(cov)
@@ -400,9 +416,9 @@ def _extract_anchor_seeds(
         x_e1, y_n0 = _en_to_xy(L, box_e[1], box_n[0])
         x_e0, y_n1 = _en_to_xy(L, box_e[0], box_n[1])
         x0 = max(0, int(np.floor(min(x_e0, x_e1) / step)))
-        x1 = min(psi_s.shape[2], int(np.ceil(max(x_e0, x_e1) / step)))
+        x1 = min(w_s, int(np.ceil(max(x_e0, x_e1) / step)))
         y0 = max(0, int(np.floor(min(y_n0, y_n1) / step)))
-        y1 = min(psi_s.shape[1], int(np.ceil(max(y_n0, y_n1) / step)))
+        y1 = min(h_s, int(np.ceil(max(y_n0, y_n1) / step)))
     bw, bh = x1 - x0, y1 - y0
     if bw <= 0 or bh <= 0:
         return []
@@ -411,26 +427,30 @@ def _extract_anchor_seeds(
         tuple(float(m) for m in mjd_s), float(ref_s), float(step * L.pix), float(tol), bool(anti_parallax),
         round(float(tile_ra), 6), round(float(tile_dec), 6), float(ref_mjd), float(d_min), float(d_max),
     )
+    eff_thr = float(seed_thr)
+    if len(offs) > 51000:
+        eff_thr = math.sqrt(eff_thr * eff_thr + 2.0 * math.log(len(offs) / 51000.0))
 
-    # Zero-pad so fast_stack.search never clips the map for wide-span seasons like 2017 (91d)
-    mx_x = int(np.abs(offs[:, 0, :]).max()) + 1
-    mx_y = int(np.abs(offs[:, 1, :]).max()) + 1
-    p_pad = np.ascontiguousarray(np.pad(p_prep, ((0, 0), (mx_y, mx_y), (mx_x, mx_x))), dtype=np.float32)
-    f_pad = np.ascontiguousarray(np.pad(f_prep, ((0, 0), (mx_y, mx_y), (mx_x, mx_x))), dtype=np.float32)
-
-    use_gpu = (device == "gpu") or (device == "auto" and v13_gpu.metal_available())
-    if device == "gpu" and not v13_gpu.metal_available():
-        raise RuntimeError("Metal GPU requested but unavailable")
-    if use_gpu and p_pad.size < 2**31:
-        res = v13_gpu.scan_dist_gpu(
-            p_pad, f_pad, offs, np.zeros(len(offs), dtype=np.float32),
-            x0 + mx_x, y0 + mx_y, bw, bh, floor=max(seed_thr - 0.1, 0.0),
+    use_gpu = v13_gpu.use_gpu(device)
+    if use_gpu:
+        all_nights = (len(night_idx) == L.psi.shape[0] and list(night_idx) == list(range(L.psi.shape[0])))
+        psi_in = L.psi if all_nights else np.ascontiguousarray(L.psi[night_idx], dtype=np.float32)
+        phi_in = L.phi if all_nights else np.ascontiguousarray(L.phi[night_idx], dtype=np.float32)
+        best, arg = v13_gpu.scan_anchor_gpu(
+            psi_in, phi_in, offs, x0, y0, bw, bh, step=step, cap=CAP, floor=max(eff_thr - 0.1, 0.0),
         )
     else:
+        psi_s = L.psi[night_idx, ::step, ::step]
+        phi_s = L.phi[night_idx, ::step, ::step]
+        p_prep, f_prep = fast_stack.prepare(psi_s, phi_s, CAP)
+        mx_x = int(np.abs(offs[:, 0, :]).max()) + 1
+        mx_y = int(np.abs(offs[:, 1, :]).max()) + 1
+        p_pad = np.ascontiguousarray(np.pad(p_prep, ((0, 0), (mx_y, mx_y), (mx_x, mx_x))), dtype=np.float32)
+        f_pad = np.ascontiguousarray(np.pad(f_prep, ((0, 0), (mx_y, mx_y), (mx_x, mx_x))), dtype=np.float32)
         res = fast_stack.search(p_pad, f_pad, offs, x0 + mx_x, y0 + mx_y, bw, bh, threads=8)
-    best, arg = res[1]
+        best, arg = res[1]
     mxf = ndimage.maximum_filter(best, size=peak_size)
-    yy, xx = np.nonzero((best == mxf) & (best >= seed_thr))
+    yy, xx = np.nonzero((best == mxf) & (best >= eff_thr))
     order = np.argsort(best[yy, xx])[::-1][:max_seeds]
 
     h_full, w_full = L.psi.shape[1], L.psi.shape[2]
@@ -526,6 +546,162 @@ def _filter_morph_5season(
     return passed
 
 
+def _dedup_candidates_grid(candidates: list[dict], radius: float = 2.5) -> list[dict]:
+    """Spatial-hash non-maximum suppression keeping highest-score candidate within radius."""
+    candidates.sort(key=lambda c: (-c["score"], c["e0"], c["n0"]))
+    grid: dict[tuple[int, int], list[tuple[float, float]]] = {}
+    r2 = radius * radius
+    inv_r = 1.0 / radius
+    kept: list[dict] = []
+    for c in candidates:
+        e0, n0 = c["e0"], c["n0"]
+        cx = math.floor(e0 * inv_r)
+        cy = math.floor(n0 * inv_r)
+        hit = False
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                pts = grid.get((cx + dx, cy + dy))
+                if not pts:
+                    continue
+                for ke, kn in pts:
+                    de = e0 - ke
+                    dn = n0 - kn
+                    if de * de + dn * dn < r2:
+                        hit = True
+                        break
+                if hit:
+                    break
+            if hit:
+                break
+        if not hit:
+            kept.append(c)
+            grid.setdefault((cx, cy), []).append((e0, n0))
+    return kept
+
+
+def _refine_and_vet_5season(
+    kept: list[dict],
+    layers: list[SeasonLayer],
+    dt_all: np.ndarray,
+    par_e: np.ndarray,
+    par_n: np.ndarray,
+    box_e: tuple[float, float],
+    box_n: tuple[float, float],
+    bg_slack: float | None = 0.5,
+    mad_slack: float | None = 1.5,
+    uncapped_refit: bool = True,
+    min_score: float = 7.2,
+) -> list[dict]:
+    """Subtract local stacked-annulus pedestal, penalize noisy patches, and snap bright CAP-clipped peaks."""
+    if not kept or (bg_slack is None and mad_slack is None and not uncapped_refit):
+        return kept
+    vet_idx = [i for i, c in enumerate(kept) if c["score"] >= min_score]
+    if not vet_idx:
+        return kept
+
+    n_vet = len(vet_idx)
+    cand_score = np.ascontiguousarray([kept[i]["score"] for i in vet_idx], dtype=np.float64)
+    cand_e0 = np.ascontiguousarray([kept[i]["e0"] for i in vet_idx], dtype=np.float64)
+    cand_n0 = np.ascontiguousarray([kept[i]["n0"] for i in vet_idx], dtype=np.float64)
+    cand_dist = np.ascontiguousarray([kept[i]["dist_au"] for i in vet_idx], dtype=np.float64)
+    cand_ve = np.ascontiguousarray([kept[i]["ve"] for i in vet_idx], dtype=np.float64)
+    cand_vn = np.ascontiguousarray([kept[i]["vn"] for i in vet_idx], dtype=np.float64)
+
+    psis = [np.ascontiguousarray(L.psi, dtype=np.float32) for L in layers]
+    phis = [np.ascontiguousarray(L.phi, dtype=np.float32) for L in layers]
+    n_layers = len(layers)
+    psi_ptrs = (ctypes.c_void_p * n_layers)(*(a.ctypes.data for a in psis))
+    phi_ptrs = (ctypes.c_void_p * n_layers)(*(a.ctypes.data for a in phis))
+    hs = np.ascontiguousarray([a.shape[1] for a in psis], dtype=np.int32)
+    ws = np.ascontiguousarray([a.shape[2] for a in psis], dtype=np.int32)
+    orig_es = np.ascontiguousarray([L.origin_e for L in layers], dtype=np.float32)
+    orig_ns = np.ascontiguousarray([L.origin_n for L in layers], dtype=np.float32)
+    pixs = np.ascontiguousarray([L.pix for L in layers], dtype=np.float32)
+
+    dt_f = np.ascontiguousarray(dt_all, dtype=np.float32)
+    pe_f = np.ascontiguousarray(par_e, dtype=np.float32)
+    pn_f = np.ascontiguousarray(par_n, dtype=np.float32)
+    layer_id = np.ascontiguousarray(
+        np.concatenate([np.full(len(L.mjd), li, dtype=np.int32) for li, L in enumerate(layers)]),
+        dtype=np.int32,
+    )
+    night_in_layer = np.ascontiguousarray(
+        np.concatenate([np.arange(len(L.mjd), dtype=np.int32) for L in layers]),
+        dtype=np.int32,
+    )
+
+    out_score = np.empty(n_vet, dtype=np.float64)
+    out_ring_med = np.empty(n_vet, dtype=np.float64)
+    out_ring_mad = np.empty(n_vet, dtype=np.float64)
+    out_e0 = np.empty(n_vet, dtype=np.float64)
+    out_n0 = np.empty(n_vet, dtype=np.float64)
+    out_vetted = np.empty(n_vet, dtype=np.int32)
+
+    lib = _load_v13_kernel()
+    n_threads = min(8, n_vet // 64) if n_vet >= 128 else 1
+    if n_threads <= 1:
+        lib.refine_and_vet_batch(
+            n_vet,
+            cand_score, cand_e0, cand_n0, cand_dist, cand_ve, cand_vn,
+            len(dt_f), dt_f, pe_f, pn_f, layer_id, night_in_layer,
+            n_layers, psi_ptrs, phi_ptrs, hs, ws, orig_es, orig_ns, pixs,
+            float(CAP), float(box_e[0]), float(box_e[1]), float(box_n[0]), float(box_n[1]),
+            1 if bg_slack is not None else 0, float(bg_slack or 0.0),
+            1 if mad_slack is not None else 0, float(mad_slack or 0.0),
+            1 if uncapped_refit else 0, float(min_score),
+            out_score, out_ring_med, out_ring_mad, out_e0, out_n0, out_vetted,
+        )
+    else:
+        edges = np.linspace(0, n_vet, n_threads + 1, dtype=int)
+
+        def _vet_chunk(s0: int, s1: int) -> None:
+            cs = np.ascontiguousarray(cand_score[s0:s1])
+            ce = np.ascontiguousarray(cand_e0[s0:s1])
+            cn = np.ascontiguousarray(cand_n0[s0:s1])
+            cd = np.ascontiguousarray(cand_dist[s0:s1])
+            cve = np.ascontiguousarray(cand_ve[s0:s1])
+            cvn = np.ascontiguousarray(cand_vn[s0:s1])
+            os_c = np.empty(s1 - s0, dtype=np.float64)
+            orm_c = np.empty(s1 - s0, dtype=np.float64)
+            orad_c = np.empty(s1 - s0, dtype=np.float64)
+            oe_c = np.empty(s1 - s0, dtype=np.float64)
+            on_c = np.empty(s1 - s0, dtype=np.float64)
+            ov_c = np.empty(s1 - s0, dtype=np.int32)
+            lib.refine_and_vet_batch(
+                s1 - s0,
+                cs, ce, cn, cd, cve, cvn,
+                len(dt_f), dt_f, pe_f, pn_f, layer_id, night_in_layer,
+                n_layers, psi_ptrs, phi_ptrs, hs, ws, orig_es, orig_ns, pixs,
+                float(CAP), float(box_e[0]), float(box_e[1]), float(box_n[0]), float(box_n[1]),
+                1 if bg_slack is not None else 0, float(bg_slack or 0.0),
+                1 if mad_slack is not None else 0, float(mad_slack or 0.0),
+                1 if uncapped_refit else 0, float(min_score),
+                os_c, orm_c, orad_c, oe_c, on_c, ov_c,
+            )
+            out_score[s0:s1] = os_c
+            out_ring_med[s0:s1] = orm_c
+            out_ring_mad[s0:s1] = orad_c
+            out_e0[s0:s1] = oe_c
+            out_n0[s0:s1] = on_c
+            out_vetted[s0:s1] = ov_c
+
+        with ThreadPoolExecutor(max_workers=n_threads) as pool:
+            futs = [pool.submit(_vet_chunk, int(edges[t]), int(edges[t + 1])) for t in range(n_threads)]
+            for fut in futs:
+                fut.result()
+
+    for j, idx in enumerate(vet_idx):
+        c = kept[idx]
+        if out_vetted[j]:
+            c["raw_score"] = float(cand_score[j])
+            c["ring_med"] = round(float(out_ring_med[j]), 3)
+            c["ring_mad"] = round(float(out_ring_mad[j]), 3)
+            c["score"] = float(out_score[j])
+        c["e0"] = float(out_e0[j])
+        c["n0"] = float(out_n0[j])
+    return kept
+
+
 def search_5season_v13(
     layers: list[SeasonLayer],
     anti_parallax: bool = False,
@@ -540,11 +716,12 @@ def search_5season_v13(
     apply_morph: bool = False,
     d_min: float = DEFAULT_D_MIN,
     d_max: float = DEFAULT_D_MAX,
+    bg_slack: float | None = 0.5,
+    mad_slack: float | None = 1.5,
+    uncapped_refit: bool = True,
 ) -> list[dict]:
     """Idea #1: Hierarchical 2016-seed -> 27-night coherent linker (Metal GPU or C CPU)."""
-    use_gpu = (device == "gpu") or (device == "auto" and v13_gpu.metal_available())
-    if device == "gpu" and not v13_gpu.metal_available():
-        raise RuntimeError("Metal GPU requested but unavailable")
+    use_gpu = v13_gpu.use_gpu(device)
     L16 = layers[0]
     m16 = L16.mjd
     seeds = _extract_anchor_seeds(
@@ -584,6 +761,16 @@ def search_5season_v13(
     u_n = np.array([s["vn"] + s["inv_d"] * slope16[1] for s in seeds], dtype=np.float64)
     su_par = np.ascontiguousarray(u_e * s_hat[0] + u_n * s_hat[1], dtype=np.float32)
     su_perp = np.ascontiguousarray(u_e * p_hat[0] + u_n * p_hat[1], dtype=np.float32)
+    bright_idx = np.flatnonzero(np.array([s["score"] >= 6.5 for s in seeds], dtype=bool))
+    if len(bright_idx):
+        se = np.ascontiguousarray(np.concatenate([se, se[bright_idx], se[bright_idx]]), dtype=np.float32)
+        sn = np.ascontiguousarray(np.concatenate([sn, sn[bright_idx], sn[bright_idx]]), dtype=np.float32)
+        su_par = np.ascontiguousarray(np.concatenate([su_par, su_par[bright_idx], su_par[bright_idx]]), dtype=np.float32)
+        su_perp = np.ascontiguousarray(
+            np.concatenate([su_perp, su_perp[bright_idx] - 0.18, su_perp[bright_idx] + 0.18]),
+            dtype=np.float32,
+        )
+        n_seeds = len(se)
 
     all_mjd = np.concatenate([L.mjd for L in layers])
     par_all = _offsets_custom(all_mjd, ref_mjd, 1.0 / 500.0, (0.0, 0.0), anti_parallax, tile_ra=tile_ra, tile_dec=tile_dec, ref_mjd=ref_mjd) * 500.0
@@ -664,19 +851,20 @@ def search_5season_v13(
                 fut.result()
 
     candidates: list[dict] = []
-    for i in np.flatnonzero(out_score >= 6.0):
-        e0_c, n0_c = float(out_e0[i]), float(out_n0[i])
-        if not (box_e[0] - 5.0 <= e0_c <= box_e[1] + 5.0 and box_n[0] - 5.0 <= n0_c <= box_n[1] + 5.0):
-            continue
-        ra_c, dec_c = s2_common.tangent_sky(tile_ra, tile_dec, e0_c, n0_c)
+    mask = (
+        (out_score >= 6.0)
+        & (out_e0 >= box_e[0] - 5.0)
+        & (out_e0 <= box_e[1] + 5.0)
+        & (out_n0 >= box_n[0] - 5.0)
+        & (out_n0 <= box_n[1] + 5.0)
+    )
+    for i in np.flatnonzero(mask):
         candidates.append(
             dict(
                 score=float(out_score[i]),
                 rem_snr=round(float(out_rem_snr[i]), 3),
-                e0=e0_c,
-                n0=n0_c,
-                ra=float(ra_c),
-                dec=float(dec_c),
+                e0=float(out_e0[i]),
+                n0=float(out_n0[i]),
                 dist_au=float(1.0 / out_inv_d[i]),
                 ve=float(out_ve[i]),
                 vn=float(out_vn[i]),
@@ -685,12 +873,23 @@ def search_5season_v13(
             )
         )
 
-    candidates.sort(key=lambda c: c["score"], reverse=True)
-    kept: list[dict] = []
-    for c in candidates:
-        if any(np.hypot(c["e0"] - k["e0"], c["n0"] - k["n0"]) < 2.5 for k in kept):
-            continue
-        kept.append(c)
+    kept = _dedup_candidates_grid(candidates, radius=2.5)
+    kept = _refine_and_vet_5season(
+        kept, layers, dt_all, par_e, par_n, box_e, box_n,
+        bg_slack=bg_slack, mad_slack=mad_slack, uncapped_refit=uncapped_refit,
+    )
+    kept = [c for c in kept if c["score"] >= 6.0]
+    kept = _dedup_candidates_grid(kept, radius=2.5)
+    if kept:
+        ras, decs = s2_common.tangent_sky(
+            tile_ra,
+            tile_dec,
+            np.array([c["e0"] for c in kept], dtype=np.float64),
+            np.array([c["n0"] for c in kept], dtype=np.float64),
+        )
+        for c, ra_c, dec_c in zip(kept, ras, decs, strict=True):
+            c["ra"] = float(ra_c)
+            c["dec"] = float(dec_c)
     if apply_morph:
         kept = _filter_morph_5season(kept, layers, tile_ra, tile_dec, ref_mjd, anti_parallax)
     return kept
@@ -718,7 +917,7 @@ def run_multiseason_benchmark(out_dir: str | Path, n_fakes: int = 200, seed: int
     shuf_layers = [_shuffle_layers(clean_layers, seed + 1000 * i) for i in range(3)]
     ctrl_area = 4.0 * box_area  # 1 anti-parallax + 3 night-shuffles
 
-    if device != "cpu" and v13_gpu.metal_available():
+    if v13_gpu.use_gpu(device):
         print(f"[v13] Metal GPU active: {v13_gpu.device_name()}", flush=True)
     else:
         print(f"[v13] Running on CPU (device={device})", flush=True)

@@ -62,6 +62,19 @@ The `_local` versions first run `scripts/bench/local_noise.py` on the maps (`til
 
 Only the clean map and anti-parallax were checked for false alarms (best peak 7.88 in every case), so the gain is **not confirmed**. The user stopped the run because starting from 2017 is too slow. Finding starting points takes most of the time, not linking. Make that step faster before running the night shuffles. Other programs were also using the GPU, so the times may be too high.
 
+### `v13_d180`: 180–2000 AU, accuracy and speed (13 December 2026)
+
+Same 600 fakes (250–2000 AU), shuffles and tile as above, run with `tile5.py run --dmin 180`. Not validated yet.
+
+| Version | Cutoff at 5 false alarms/deg² | Fakes found | At zero false alarms | 50% depth | Clean tile | Shuffled tile |
+|---|---|---|---|---|---|---|
+| `v13_d180_slow` (before the speed-up) | 8.39 | 467 | 464 | 25.40 | 5.6 s | 6.1 s |
+| **`v13_d180`** | **8.29** | **466 (+5, −6)** | **466 (+7, −5)** | **25.39** | **1.1 s** | **1.2 s** |
+
+Neither shows a clean-sky peak above its cutoff. The linker now ranks paths on the 2015 and 2017 nights first, then scores the best 1,024 per seed on all other-season nights.
+
+Faster settings that lost fakes, so do not retry them as they are: fewer paths per seed plus a higher starting cutoff (0.65 s, 459 found), a 1.5″ starting grid (446), wider merging of starting points (456), and re-ranking on the coarse map before the fine check (460). Refining the starting points at full resolution does not reduce their velocity error.
+
 ### Validation 1: X2 `t-03+02`, 13 December 2026 — failed by one fake
 
 Code and criteria were frozen first (`data/bench/validate_x2_t-03+02/freeze.json`). 600 new fakes, three seasons, run once with `tile5.py --tile x2`.
@@ -136,3 +149,4 @@ tar -xf data/drive_staging/S12.tar
 - Keep at least 20 GB of disk free.
 - Do not edit `scripts/v9/code/` or `scripts/v10_*.py`. Add new versions beside them.
 - Ask before downloading data, committing, pushing or contacting anyone.
+- **A GPU failure never becomes a CPU run.** If the GPU is missing, its code does not compile or a GPU call fails, stop with an error. Use the CPU only when it is asked for by name (`device="cpu"`, `V10_DEVICE=cpu`). Run the `v10_*` scripts with `V10_DEVICE=metal`, because their default `auto` still falls back. Tests must fail, not skip, when the GPU code is broken.

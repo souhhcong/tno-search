@@ -521,7 +521,7 @@ def main():
 
     out_dir = args.out.resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
-    dev = v13_gpu.device_name() if (args.device != "cpu" and v13_gpu.metal_available()) else "CPU"
+    dev = v13_gpu.device_name() if v13_gpu.use_gpu(args.device) else "CPU"
     print(f"[real_sky_gpu] Running on {dev}", flush=True)
 
     s5 = run_5season_sweep(device=args.device)

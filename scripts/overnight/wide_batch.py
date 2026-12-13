@@ -13,6 +13,7 @@ import time
 from pathlib import Path
 
 os.environ.setdefault("ARCHIVE_WORKERS", "12")
+os.environ.setdefault("V10_DEVICE", "metal")  # stop if the GPU fails, never fall back to the CPU
 sys.path.insert(0, str(Path("scripts").resolve()))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import numpy as np  # noqa: E402

@@ -74,7 +74,7 @@ MAP_EXTENT = {cfg["extent"]!r}
     logged.run(
         [sys.executable, "-B", str(driver), str(code / "s2_process.py")],
         folder / "prepare.log",
-        env=dict(os.environ, S2_PREP_THREADS="6"),
+        env=dict({"V10_DEVICE": "metal", **os.environ}, S2_PREP_THREADS="6"),
     )
     with np.load(dest) as z:
         if (
