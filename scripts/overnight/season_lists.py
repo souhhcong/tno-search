@@ -1,8 +1,13 @@
 """Other-season exposure lists of the overnight fields, 2014 to early 2019."""
-import json, sys, time, collections
+import concurrent.futures as cf, json, sys, time, collections
+from collections import defaultdict
 from pathlib import Path
-import requests
+import numpy as np, requests
+from astropy.time import Time
+sys.path.insert(0, "scripts")
+import validation_data as vd
 from plan import CENTRES
+CENTRES = dict(CENTRES, e1=(7.8744, -43.0096))
 API = "https://astroarchive.noirlab.edu/api"
 HERE = Path("data/overnight/seasons")
 SPAN = {"2014": ("2014-08-01", "2015-02-28"), "2015": ("2015-08-01", "2016-02-28"), "2017": ("2017-08-01", "2018-02-28"), "2018": ("2018-08-01", "2019-02-28")}
@@ -31,6 +36,47 @@ def pairs(name, year):
         if im["ifilter"][0] in "riz" and n in masks:
             out[n.split("_ooi_")[0]] = (n.split("_ooi_")[0], im, masks[n])
     return out
+
+def choose(field, ref, raw):
+    """The seven sharpest nights a year, 2015 and 2017, within 45 days of the discovery season. Each gives 1 r, 1 i, 2 z."""
+    vd.RAW = raw
+    out = HERE/field/"chosen.json"
+    if out.exists(): return json.loads(out.read_text())
+    rows = []
+    for year, sign in (("2015", -1), ("2017", 1)):
+        nights = defaultdict(list)
+        for e in pairs(field, year).values():
+            t = Time(e[1]["dateobs_center"].rstrip("Z")).mjd
+            if abs(t - ref - sign*365.25) <= 45: nights[int(t - .625)].append(e)
+        nights = {n: v for n, v in nights.items() if {e[1]["ifilter"][0] for e in v} >= set("riz")}
+        todo = [e for v in nights.values() for e in v]
+        def header(e):
+            p = raw/f"{e[0]}_hdr.json"
+            for k in range(8):
+                if p.exists(): break
+                try:
+                    r = requests.get(f"{vd.API}/header/{e[1]['md5sum']}/?format=json", timeout=(15, 90))
+                    if r.status_code == 400 and "BADFFILE" in r.text:
+                        print("archive copy damaged, skipped:", e[0], flush=True)
+                        return e[0], 99.
+                    r.raise_for_status(); d = r.json(); p.write_text(json.dumps(d)); break
+                except (requests.RequestException, ValueError) as ex:
+                    if k == 7: raise
+                    time.sleep(5*(k+1))
+            h = json.loads((raw/f"{e[0]}_hdr.json").read_text())
+            e[1]["mjd_obs"] = float(h[0]["MJD-OBS"]) + .5*float(h[0]["EXPTIME"])/86400
+            return e[0], float(np.median([x["FWHM"] for x in h[1:] if x.get("FWHM")])*.263)
+        with cf.ThreadPoolExecutor(9) as pool: see = dict(pool.map(header, todo))
+        got = []
+        for n, v in nights.items():
+            v = sorted(v, key=lambda e: see[e[0]]); pick = []
+            for b, c in (("r", 1), ("i", 1), ("z", 2)):
+                pick += [e for e in v if e[1]["ifilter"][0] == b and see[e[0]] <= 1.6][:c]
+            if len(pick) == 4: got.append((np.mean([see[e[0]] for e in pick]), n, pick))
+        got = sorted(got, key=lambda g: g[:2])[:7]
+        print(field, year, len(nights), "nights considered,", len(got), "used, seeing", [round(g[0], 2) for g in got], flush=True)
+        rows += [[*e[:3], []] for g in got for e in g[2]]
+    out.write_text(json.dumps(sorted(rows, key=lambda r: r[0]))); return json.loads(out.read_text())
 
 if __name__ == "__main__":
     for f in ("x1", "x2", "c3", "x3"):

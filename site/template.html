@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>planet x2 · search atlas</title>
+<meta name="description" content="A search for faint, distant solar-system objects in public DECam images, compared with where Planet X2 and Planet Nine could be.">
+<style>
+:root{color-scheme:dark;--bg:#101214;--ink:#d6d3cd;--bright:#f5f2ec;--dim:#98958f;--line:#2a2d31;--panel:#16191c;
+--green:#3fa37c;--mint:#7fd6b0;--violet:#8f7fd6;--gold:#d8ae6c;--blue:#8fbfe8;
+--serif:Charter,"Bitstream Charter","Sitka Text",Cambria,Georgia,serif;
+--sans:-apple-system,system-ui,"Segoe UI","Helvetica Neue",Arial,sans-serif}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 var(--serif)}
+.wrap{width:min(1056px,100%);margin:0 auto;padding:0 24px}
+a{color:var(--blue)}
+:focus-visible{outline:2px solid var(--blue);outline-offset:3px}
+.skip{position:absolute;left:-999px}.skip:focus{left:12px;top:12px;z-index:9;background:#000;padding:8px 12px}
+header{background:#000;position:relative;overflow:hidden;height:208px}
+header .wrap{position:relative;height:100%;padding-top:80px}
+header img{position:absolute;right:-12px;top:-14px;width:226px;height:226px}
+h1{position:relative;margin:0;font-size:2.6rem;line-height:1.05;letter-spacing:.01em;color:var(--bright)}
+.tag{position:relative;margin:8px 0 0;font:.95rem/1.6 var(--sans);letter-spacing:.14em;color:rgba(245,242,236,.66)}
+nav{border-bottom:1px solid var(--line);font:.85rem var(--sans)}
+nav .wrap{display:flex;flex-wrap:wrap;gap:0 28px}
+nav a{color:var(--dim);text-decoration:none;text-transform:uppercase;letter-spacing:.08em;line-height:48px}
+nav a:hover{color:var(--bright)}
+main{padding-top:46px!important;padding-bottom:56px!important}
+.small{font:.8rem/1.6 var(--sans);color:var(--dim);margin:0}
+.metrics{display:grid;grid-template-columns:repeat(3,1fr);margin-top:14px;padding:16px 0 24px;border:solid var(--line);border-width:1px 0}
+.metrics b{display:block;font:500 1.85rem/1.4 var(--sans);color:var(--ink)}
+.metrics button{all:unset;cursor:pointer;font:.8rem/1.6 var(--sans);color:var(--dim);text-decoration:underline;text-underline-offset:3px}
+.metrics button:hover{color:var(--bright)}.metrics button:focus-visible{outline:2px solid var(--blue);outline-offset:3px}
+dialog{width:min(520px,calc(100% - 32px));border:1px solid #3a3e43;background:var(--panel);color:var(--ink);padding:24px}
+dialog::backdrop{background:rgba(0,0,0,.65)}
+dialog h2{margin:0 0 8px;font-size:1.25rem;color:var(--bright)}dialog p{margin:0 0 14px}
+.btn{font:.85rem var(--sans);color:var(--ink);background:none;border:1px solid var(--line);border-radius:2px;min-height:44px;padding:0 14px;cursor:pointer}
+.btn:hover:not(:disabled){border-color:#5a5f66}.btn:disabled{color:#62615e;cursor:default}
+section{scroll-margin-top:16px}
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:36px 0 8px;font:.8rem var(--sans)}
+.bar .btn{width:44px;padding:0;font-size:1.15rem}.bar #reset{width:auto;padding:0 14px;font-size:.85rem}
+#zoom{min-width:52px;text-align:center;font-variant-numeric:tabular-nums}
+#map{position:relative;border:1px solid var(--line);background:#0e1319;overflow:hidden}
+#map svg{display:block;width:100%;user-select:none;-webkit-user-select:none}
+#map .proj{position:absolute;right:10px;top:8px;pointer-events:none}
+svg text{font-family:var(--sans)}
+.legend{display:flex;flex-wrap:wrap;gap:8px 28px;margin:16px 0 0;padding:0;list-style:none;font:.82rem/1.5 var(--sans)}
+.legend li{display:flex;align-items:center;gap:8px}
+.ramp{width:74px;height:10px;flex:none;background:linear-gradient(90deg,#131416,#a78bfa)}.ramp.nine{background:linear-gradient(90deg,#131416,#ff7d5c)}
+.bar .btn.layer{width:auto;display:flex;align-items:center;gap:8px;padding:0 12px;font-size:.82rem;color:var(--dim)}
+.bar .sp{flex:1}.dot{width:10px;height:10px;border-radius:50%;border:1.5px solid var(--c)}
+.bar .btn.layer[aria-pressed=true]{color:var(--ink)}.layer[aria-pressed=true] .dot{background:var(--c)}
+#sh g{mix-blend-mode:screen}
+.sw{width:11px;height:11px;border:1.5px solid var(--mint);background:var(--green)}.sw.hollow{background:none}.sw.gold{border-color:var(--gold)}
+.sw.off{border:1.5px dashed #77756f;background:none}
+.ln{width:20px;border-top:1.5px solid var(--gold)}.ln.dash{border-top:1.5px dashed #c9c7c1}
+.ln.t{border-top:2px solid var(--green)}.ln.o{border-top:2px solid var(--violet)}
+.rule{border-top:1px solid var(--line);margin-top:40px;padding-top:26px}
+h2,h3{color:var(--bright)}
+h2{font-size:1.5rem;line-height:1.3;margin:0 0 6px}
+h3{font:600 .9rem/1.5 var(--sans);margin:22px 0 6px}
+.box{border:1px solid var(--line);font:.82rem/1.5 var(--sans)}
+.row{all:unset;box-sizing:border-box;display:grid;grid-template-columns:44px 190px 1fr 1fr 1.5fr;gap:0 12px;width:100%;padding:8px 12px;cursor:pointer;font-variant-numeric:tabular-nums}
+.row+.row{border-top:1px solid #1d2023}.row:hover{background:#191c20}.row b{color:var(--bright);font-weight:600}
+.row:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
+p.body{max-width:68ch;margin:8px 0}
+.two{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:48px;margin-top:14px}
+.two svg{display:block;width:100%;height:auto;overflow:visible}
+details{margin-top:18px}summary{cursor:pointer;font:.88rem/2.6 var(--sans);color:var(--dim)}summary:hover{color:var(--bright)}
+table{border-collapse:collapse;font:.82rem/1.5 var(--sans);font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:6px 22px 6px 0;border-bottom:1px solid var(--line);font-weight:400}th{color:var(--dim)}
+#tip{position:fixed;z-index:5;pointer-events:none;background:#1c2024;border:1px solid #3a3e43;padding:7px 10px;font:.78rem/1.5 var(--sans);white-space:pre-line;max-width:260px;display:none}
+footer{border-top:1px solid var(--line);padding:32px 0 44px}
+@media(max-width:760px){.bar .sp{flex:0 0 100%;height:0}header{height:176px}header .wrap{padding-top:66px}header img{width:170px;height:170px;right:-34px;opacity:.75}
+h1{font-size:2.1rem}.tag{font-size:.8rem;letter-spacing:.08em}main{padding-top:28px!important}
+.metrics b{font-size:1.35rem}.metrics{gap:10px}.two{grid-template-columns:minmax(0,1fr);gap:20px}
+.row{grid-template-columns:40px 1fr}.row span{grid-column:2}.row span.pos{grid-column:2}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header><div class="wrap"><img src="__PLANET__" alt=""><h1>planet x2</h1><p class="tag">DECam / distant object search</p></div></header>
+<nav aria-label="Primary"><div class="wrap"><a href="#atlas">Sky map</a><a href="#planet">The planets</a><a href="#fields">Fields</a><a href="#x2">Field X2</a><a href="#notes">Reading the map</a></div></nav>
+<main id="main" class="wrap">
+<p class="small">Results as of 13 Dec 2026</p>
+<div class="metrics">
+<div><b id="m-fields"></b><button data-info="fields">fields searched</button></div>
+<div><b id="m-area"></b><button data-info="area">sky area searched</button></div>
+<div><b>0</b><button data-info="found">confirmed objects</button></div>
+</div>
+<dialog id="info" aria-labelledby="info-h"><h2 id="info-h"></h2><div id="info-b"></div><form method="dialog"><button class="btn">Close</button></form></dialog>
+
+<section id="atlas" aria-label="Sky map">
+<div class="bar"><button class="btn" id="out" aria-label="Zoom out">−</button><span id="zoom" aria-live="polite"></span><button class="btn" id="in" aria-label="Zoom in">+</button><button class="btn" id="reset" hidden>Reset</button><span class="sp"></span><button class="btn layer" data-layer="x2" aria-pressed="true" style="--c:#a78bfa"><span class="dot"></span>Planet X2</button><button class="btn layer" data-layer="nine" aria-pressed="true" style="--c:#ff7d5c"><span class="dot"></span>Planet Nine</button></div>
+<div id="map"><svg role="img" aria-label="Map of the whole sky with the searched fields. The same fields are listed below the map."></svg><span class="small proj">Equatorial · Mollweide</span></div>
+<ul class="legend">
+<li><span class="sw"></span>Searched field</li><li><span class="sw hollow"></span>Reserved for the final test</li>
+<li><span class="ramp"></span>Planet X2, our calculation</li><li><span class="ramp nine"></span>Planet Nine, Oklo model</li>
+<li><span class="ln"></span>Ecliptic</li><li><span class="ln dash"></span>Galactic plane</li>
+</ul>
+</section>
+
+<section id="planet" class="rule"><h2>The planets</h2>
+<p class="body">Two undiscovered planets have been proposed to explain the orbits of objects far beyond Neptune. Nobody has seen either one. Our search looks for anything from 250 to 2,000 au away, so it could pick up both if they are bright enough.</p>
+<table><tr><th></th><th>Planet X2</th><th>Planet Nine</th></tr><tr><th>Mass</th><td>2 Earth masses</td><td>6.2 Earth masses</td></tr><tr><th>Average distance</th><td>350–500 au</td><td>380 au</td></tr><tr><th>Closest to the Sun</th><td>200 au</td><td>300 au</td></tr><tr><th>Orbit tilt</th><td>1–15°</td><td>16°</td></tr><tr><th>Share of its possible positions searched</th><td id="c-x2"></td><td id="c-nine"></td></tr></table>
+<p class="small" style="margin-top:10px">Planet X2 values: best fits from <a href="https://arxiv.org/abs/2611.39197">Lykawka, Bernardinelli and Horner (2026)</a>. Planet Nine values: Brown and Batygin (2021), as used in the same paper.</p>
+<p class="body" style="margin-top:18px"><strong>So far we have covered almost none of the sky where either planet could be.</strong> <span id="x2-limits"></span></p>
+</section>
+
+<section id="fields" class="rule"><h3 id="n-searched" style="margin-top:0"></h3><div class="box" id="searched"></div>
+<h3>1 field reserved</h3><div class="box" id="reserved"></div>
+<p class="small" style="margin-top:10px">Select a field to see its tiles on the map. Test objects are simulated objects added to the real images, tested on one central tile per field with magnitudes from 22.5 to 25.5. E1 used two tiles and a separate test, so its count is not directly comparable.</p></section>
+
+<section id="x2" class="rule"><h2>Field X2</h2>
+<p class="body">The field and the planet share a name by coincidence. X2 is a Dark Energy Survey field, and it lies outside the band where Planet X2 could be.</p>
+<p class="body" id="x2-text"></p>
+<div class="two">
+<div><h3>Tiles searched</h3><svg id="tiles" viewBox="0 0 400 400" role="img" aria-label="Tiles searched in field X2"></svg>
+<ul class="legend"><li><span class="sw"></span>Searched</li><li><span class="sw off"></span>Too few images</li><li><span class="sw gold"></span>Three-season test</li></ul></div>
+<div><h3>Share of test objects found, by brightness</h3><svg id="chart" viewBox="0 0 560 360" role="img" aria-label="Line chart. The table below has the same numbers."></svg>
+<ul class="legend"><li><span class="ln t"></span>Three seasons, 2015–2017</li><li><span class="ln o"></span>One season, 2016</li></ul>
+<details><summary>Show the numbers</summary><table id="table"></table></details></div>
+</div>
+<p class="body">The multi-season search is still in testing. It was the comparison in this run, not the version on trial. That version added a correction for noisy sky and missed its pass mark by one test object, so no new full-field searches will start yet.</p>
+</section>
+
+<section id="notes" class="rule"><h2>Reading the map</h2>
+<p class="body">Each green marker is one field, about 2.7 square degrees, imaged on several nights between October and December 2016. The search adds those images together along the paths a very distant object would follow, from 250 to 2,000 times the Earth–Sun distance.</p>
+<p class="body">Purple shows where Planet X2 could be. The paper gives no position on the sky, so we calculated this from its best-fitting orbits. We assumed every tilt from 1 to 15° is equally likely and the orbit can point in any direction. The result is a band within 15° of the ecliptic.</p>
+<p class="body">Orange shows where Planet Nine could be on 1 December 2026, from a model published by Oklo that combines the Brown and Batygin orbits with two other families. It already accounts for earlier searches by ZTF, the Dark Energy Survey and Pan-STARRS, so sky they covered well looks darker.</p>
+<p class="body">Both colours use the same scale, from 0 to 0.06% per square degree if that planet exists. Brightness is proportional to probability, as on Oklo's map. The colours blend where they overlap.</p>
+<p class="body">The fields were chosen because the Dark Energy Survey imaged them repeatedly, which makes them good places to find faint objects and test the method. They were not chosen to look for either planet.</p>
+<p class="body">An empty result does not rule an object out. Many of the faintest test objects were missed, and some parts of each field have too few images.</p>
+<p class="small" style="margin-top:16px">Images: Dark Energy Camera, NOIRLab Astro Data Archive. Planet X2 orbits: <a href="https://doi.org/10.1093/mnras/stag2033">Lykawka et al. 2026</a>. Planet Nine model and page style: <a href="https://oklo.org/planet-nine/coordination/">oklo.org</a>.</p>
+</section>
+</main>
+<footer><p class="small wrap">planet x2 · DECam search</p></footer>
+<div id="tip" role="status"></div>
+<script>
+const D=__DATA__;
+const $=s=>document.querySelector(s),R=Math.PI/180;
+const esc=(n,d=4)=>(n<0?"−":"+")+Math.abs(n).toFixed(d);
+const searched=D.fields.filter(f=>!f.reserved),done=f=>f.tiles.filter(t=>t[2]).length;
+const area=searched.reduce((s,f)=>s+f.area,0),X2=D.fields.find(f=>f.id==="X2");
+$("#m-fields").textContent=searched.length;$("#m-area").textContent=area.toFixed(1)+" deg²";
+
+
+/* tooltip */
+const tip=$("#tip");
+function show(e,t){tip.textContent=t;tip.style.display="block";const w=tip.offsetWidth,h=tip.offsetHeight;
+ tip.style.left=Math.max(8,Math.min(innerWidth-w-8,e.clientX+14))+"px";tip.style.top=(e.clientY+h+24>innerHeight?e.clientY-h-12:e.clientY+16)+"px"}
+const hide=()=>tip.style.display="none";
+document.addEventListener("pointermove",e=>{const t=e.target.closest?.("[data-tip]");t&&!drag?.moved?show(e,t.dataset.tip):hide()});
+document.addEventListener("scroll",hide,{passive:true});
+
+/* metric notes */
+const INFO={fields:["Fields searched",`${searched.length} Dark Energy Survey deep fields, divided into ${searched.reduce((s,f)=>s+f.tiles.length,0)} tiles. ${searched.reduce((s,f)=>s+done(f),0)} tiles were searched. The other three had images over only about 14% of their area. A tenth field, E2, is kept unopened for the final blind test.`],
+area:["Sky area searched",`${area.toFixed(1)} square degrees had enough nights of images to search, adding up the nine fields. Neighbouring fields overlap slightly, so about 1 square degree is counted twice. The total is about ${(area/41253*100).toFixed(2)}% of the whole sky.`],
+found:["Confirmed objects","No new object has been confirmed. The search produces detections that need checking, and most come from noise or image defects. Every compact detection in E1 and the five cleanest in the other fields were checked against images from other years. None matched, but those checks could miss a real object. Another 35 detections marked for review have not been checked. Their positions are not published here."]};
+document.querySelectorAll("[data-info]").forEach(b=>b.onclick=()=>{const[h,t]=INFO[b.dataset.info];$("#info-h").textContent=h;$("#info-b").innerHTML="<p></p>";$("#info-b p").textContent=t;$("#info").showModal()});
+
+/* map: Mollweide, RA 0 in the middle, east to the left, unit = half the map width */
+function proj(ra,dec,wrap=true){let l=wrap?((ra+180)%360+360)%360-180:ra;const p=dec*R;let t=p;
+ if(Math.abs(dec)>89.9)t=Math.sign(dec)*Math.PI/2;else for(let i=0;i<9;i++)t-=(2*t+Math.sin(2*t)-Math.PI*Math.sin(p))/(2+2*Math.cos(2*t));
+ return[-l/180*Math.cos(t),-Math.sin(t)/2]}
+const path=p=>"M"+p.map(q=>q[0].toFixed(5)+" "+q[1].toFixed(5)).join("L");
+function curve(pts){let s="",prev;for(const q of pts){const p=proj(...q);s+=(prev&&Math.abs(p[0]-prev[0])<.5?"L":"M")+p.map(v=>v.toFixed(5)).join(" ");prev=p}return s}
+const range=(a,b,s)=>{const o=[];for(let v=a;v<=b+1e-9;v+=s)o.push(v);return o};
+let grid="";for(const l of range(-150,150,30))grid+=path(range(-90,90,3).map(d=>proj(l,d,false)));
+for(const d of range(-60,60,30))grid+=path([proj(-180,d,false),proj(180,d,false)]);
+function shading(cells){const o={};for(const[l,...c]of cells){const q=[0,2,4,6].map(i=>[c[i],c[i+1]]);
+ const m=q.reduce((s,a)=>s+a[0],0)/4,off=Math.round(m/360)*360,add=w=>o[l]=(o[l]||"")+path(q.map(a=>proj(a[0]-w,a[1],false)))+"Z";add(off);
+ if(q.some(a=>a[0]-off>180))add(off+360);if(q.some(a=>a[0]-off<-180))add(off-360)}return o}
+/* both planets use one brightness scale, 0 to D.top % per deg2; colours add where they overlap */
+const layer=(id,cells,rgb)=>`<g id="sh-${id}">${Object.entries(shading(cells)).map(([l,d])=>{const c=rgb.map(v=>Math.round(v*l));return`<path d="${d}" fill="rgb(${c})" stroke="rgb(${c})" stroke-width=".7" vector-effect="non-scaling-stroke"/>`}).join("")}</g>`;
+const corner=(f,i,j)=>{const d=f.dec+j/6;return[f.ra+i/6/Math.cos(d*R),d]};
+const square=(f,i,j,g=.47)=>path([[-g,-g],[g,-g],[g,g],[-g,g]].map(([a,b])=>proj(...corner(f,i+a,j+b))))+"Z";
+for(const f of D.fields){f.p=proj(f.ra,f.dec);f.on=f.tiles.filter(t=>t[2]).map(t=>square(f,t[0],t[1])).join("");f.off=f.tiles.filter(t=>!t[2]).map(t=>square(f,t[0],t[1])).join("");
+ f.tip=f.reserved?`${f.id}\nReserved for the final blind test. Not searched.`:`${f.id}\n${done(f)} of ${f.tiles.length} tiles searched\n${f.tests[0]} of ${f.tests[1]} test objects found`}
+const svg=$("#map svg"),MAX=64;let W=0,H=0,k=1,cx=0,cy=0,drag=null,anim=0;
+svg.innerHTML=`<defs><clipPath id="c"><ellipse rx="1" ry=".5"/></clipPath><filter id="b" color-interpolation-filters="sRGB" x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation=".003"/></filter></defs>
+<g id="geo" fill="none" stroke-linejoin="round"><g clip-path="url(#c)"><ellipse rx="1" ry=".5" fill="#131416"/><g id="sh">${layer("x2",D.x2.cells,[167,139,250])}${layer("nine",D.nine.cells,[255,125,92])}</g></g>
+<g stroke="#33373c"><path vector-effect="non-scaling-stroke" d="${grid}"/></g><ellipse rx="1" ry=".5" stroke="#6d7278" vector-effect="non-scaling-stroke"/>
+<path d="${curve(D.galactic)}" stroke="#c9c7c1" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"/><path d="${curve(D.ecliptic)}" stroke="#d8ae6c" stroke-width="1.3" vector-effect="non-scaling-stroke"/>
+<g id="tl">${searched.map(f=>`<g data-tip="${f.tip}"><path d="${f.on}" fill="#3fa37c" fill-opacity=".55" stroke="#7fd6b0" vector-effect="non-scaling-stroke"/><path d="${f.off}" fill="#131416" stroke="#8b8983" stroke-dasharray="3 3" vector-effect="non-scaling-stroke"/></g>`).join("")}</g></g><g id="lab"></g>`;
+const sx=p=>W/2+(p[0]-cx)*W/2*k,sy=p=>H/2+(p[1]-cy)*W/2*k;
+const LEFT=new Set(["S1","S2","C1","C2","C3"]);
+function draw(){
+ const mx=1-1/k,my=Math.max(0,.5-H/W/k);cx=Math.max(-mx,Math.min(mx,cx));cy=Math.max(-my,Math.min(my,cy));
+ const s=W/2*k;$("#geo").setAttribute("transform",`translate(${W/2-cx*s} ${H/2-cy*s}) scale(${s})`);
+ const near=k>=14;$("#tl").style.display=near?"":"none";for(const g of $("#sh").children)k<5?g.setAttribute("filter","url(#b)"):g.removeAttribute("filter");
+ let o="";const t=(x,y,s,c="#aaa7a1",a="middle",z=11)=>`<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" fill="${c}" font-size="${z}" text-anchor="${a}" paint-order="stroke" stroke="#131416" stroke-width="3">${s}</text>`;
+ if(k<3){for(const d of W<600?[-30,30]:[-60,-30,30,60])o+=t(sx(proj(0,d))+4,sy(proj(0,d))-4,(d>0?"+":"−")+Math.abs(d)+"°","#aaa7a1","start");
+  for(const a of W<600?[120,240]:[60,120,240,300])o+=t(sx(proj(a,0)),sy([0,0])+14,Math.round(a)+"°")}
+ const g=[];for(const f of D.fields){const x=sx(f.p),y=sy(f.p),h=!near&&g.find(q=>Math.hypot(q.x-x,q.y-y)<16&&q.f[0].id[0]===f.id[0]);h?h.f.push(f):g.push({x,y,f:[f]})}
+ for(const q of g){const l=LEFT.has(q.f[0].id),name=q.f.map(f=>f.id).sort().join(" · ");
+  if(near){const f=q.f[0],e=1.15*W/360*k;if(f.reserved)o+=`<circle cx="${q.x}" cy="${q.y}" r="${e*.95}" fill="none" stroke="#7fd6b0" stroke-dasharray="4 4"/>`+t(q.x,q.y+e*.5,f.id+" reserved","#f5f2ec","middle",14);
+   else o+=t(q.x,q.y+6,f.id,"#f5f2ec","middle",18);continue}
+  o+=`<g class="mk" data-id="${q.f[0].id}" data-tip="${q.f.map(f=>f.tip).join("\n\n")}" style="cursor:pointer"><circle cx="${q.x}" cy="${q.y}" r="16" fill="transparent"/>`;
+  for(const f of q.f)o+=`<circle cx="${sx(f.p)}" cy="${sy(f.p)}" r="4" fill="${f.reserved?"#131416":"#3fa37c"}" stroke="#7fd6b0" stroke-width="1.3"/>`;
+  const xs=q.f.map(f=>sx(f.p));o+=t(l?Math.min(...xs)-10:Math.max(...xs)+10,q.y+4,name,"#f5f2ec",l?"end":"start",12)+"</g>"}
+ $("#lab").innerHTML=o;$("#zoom").textContent=(k<10?+k.toFixed(1):Math.round(k))+"×";
+ $("#out").disabled=k<=1;$("#in").disabled=k>=MAX;$("#reset").hidden=k===1;svg.style.touchAction=k>1?"none":"pan-y";svg.style.cursor=k>1?"grab":""}
+function go(nk,nx,ny){cancelAnimationFrame(anim);nk=Math.max(1,Math.min(MAX,nk));
+ if(matchMedia("(prefers-reduced-motion:reduce)").matches||document.hidden){k=nk;cx=nx;cy=ny;return draw()}
+ const a=[k,cx,cy],t0=performance.now();const step=t=>{let u=Math.min(1,Math.max(0,(t-t0)/450));u=1-(1-u)**3;k=a[0]*(nk/a[0])**u;
+  const w=nk===a[0]?u:(1/a[0]-1/k)/(1/a[0]-1/nk);cx=a[1]+(nx-a[1])*w;cy=a[2]+(ny-a[2])*w;if(u===1)k=nk;draw();if(u<1)anim=requestAnimationFrame(step)};anim=requestAnimationFrame(step)}
+const focus=f=>go(W<600?40:48,...f.p);
+const target=()=>k===1&&!cx&&!cy?[proj(34,-14)[0],proj(34,-14)[1]]:[cx,cy];
+document.querySelectorAll("[data-layer]").forEach(b=>b.onclick=()=>{const on=b.getAttribute("aria-pressed")!=="true";b.setAttribute("aria-pressed",on);$("#sh-"+b.dataset.layer).style.display=on?"":"none"});
+$("#in").onclick=()=>go(k*2,...target());$("#out").onclick=()=>go(k/2,cx,cy);$("#reset").onclick=()=>go(1,0,0);
+svg.addEventListener("pointerdown",e=>{if(e.button)return;drag={x:e.clientX,y:e.clientY,cx,cy,moved:false}});
+addEventListener("pointermove",e=>{if(!drag||k===1)return;const dx=e.clientX-drag.x,dy=e.clientY-drag.y;if(Math.hypot(dx,dy)>4)drag.moved=true;if(drag.moved){cancelAnimationFrame(anim);cx=drag.cx-dx/(W/2*k);cy=drag.cy-dy/(W/2*k);draw()}});
+addEventListener("pointerup",e=>{const d=drag;drag=null;if(!d||d.moved)return;const m=e.target.closest?.(".mk");if(m){hide();focus(D.fields.find(f=>f.id===m.dataset.id))}});
+addEventListener("pointercancel",()=>drag=null);
+new ResizeObserver(()=>{const w=$("#map").clientWidth;if(w===W)return;W=w;H=Math.round(Math.max(W/2,Math.min(W*.65,300)));svg.setAttribute("viewBox",`0 0 ${W} ${H}`);svg.style.height=H+"px";draw()}).observe($("#map"));
+
+/* lists */
+$("#n-searched").textContent=`${searched.length} fields searched`;
+const row=(f,h)=>{const b=document.createElement("button");b.className="row";b.innerHTML=`<b>${f.id}</b><span class="pos">RA ${f.ra.toFixed(4)} Dec ${esc(f.dec)}</span>`+h;b.onclick=()=>{$("#atlas").scrollIntoView();focus(f)};return b};
+for(const f of searched)$("#searched").append(row(f,`<span>${done(f)} of ${f.tiles.length} tiles</span><span>${f.area.toFixed(2)} deg²</span><span>${f.tests[0]} of ${f.tests[1]} test objects found</span>`));
+for(const f of D.fields.filter(f=>f.reserved))$("#reserved").append(row(f,`<span style="grid-column:3/-1">Kept unopened for the final blind test</span>`));
+
+/* Planet X2 limits */
+{const sum=m=>Object.values(m.inside).reduce((a,b)=>a+b,0),tot=searched.reduce((s,f)=>s+done(f),0).toLocaleString("en");
+for(const m of["x2","nine"])$("#c-"+m).textContent=`about ${D[m].chance}%`;
+$("#x2-limits").textContent=`Only ${sum(D.x2)} of ${tot} searched tiles are inside the Planet X2 band, all in ${Object.keys(D.x2.inside).join(" and ")}. The search would also miss Planet X2 during the closest part of its orbit, inside 250 au. It spends ${D.x2.far[0]} to ${D.x2.far[1]}% of its time beyond that distance.`}
+
+/* X2 */
+const T=D.test;
+$("#x2-text").textContent=`X2 covers ${X2.area.toFixed(2)} square degrees near the celestial equator, in Cetus. One tile was used to test whether combining three seasons of images finds fainter objects than one. It does: ${T.three.hits} of ${T.three.total} test objects were found instead of ${T.one.hits}. Half are still found at magnitude ${T.three.m50.toFixed(2)}, compared with ${T.one.m50.toFixed(2)} for one season.`;
+{const c=400/13.4;let o="";for(const[i,j,ok]of X2.tiles){const s=i===-3&&j===2,d=X2.dec+j/6,a=X2.ra+i/6/Math.cos(d*R);
+ o+=`<rect x="${200-i*c-c/2+1.5}" y="${200-j*c-c/2+1.5}" width="${c-3}" height="${c-3}" fill="${ok?"#3fa37c":"#101214"}" fill-opacity="${ok?.5:1}" stroke="${s?"#d8ae6c":ok?"#3fa37c":"#77756f"}" stroke-width="${s?2.5:1}" ${ok?"":'stroke-dasharray="3 3"'} data-tip="RA ${a.toFixed(3)} Dec ${esc(d,3)}\n${!ok?"Not searched, too few images":s?"Searched, and used for the three-season test":"Searched"}"/>`}
+ o+=`<g fill="#98958f" font-size="13"><text x="4" y="16">N up, E left</text><text x="396" y="396" text-anchor="end">10′ tiles</text></g>`;$("#tiles").innerHTML=o}
+{const L=46,Rr=550,Tp=16,B=306,n=T.one.bins.length,x=i=>L+(i+.5)*(Rr-L)/n,y=v=>B-(B-Tp)*v,v=(s,i)=>T[s].bins[i][1]/T[s].bins[i][2];let o="";
+ for(const g of[0,.25,.5,.75,1])o+=`<line x1="${L}" x2="${Rr}" y1="${y(g)}" y2="${y(g)}" stroke="${g?"#23262a":"#4a4d52"}"/><text x="${L-9}" y="${y(g)+4}" text-anchor="end" font-size="12" fill="#98958f">${g*100}%</text>`;
+ T.one.bins.forEach((b,i)=>o+=`<text x="${x(i)}" y="${B+20}" text-anchor="middle" font-size="12" fill="#98958f">${b[0].replace("-","–")}</text>`);
+ o+=`<text x="${(L+Rr)/2}" y="${B+44}" text-anchor="middle" font-size="12" fill="#98958f">Magnitude (fainter to the right)</text>`;
+ for(const[s,c]of[["one","#8f7fd6"],["three","#3fa37c"]]){o+=`<path d="M${T[s].bins.map((b,i)=>x(i)+" "+y(v(s,i))).join("L")}" fill="none" stroke="${c}" stroke-width="2"/>`;T[s].bins.forEach((b,i)=>o+=`<circle cx="${x(i)}" cy="${y(v(s,i))}" r="4.5" fill="${c}" stroke="#101214" stroke-width="2"/>`)}
+ o+=`<text x="${x(3)+12}" y="${y(v("three",3))-4}" font-size="12.5" fill="#d6d3cd">Three seasons</text><text x="${x(3)-12}" y="${y(v("one",3))+10}" font-size="12.5" fill="#d6d3cd" text-anchor="end">One season</text>`;
+ T.one.bins.forEach((b,i)=>{const q=T.three.bins[i];o+=`<g class="col"><line x1="${x(i)}" x2="${x(i)}" y1="${Tp}" y2="${B}" stroke="#77756f" opacity="0"/><rect x="${x(i)-(Rr-L)/n/2}" y="${Tp}" width="${(Rr-L)/n}" height="${B-Tp}" fill="transparent" data-tip="Magnitude ${b[0].replace("-","–")}\nThree seasons: ${q[1]} of ${q[2]}\nOne season: ${b[1]} of ${b[2]}"/></g>`});
+ $("#chart").innerHTML=o;document.querySelectorAll(".col").forEach(g=>{g.onpointerenter=()=>g.firstChild.setAttribute("opacity",".6");g.onpointerleave=()=>g.firstChild.setAttribute("opacity","0")});
+ $("#table").innerHTML="<tr><th>Magnitude</th><th>Three seasons</th><th>One season</th></tr>"+T.one.bins.map((b,i)=>`<tr><td>${b[0].replace("-","–")}</td><td>${T.three.bins[i][1]} of ${b[2]}</td><td>${b[1]} of ${b[2]}</td></tr>`).join("")}
+</script>
+</body>
+</html>
