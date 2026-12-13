@@ -13,6 +13,7 @@ from unittest.mock import patch
 import cross_archive as ca
 import cross_plan as cp
 import cross_season as cs
+import field_search
 import fits_stream as fs
 import numpy as np
 import requests
@@ -518,6 +519,88 @@ class TestFitsStreamAndHedging(unittest.TestCase):
                     verify_full=True,
                 )
             self.assertEqual(list(root.iterdir()), [])
+
+    def _retrieve(self, replies, **kwargs):
+        """Run Field.retrieve against canned replies. Returns the URLs, saved files and log."""
+        urls, log = [], []
+
+        class Reply:
+            headers, raw = {}, None
+
+            def __init__(self, body):
+                self.body = body
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                pass
+
+            def raise_for_status(self):
+                pass
+
+            def close(self):
+                pass
+
+            def iter_content(self, n):
+                return (self.body[i : i + n] for i in range(0, len(self.body), n))
+
+        def get(url, **_):
+            urls.append(url)
+            return Reply(replies[min(len(urls), len(replies)) - 1])
+
+        with tempfile.TemporaryDirectory() as td:
+            field = field_search.Field.__new__(field_search.Field)
+            field.raw = Path(td)
+            field.log = lambda **row: log.append(row)
+            error = None
+            with (
+                patch.object(field_search.requests, "get", get),
+                patch.object(field_search.time, "sleep", lambda _: None),
+                patch.object(field_search, "RESERVE", 0),
+            ):
+                try:
+                    field.retrieve("exp", "img", self.good_md5, [(1, "S29")], **kwargs)
+                except Exception as ex:
+                    error = ex
+            return urls, sorted(p.name for p in Path(td).iterdir()), log, error
+
+    def _file(self, fill):
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "a.fits"
+            data = np.full((64, 64), fill, dtype="i4")
+            fits.HDUList([fits.PrimaryHDU(), fits.ImageHDU(data, name="S29")]).writeto(path)
+            return path.read_bytes()
+
+    def test_checked_download_never_falls_back(self):
+        good, wrong = self._file(1), self._file(2)
+        self.good_md5 = hashlib.md5(good).hexdigest()
+        checked = dict(force_stream=True, verify_md5=True)
+
+        # Two bad copies stop the download and save nothing.
+        urls, saved, log, error = self._retrieve([wrong], **checked)
+        self.assertIsInstance(error, field_search.DamagedFile)
+        self.assertEqual((len(urls), saved), (2, []))
+        self.assertFalse([u for u in urls if "hdus" in u])
+        self.assertEqual([r["stage"] for r in log], ["download_error"] * 2)
+
+        # One bad copy is retried and the good one is kept.
+        urls, saved, log, error = self._retrieve([wrong, good], **checked)
+        self.assertIsNone(error)
+        self.assertEqual((len(urls), saved), (2, ["exp_S29_img.fits"]))
+        self.assertTrue(log[-1]["verified"])
+
+        # Cut connections are retried as whole files, never as unchecked CCDs.
+        urls, saved, log, error = self._retrieve([good[:4000]] * 3 + [good], **checked)
+        self.assertIsNone(error)
+        self.assertEqual((len(urls), saved), (4, ["exp_S29_img.fits"]))
+        self.assertFalse([u for u in urls if "hdus" in u])
+
+        # Requests that never asked for a checksum keep the old fallback.
+        urls, saved, _, error = self._retrieve([good[:4000]] * 2 + [good], force_stream=True)
+        self.assertIsNone(error)
+        self.assertIn("hdus", urls[2])
+        self.assertEqual(saved, ["exp_S29_img.fits"])
 
     def test_ewma_routing_and_limit_recovery(self):
         ips = ["10.0.0.1", "10.0.0.2"]

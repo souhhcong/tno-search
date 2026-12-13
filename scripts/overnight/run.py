@@ -32,6 +32,7 @@ OLD = [*OLD, Path("data/s1_blind/raw"), Path("data/v4/long_x1/raw"), Path("data/
 
 
 # Image files damaged in the archive itself: two servers give the same wrong MD5 and the CCD cannot be decoded.
+# These exposures are fetched without a checksum, for their other CCDs. The listed CCD is never searched.
 DAMAGED = {"x3": {("c4d_161201_012249", "N11")}}
 
 
@@ -76,12 +77,14 @@ def download(name):
                         linked += 1
     say(name, len(tiles), "tiles,", len(plan), "exposures,", sum(map(len, union)), "CCDs,", linked, "files reused")
     start = time.time()
+    known = {key for key, _ in DAMAGED.get(name, ())}
+    broken = set()
     for attempt in range(6):
         jobs = []
         for (key, im, mk, _), want in zip(plan, union):
             for kind, meta in (("dqm", mk), ("img", im)):
                 miss = [w for w in want if not f.path(key, w[1], kind).exists()]
-                if miss:
+                if miss and (key, kind) not in broken:
                     jobs.append((key, kind, meta["md5sum"], miss))
         if not jobs:
             break
@@ -93,8 +96,11 @@ def download(name):
                 say(name, "waiting for disk space")
                 time.sleep(120)
             try:
-                whole = len(job[3]) >= 12
+                whole = len(job[3]) >= 12 and not (job[0] in known and job[1] == "img")
                 f.retrieve(*job, pool=pool, force_stream=whole, force_hdus=not whole, verify_md5=True)
+            except fs.DamagedFile as ex:
+                broken.add(job[:2])
+                say(name, "DAMAGED", ex)
             except Exception as ex:
                 errors.append((job[0], job[1], repr(ex)[:150]))
 

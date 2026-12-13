@@ -97,6 +97,10 @@ def layout(src):
     return plan, tiles
 
 
+class DamagedFile(ValueError):
+    """A whole file failed its check twice. Nothing was saved."""
+
+
 class Field:
     def __init__(self, name, args):
         self.src, self.args = SOURCES[name], args
@@ -166,6 +170,7 @@ class Field:
             )
         )
         failed_ips = set(avoid_ips) if avoid_ips else set()
+        bad = 0
         for attempt in range(6):
             if cancel is not None and cancel.is_set():
                 return
@@ -271,10 +276,14 @@ class Field:
             except (OSError, ValueError) as ex:
                 if cancel is not None and cancel.is_set():
                     return
-                if use_stream and isinstance(ex, ValueError):
-                    msg = str(ex)
-                    if ("MD5 mismatch" not in msg and "truncated FITS stream" not in msg) or attempt >= 1:
-                        use_stream = False
+                unreadable = use_stream and isinstance(ex, ValueError)
+                truncated = "truncated FITS stream" in str(ex)
+                if unreadable and verify_full:
+                    # ?hdus= replies carry no checksum, so a checked request must never end there.
+                    # A cut connection is retried. Anything else twice means the file itself is bad.
+                    bad += not truncated
+                elif unreadable and (not truncated or attempt >= 1):
+                    use_stream = False
                 if isinstance(ex, (requests.exceptions.ConnectionError, requests.exceptions.SSLError,
                                    requests.exceptions.Timeout)):
                     throttled = True
@@ -283,6 +292,8 @@ class Field:
                 extra = dict(host=ip) if pool is not None else {}
                 self.log(stage="download_error", key=key, kind=kind, mode=mode, error=repr(ex)[:300],
                          attempt=attempt, **extra)
+                if bad == 2:
+                    raise DamagedFile(f"{key} {kind} is damaged in the archive, nothing saved: {ex}") from ex
                 if attempt == 5:
                     raise
                 if pool is not None:
