@@ -31,13 +31,14 @@ def query(prod):
     return json.loads(path.read_text())
 
 
-def header(entry):
+def header(entry, session=None):
     key, im, mk = entry
     path = RAW/f"{key}_hdr.json"
     if not path.exists():
+        getter = session.get if session is not None else requests.get
         for attempt in range(4):
             try:
-                resp = requests.get(f"{API}/header/{im['md5sum']}/?format=json", timeout=90)
+                resp = getter(f"{API}/header/{im['md5sum']}/?format=json", timeout=(15, 90))
                 resp.raise_for_status()
                 headers = resp.json()
                 path.write_text(json.dumps(headers))

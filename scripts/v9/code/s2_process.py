@@ -20,7 +20,7 @@ import warnings
 import numpy as np
 from astropy.io import fits
 from astropy.wcs import WCS
-from resample import project, SIGMA
+from resample import mesh, project, SIGMA
 from artifacts import mask_impulses
 import fields
 from scipy import ndimage
@@ -58,6 +58,14 @@ print(f"grid {NX}x{NY} px at {PIX}\"/px")
 plan = json.load(open(os.path.join(RAW, "plan.json")))
 
 
+def headers(path):
+    """Primary and image headers. The V10 driver keeps them between tiles."""
+    if prep:
+        return prep.headers(path)
+    with fits.open(path) as f:
+        return f[0].header, f[1].header
+
+
 def background(img):
     """Block-median background (128 px blocks), bilinearly upsampled."""
     b = 128
@@ -71,7 +79,7 @@ def background(img):
     med = np.where(np.isfinite(med), med, np.nanmedian(med))
     tick("background_blocks")
     if prep and prep.backend:
-        return prep.backend.zoom(med,(ny,nx))
+        return med
     return ndimage.zoom(med, (ny / by, nx / bx), order=1)[:ny, :nx]
 
 
@@ -85,10 +93,9 @@ def process_exposure(entry):
         fi = os.path.join(RAW, f"{key}_{ext}_img.fits")
         if not os.path.exists(fi):
             continue
-        with fits.open(fi) as f:
-            h = f[1].header
-            if (f[0].header.get("MAGZERO") or h.get("MAGZERO")) is not None and h.get("FWHM"):
-                fwhms.append(h["FWHM"] * 0.263)
+        ph, h = headers(fi)
+        if (ph.get("MAGZERO") or h.get("MAGZERO")) is not None and h.get("FWHM"):
+            fwhms.append(h["FWHM"] * 0.263)
     tick("headers")
     if not fwhms or np.median(fwhms) > TARGET_FWHM:
         return None
@@ -101,37 +108,21 @@ def process_exposure(entry):
         fm = os.path.join(RAW, f"{key}_{ext}_dqm.fits")
         if not os.path.exists(fi):
             continue
-        with fits.open(fi) as f:
-            ph = f[0].header
-            h = f[1].header
-            tick("image_header")
-            data = prep.read(fi, fm) if prep else None
-            if data is None:
-                data = f[1].data.astype(np.float32)
-                if os.path.exists(fm):
-                    with fits.open(fm) as g:
-                        data[g[1].data != 0] = np.nan
-                tick("astropy_decode_and_mask")
+        ph, h = headers(fi)
+        tick("image_header")
         zp = ph.get("MAGZERO") or h.get("MAGZERO")
         if zp is None:
             continue
-        data -= background(data)
-        data *= 10 ** (0.4 * (25.0 - zp))
-        tick("background_zoom_scale")
-        w_in = WCS(h)
-        if fakes:
-            inject(data,w_in,sky[key],fakes,h.get("FWHM") or fwhm/.263)
-        tick("wcs_and_inject")
-        masked = mask_impulses(data,h.get("FWHM") or fwhm/.263)
-        if masked:
-            print(key,ext,"masked impulses",masked)
-        tick("impulses")
+        gain = 10 ** (0.4 * (25.0 - zp))
+        native_fwhm = h.get("FWHM") or fwhm/.263
+        w_in = prep.wcs(fi, h) if prep else WCS(h)
+        shape = h["NAXIS2"], h["NAXIS1"]
         # Project a sampled perimeter and pad for curvature between samples.
         # A DECam CCD covers only part of the tangent plane.
         edge = np.linspace(0, 1, 33)
         zero, one = np.zeros_like(edge), np.ones_like(edge)
-        u = np.concatenate((edge, edge, zero, one))*data.shape[1]
-        v = np.concatenate((zero, one, edge, edge))*data.shape[0]
+        u = np.concatenate((edge, edge, zero, one))*shape[1]
+        v = np.concatenate((zero, one, edge, edge))*shape[0]
         x, y = target.all_world2pix(*w_in.all_pix2world(u, v, 0), 0)
         x1, x2 = max(0, int(x.min())-16), min(NX, int(x.max())+17)
         y1, y2 = max(0, int(y.min())-16), min(NY, int(y.max())+17)
@@ -139,13 +130,46 @@ def process_exposure(entry):
         if x2 <= x1 or y2 <= y1:
             continue
         sl = np.s_[y1:y2, x1:x2]
+        # interpolation preserves surface brightness; rescale so pixel sums keep total flux
+        in_scale = np.sqrt(abs(np.linalg.det(w_in.celestial.pixel_scale_matrix))) * 3600
+        if prep and prep.backend:
+            coords = mesh(w_in, target[sl], (y2-y1, x2-x1))
+            tick("coordinate_mesh")
+            if not fakes and prep.ccd(fi, fm, gain, native_fwhm, coords, (PIX / in_scale) ** 2, stack[sl]):
+                continue
+        data = prep.read(fi, fm) if prep else None
+        if data is None:
+            with fits.open(fi) as f:
+                data = f[1].data.astype(np.float32)
+            if os.path.exists(fm):
+                with fits.open(fm) as g:
+                    data[g[1].data != 0] = np.nan
+            tick("astropy_decode_and_mask")
+        if data.shape != shape:
+            raise ValueError("header and image dimensions differ")
+        level = background(data)
+        if prep and prep.backend:
+            prep.backend.flatten(data, level, gain)
+        else:
+            data -= level
+            data *= gain
+        tick("background_zoom_scale")
+        if fakes:
+            inject(data,w_in,sky[key],fakes,native_fwhm)
+        tick("inject")
+        masked = mask_impulses(data,native_fwhm,prep.backend.maxima if prep and prep.backend else None)
+        if masked:
+            print(key,ext,"masked impulses",masked)
+        tick("impulses")
+        if prep and prep.backend:
+            prep.backend.place(data, SIGMA, *coords, (PIX / in_scale) ** 2, stack[sl])
+            tick("place")
+            continue
         if prep:
             rep, foot = prep.project(data, w_in, target[sl], (y2-y1, x2-x1))
         else:
             rep, foot = project(data, w_in, target[sl], (y2-y1, x2-x1))
         tick("projection_tail")
-        # interpolation preserves surface brightness; rescale so pixel sums keep total flux
-        in_scale = np.sqrt(abs(np.linalg.det(w_in.celestial.pixel_scale_matrix))) * 3600
         rep *= (PIX / in_scale) ** 2
         ok = (foot > 0.99) & np.isfinite(rep)
         stack[sl][ok] = rep[ok]
@@ -154,13 +178,15 @@ def process_exposure(entry):
         return None
     # Gaussian homogenisation to TARGET_FWHM (NaNs handled by normalised convolution)
     sk = np.sqrt(max(TARGET_FWHM**2 - fwhm**2 - (SIGMA*.263*SIG2FWHM)**2, 1e-6)) / SIG2FWHM / PIX
-    if prep:
-        num, den = prep.blur(stack, sk)
-    else:
-        good = np.isfinite(stack)
-        num = ndimage.gaussian_filter(np.where(good, stack, 0), sk)
-        den = ndimage.gaussian_filter(good.astype(np.float32), sk)
-    hom = np.where(den > 0.9, num / np.maximum(den, 1e-6), np.nan).astype(np.float32)
+    hom = prep.backend.homogenize(stack, sk) if prep and prep.backend else None
+    if hom is None:
+        if prep:
+            num, den = prep.blur(stack, sk)
+        else:
+            good = np.isfinite(stack)
+            num = ndimage.gaussian_filter(np.where(good, stack, 0), sk)
+            den = ndimage.gaussian_filter(good.astype(np.float32), sk)
+        hom = np.where(den > 0.9, num / np.maximum(den, 1e-6), np.nan).astype(np.float32)
     tick("homogenize")
     print(f"{key} {band} valid={np.isfinite(hom).mean():.2f}", flush=True)
     return dict(key=key, band=band, mjd=im["mjd_obs"], img=hom, fwhm=fwhm)
@@ -234,12 +260,19 @@ for band in sorted(set(x["band"] for x in exps)):
     tmpl = prep.template(cube) if prep else np.nanmedian(cube, axis=0)
     del cube
     tick("template")
-    tsig = 1.4826 * np.nanmedian(np.abs(tmpl - np.nanmedian(tmpl)))
-    starmask = ndimage.binary_dilation(tmpl > 30 * tsig, iterations=int(3 / PIX))
+    if prep and prep.backend:
+        starmask = prep.backend.stars(tmpl, int(3 / PIX))
+    else:
+        tsig = 1.4826 * np.nanmedian(np.abs(tmpl - np.nanmedian(tmpl)))
+        starmask = ndimage.binary_dilation(tmpl > 30 * tsig, iterations=int(3 / PIX))
     tick("star_mask")
 
     def difference(x):
         d = x.pop("img")        # reuse the memory, a block holds gigabytes of exposures
+        if prep and prep.backend:
+            s = 1.4826 * prep.backend.difference(d, tmpl, starmask)
+            tick("differences")
+            return d, s
         d -= tmpl
         d[starmask] = np.nan
         s = 1.4826 * np.nanmedian(np.abs(d - np.nanmedian(d)))
@@ -269,6 +302,15 @@ def coadd(D, sigma):
 def combine(n):
     """Matched-filter maps of one night."""
     lst = nights[n]
+    kernel = P.sum(0)
+    if prep and prep.backend:
+        psi, phi = prep.backend.combine([d for _, d, _, _ in lst], [s for _, _, s, _ in lst], kernel)
+        tick("coadd")
+        scale = 1.4826 * prep.backend.noise(psi, phi)
+        psi /= scale**2
+        phi /= scale**2
+        tick("normalize")
+        return float(np.mean([t for t, _, _, _ in lst])), psi, phi, scale
     # Pixels are independent here. Strips keep the double-precision work in cache.
     rows = 64 if prep else NY
     strips = [coadd(np.stack([d[y:y+rows] for _, d, _, _ in lst]), [s for _, _, s, _ in lst])
@@ -280,7 +322,6 @@ def combine(n):
     ok = np.isfinite(var)
     def separable(a, kernel):
         return ndimage.convolve1d(ndimage.convolve1d(a,kernel,axis=1),kernel,axis=0)
-    kernel = P.sum(0)
     psi = separable(np.where(ok, comb / var, 0),kernel)
     phi = separable(np.where(ok, 1 / var, 0),kernel**2)
     tick("matched_filter")
@@ -296,7 +337,7 @@ def combine(n):
 
 
 out_mjd, psis, phis = [], [], []
-for n, (mjd, psi, phi, scale) in zip(sorted(nights), each(combine, sorted(nights), 4)):
+for n, (mjd, psi, phi, scale) in zip(sorted(nights), each(combine, sorted(nights), 8 if prep and prep.backend else 4)):
     out_mjd.append(mjd)
     psis.append(psi)
     phis.append(phi)

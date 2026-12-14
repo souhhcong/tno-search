@@ -75,16 +75,29 @@ def merge(jobs):
     return kept
 
 
-def schedule(jobs, rows, hold):
+def schedule(jobs, rows, hold, trajectories=None, write=True, names=None):
     # Include a whole trajectory corridor for every epoch and template.
+    # By default (trajectories=None), uses the full 50"/yr + 38" corridor.
+    # When hold=True and trajectories is provided (--narrow-reserve), uses a 38" box
+    # around the fixed trajectory.
     times = np.array([r[1]["mjd_obs"] for r in rows])
+    name_set = set(names) if names is not None else None
     targets = {}
     for job in jobs:
-        if hold and job["tier"] != 0:
+        if name_set is not None and job["name"] not in name_set:
             continue
+        if hold and trajectories is not None:
+            if job["name"] not in trajectories:
+                continue
+            q = np.array(trajectories[job["name"]])
+            radius = np.full(len(times), 38.0)
+        else:
+            if hold and job["tier"] != 0:
+                continue
+            q = np.array(job["q"])
+            radius = 50 * np.abs(times - job["ref"]) / 365.25 + 38
         m = Projection(times, job["ref"], job["point"])
-        tr = m.track(np.array(job["q"]))
-        radius = 50 * np.abs(times - job["ref"]) / 365.25 + 38
+        tr = m.track(q)
         targets[job["name"]] = (m, tr, radius)
     groups = {name: [] for name in targets}
     allrows = []
@@ -115,19 +128,20 @@ def schedule(jobs, rows, hold):
         if union:
             allrows.append([key, im, mk, union])
     name = "reserve" if hold else "adjacent"
-    for target, group in groups.items():
-        _, tr, radius = targets[target]
-        lo = (tr - radius[:, None]).min(0)
-        hi = (tr + radius[:, None]).max(0)
-        save(
-            ROOT / f"{target}_{name}.json",
-            dict(
-                origin=((hi + lo) / 2).tolist(),
-                extent=np.ceil((hi - lo) / 2 + 20).astype(int).tolist(),
-                plan=group,
-            ),
-        )
-    save(ROOT / f"{name}.json", allrows)
+    if write:
+        for target, group in groups.items():
+            _, tr, radius = targets[target]
+            lo = (tr - radius[:, None]).min(0)
+            hi = (tr + radius[:, None]).max(0)
+            save(
+                ROOT / f"{target}_{name}.json",
+                dict(
+                    origin=((hi + lo) / 2).tolist(),
+                    extent=np.ceil((hi - lo) / 2 + 20).astype(int).tolist(),
+                    plan=group,
+                ),
+            )
+        save(ROOT / f"{name}.json", allrows)
     print(
         name,
         len(rows),
@@ -139,12 +153,12 @@ def schedule(jobs, rows, hold):
     return allrows
 
 
-def prepare(hold):
+def prepare(hold, trajectories=None, write=True, names=None):
     jobs = queue()
     if (ROOT / "queue.json").exists():
         if read(ROOT / "queue.json") != jobs:
             raise RuntimeError("queue has changed, use a new output directory")
-    else:
+    elif write:
         save(ROOT / "queue.json", jobs)
     if hold:
         rows = [r for r in read(ROOT / "inventory.json") if r[0][4:6] in ("14", "18")]
@@ -165,7 +179,7 @@ def prepare(hold):
             * 0.263
             <= 1.6
         ]
-    return schedule(jobs, rows, hold)
+    return schedule(jobs, rows, hold, trajectories=trajectories, write=write, names=names)
 
 
 if __name__ == "__main__":

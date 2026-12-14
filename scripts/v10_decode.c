@@ -195,27 +195,40 @@ static int mask_row(const uint8_t *src, int64_t words, float *out, int nx) {
 }
 
 /* Table rows hold big-endian (count, offset) descriptors, then for the image
- * the scale and zero doubles. A null mask means no masking. */
-int decode_ccd(const uint8_t *table, const uint8_t *heap, int64_t heap_size,
-               const uint8_t *mask_table, const uint8_t *mask_heap,
-               int64_t mask_size, int nx, int ny, int block, int64_t dither,
-               float *out) {
+ * the scale and zero doubles. A null mask means no masking. Only the window
+ * x0 <= x < x1, y0 <= y < y1 is written, without gaps between its rows. */
+int decode_window(const uint8_t *table, const uint8_t *heap, int64_t heap_size,
+                  const uint8_t *mask_table, const uint8_t *mask_heap,
+                  int64_t mask_size, int nx, int ny, int block, int64_t dither,
+                  int x0, int x1, int y0, int y1, float *out) {
   int32_t row[8192];
+  float line[8192];
   if (nx < 1 || nx > 8192 || block < 1 || dither < 1) return 1;
-  for (int y = 0; y < ny; y++, out += nx) {
+  if (x0 < 0 || x0 >= x1 || x1 > nx || y0 < 0 || y0 >= y1 || y1 > ny) return 1;
+  for (int y = y0; y < y1; y++, out += x1 - x0) {
     const uint8_t *t = table + 24 * (int64_t)y;
     int64_t len = be32(t), at = be32(t + 4);
     if (len < 1 || at + len > heap_size) return 1;
-    if (rice_row(heap + at, len, row, nx, block)) return 1;
-    unquantize(row, out, nx, y + dither - 1, be_double(t + 8),
+    /* Rice rows can stop early. Their start is always needed. */
+    if (rice_row(heap + at, len, row, x1, block)) return 1;
+    unquantize(row, line, x1, y + dither - 1, be_double(t + 8),
                be_double(t + 16));
     if (mask_table) {
       const uint8_t *m = mask_table + 8 * (int64_t)y;
       len = be32(m);
       at = be32(m + 4);
       if (len < 1 || at + 2 * len > mask_size) return 1;
-      if (mask_row(mask_heap + at, len, out, nx)) return 1;
+      if (mask_row(mask_heap + at, len, line, nx)) return 1;
     }
+    memcpy(out, line + x0, (size_t)(x1 - x0) * sizeof(float));
   }
   return 0;
+}
+
+int decode_ccd(const uint8_t *table, const uint8_t *heap, int64_t heap_size,
+               const uint8_t *mask_table, const uint8_t *mask_heap,
+               int64_t mask_size, int nx, int ny, int block, int64_t dither,
+               float *out) {
+  return decode_window(table, heap, heap_size, mask_table, mask_heap, mask_size,
+                       nx, ny, block, dither, 0, nx, 0, ny, out);
 }

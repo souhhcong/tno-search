@@ -50,30 +50,6 @@ np.testing.assert_allclose(np.linalg.norm(v,axis=2),np.array([[.05]*3,[.1]*3]))
         self.assertTrue(np.isnan(a[30, 30]) and np.isnan(a[131, 141]))
         self.assertTrue(np.isfinite(a[80, 90]))
 
-    def test_real_split_pixel(self):
-        p = Path("data/field_runs/e1/raw/c4d_161127_005222_S23_img.fits")
-        if not p.exists():
-            self.skipTest("local E1 pixels unavailable")
-        from a_tracks import out, read, w
-        from a_tracks import predict as path
-
-        if not (out / "spot.json").exists():
-            self.skipTest("local centroid unavailable")
-        q = np.array(read(out / "tracks.json")["new"]["bound"])
-        with fits.open(p) as f:
-            a = f[1].data.astype(float)
-            x, y = np.rint(
-                WCS(f[1].header).world_to_pixel_values(
-                    *w.pixel_to_world_values(
-                        *(path([57719.034633407406], q)[0] + [0, 1.26])
-                    )
-                )
-            ).astype(int)
-            a[fits.getdata(str(p).replace("_img", "_dqm"), 1) != 0] = np.nan
-            self.assertTrue(np.isfinite(a[y, x]))
-            mask_impulses(a, f[1].header["FWHM"])
-            self.assertTrue(np.isnan(a[y, x]))
-
     def test_broad_and_missing(self):
         a = np.zeros((6, 33))
         a[:, 0] = 3

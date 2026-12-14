@@ -23,8 +23,10 @@ def main():
             and sys.platform == "darwin"
             and os.uname().machine == "arm64"
         ):
-            from v10_gpu import Unavailable, grid_search
+            from v10_gpu import Unavailable, grid_search, scan_library
 
+            # Seeds start at 5, so lower scores need not be resolved.
+            kwargs["floor"] = 4.99
             try:
                 return grid_search(*args, **kwargs)
             except (Unavailable, OSError, subprocess.CalledProcessError) as exc:
@@ -34,11 +36,15 @@ def main():
             except RuntimeError as exc:
                 # Each call sets up Metal again. A second failure propagates.
                 alert(f"Metal failed during the grid search, retrying: {exc}")
+                scan_library.cache_clear()
                 return grid_search(*args, **kwargs)
         return cpu(*args, **kwargs)
 
     fast_stack.search = dispatch
-    runpy.run_path(str(entry), run_name="__main__")
+    try:
+        runpy.run_path(str(entry), run_name="__main__")
+    finally:
+        fast_stack.search = cpu
 
 
 if __name__ == "__main__":

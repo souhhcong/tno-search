@@ -3,6 +3,7 @@
 import ctypes as ct
 import subprocess
 import tempfile
+from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
@@ -124,9 +125,128 @@ def library(shader, prefix=b""):
     return m
 
 
+@lru_cache(2)
+def scan_library(shader, prefix):
+    """Compiled scan, reused by later tiles in the same process."""
+    return library(shader, prefix)
+
+
+def track_groups(x, y, stride, rows, cells=(4, 2)):
+    """Nested groups of nearby tracks for the pruned scan, or None if too spread out.
+
+    Coordinates are map pixels of the first output pixel, [track, night]. Groups
+    share a cell at the first and last night. Each night uses the smallest window
+    that covers the group's positions.
+    """
+    ends = np.column_stack((x[:, 0], y[:, 0], x[:, -1], y[:, -1]))
+    keys = np.column_stack([ends // c for c in cells])
+    order = np.lexsort(keys.T[::-1])
+    keys, x, y = keys[order], x[order], y[order]
+    change = keys[1:] != keys[:-1]
+    n = x.shape[1]
+    starts, boxes = [], []
+    for columns in (4, 8):
+        begin = np.r_[0, np.flatnonzero(change[:, :columns].any(1)) + 1]
+        low = [np.minimum.reduceat(a, begin) for a in (x, y)]
+        high = [np.maximum.reduceat(a, begin) for a in (x, y)]
+        size = np.maximum(*(b - a for a, b in zip(low, high, strict=True))) + 1
+        starts.append(begin)
+        boxes.append((*low, size))
+    if len(starts[1]) * 2 > len(x) or max(b[2].max() for b in boxes) > 8:
+        return None
+    night = np.arange(n)
+    slabs = sorted({(k, int(w)) for _, _, s in boxes for k in night for w in np.unique(s[:, k])})
+    lookup = np.zeros((n, 9), np.int64)
+    for i, (k, w) in enumerate(slabs):
+        lookup[k, w] = i
+    corners = [
+        ((lookup[night, s] * rows + b) * stride + a) for a, b, s in boxes
+    ]
+    first = np.r_[np.searchsorted(starts[1], starts[0]), len(starts[1])]
+    lists = (*corners, first, np.r_[starts[1], len(x)], order)
+    return (
+        order,
+        np.array(slabs, np.uint32),
+        [np.ascontiguousarray(a, np.uint32) for a in lists],
+    )
+
+
+def pruned_scan(lib, pixels, shape, groups, floor, scores, idx, batch=512):
+    h, w = shape
+    _, slabs, lists = groups
+    if len(slabs) * h * w >= 2**32:
+        raise ValueError("too many bound maps")
+    lib.discover_pruned.argtypes = [
+        *[ct.c_uint] * 6,
+        ct.c_void_p,
+        ct.POINTER(ct.c_void_p),
+        ct.POINTER(ct.c_size_t),
+        ct.c_float,
+        ct.c_void_p,
+        ct.c_void_p,
+    ]
+    checked(
+        lib.discover_pruned(
+            pixels,
+            len(lists[2]) - 1,
+            batch,
+            w,
+            h,
+            len(slabs),
+            slabs.ctypes.data,
+            (ct.c_void_p * 5)(*(a.ctypes.data for a in lists)),
+            (ct.c_size_t * 5)(*(a.nbytes for a in lists)),
+            floor,
+            scores.ctypes.data,
+            idx.ctypes.data,
+        )
+    )
+
+
+def contenders(lib, strips, scores, width, groups, floor, capacity=1 << 20):
+    """Tracks near the best at any seed pixel of each strip, or None if too many.
+
+    The CPU and GPU agree far within the margin, so the CPU winner of every
+    seed pixel is always included.
+    """
+    ptr = np.ctypeslib.ndpointer(dtype=np.uint32, flags="C_CONTIGUOUS")
+    lib.near_best.argtypes = [ct.c_uint, ptr, ct.c_uint, ct.c_float, ct.c_uint, ptr]
+    lib.near_best.argtypes += [ct.POINTER(ct.c_uint)]
+    seed = (scores >= 4.99999).any(axis=2)
+    picks = [
+        (y * width + x, i)
+        for i, (y, left) in enumerate(strips)
+        for x in left + np.flatnonzero(seed[y, left : left + 24])
+    ]
+    picks = np.array(picks, np.uint32).reshape(-1, 2)
+    pairs = np.empty((capacity, 2), np.uint32)
+    count = ct.c_uint()
+    n = len(groups[2][2]) - 1
+    checked(
+        lib.near_best(len(picks), picks, n, floor, capacity, pairs, ct.byref(count))
+    )
+    if count.value > capacity:
+        return None
+    pairs = np.unique(pairs[: count.value], axis=0)
+    edges = np.searchsorted(pairs[:, 0], np.arange(len(strips) + 1))
+    return [pairs[a:b, 1].astype(np.int64) for a, b in zip(edges, edges[1:])]
+
+
 def grid_search(
-    p, f, offsets, x0, y0, width, height, threads=1, *, batch=4096, specialize=True
+    p,
+    f,
+    offsets,
+    x0,
+    y0,
+    width,
+    height,
+    threads=1,
+    *,
+    batch=4096,
+    specialize=True,
+    floor=None,
 ):
+    """Best track per pixel and sign. With a floor, lower scores may be -inf."""
     n, h, w = p.shape
     d = np.asarray(offsets, dtype=np.int64)
     if (
@@ -141,7 +261,8 @@ def grid_search(
     if x.min() < 0 or y.min() < 0 or x.max() + width > w or y.max() + height > h:
         raise ValueError("track outside maps")
     shifts = np.ascontiguousarray((np.arange(n) * h + y) * w + x, dtype=np.uint32)
-    lib = library(
+    groups = track_groups(x, y, w, h) if floor is not None else None
+    lib = scan_library(
         "v10_discovery.metal",
         b"#define FIXED_NIGHTS 8\n" if specialize and n == 8 else b"",
     )
@@ -150,7 +271,7 @@ def grid_search(
         (
             np.ascontiguousarray(p, np.float32),
             np.ascontiguousarray(f, np.float32),
-            shifts,
+            shifts if groups is None else shifts[groups[0]],
             np.array([w, width, n, width * height], np.uint32),
         )
     ):
@@ -158,9 +279,14 @@ def grid_search(
     scores = np.empty((height, width, 2), np.float32)
     idx = np.empty_like(scores, dtype=np.int32)
     lib.discover.argtypes = [ct.c_uint, ct.c_uint, ct.c_uint, ct.c_void_p, ct.c_void_p]
-    checked(
-        lib.discover(width * height, len(d), batch, scores.ctypes.data, idx.ctypes.data)
-    )
+    if groups is None:
+        checked(
+            lib.discover(
+                width * height, len(d), batch, scores.ctypes.data, idx.ctypes.data
+            )
+        )
+    else:
+        pruned_scan(lib, width * height, (h, w), groups, floor, scores, idx)
     # The CPU discovery kernel uses 24-pixel SIMD strips. Revisit strips
     # containing ambiguous winners before the local-maximum filter.
     from fast_stack import kernel
@@ -175,17 +301,23 @@ def grid_search(
 
     flat_p, flat_f = p.ravel(), f.ravel()
 
-    def recheck(pair):
-        y, left = pair
+    strips = sorted(set(zip(ys.tolist(), ((xs // 24) * 24).tolist())))
+    subset = None
+    if groups is not None:
+        subset = contenders(lib, strips, scores, width, groups, floor)
+
+    def recheck(i):
+        y, left = strips[i]
         start = y * w + left
         size = min(width - left, 24)
+        tracks = shifts64 if subset is None else shifts64[subset[i]]
         best = np.full((2, size), -np.inf, np.float32)
         winner = np.zeros((2, size), np.int32)
         scan(
             flat_p[start:],
             flat_f[start:],
-            shifts64,
-            len(d),
+            tracks,
+            len(tracks),
             n,
             w,
             size,
@@ -195,8 +327,8 @@ def grid_search(
             *winner,
         )
         scores[y, left : left + size] = best.T
-        idx[y, left : left + size] = winner.T
+        idx[y, left : left + size] = winner.T if subset is None else subset[i][winner].T
 
     with ThreadPoolExecutor(max_workers=threads) as pool:
-        list(pool.map(recheck, sorted(set(zip(ys, (xs // 24) * 24)))))
+        list(pool.map(recheck, range(len(strips))))
     return {sign: (scores[:, :, k], idx[:, :, k]) for k, sign in enumerate((1, -1))}

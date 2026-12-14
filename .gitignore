@@ -1,8 +1,6 @@
-# Data, downloads and results (about 85 GB). Includes all candidate records.
+# Images, results and private records
 /data/
-
-# Contains exact positions and motions of unpublished candidates. Keep local.
-/scripts/make_outreach_summary.py
+/scripts/bench/kbo_colors.json
 
 # Environment, caches and compiled libraries
 .venv/
@@ -18,4 +16,3 @@ __pycache__/
 .DS_Store
 .env
 .env.*
-.claude/settings.local.json
