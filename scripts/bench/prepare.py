@@ -32,10 +32,17 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, {scripts_dir!r})
-from bench.psf_stamps import extract_dq_flags, extract_star_library, render_star_stamp
+from bench.psf_stamps import (
+    extract_dq_flags,
+    extract_star_library,
+    load_star_library,
+    render_star_stamp,
+    save_star_library,
+)
 
 _TRUTH_PATH = Path({truth_path!r})
 _OUT_DIR = Path({out_dir!r})
+_PSF_CACHE_DIR = Path({psf_cache_dir!r})
 _TRUTH = json.loads(_TRUTH_PATH.read_text())
 _BASE_SEED = int(_TRUTH["meta"]["seed"])
 _FAKES = _TRUTH["fakes"]
@@ -61,16 +68,34 @@ def _gain_e_per_adu(h):
 
 
 def inject_ccd(data, w_in, key, ext, band, mjd_obs, zp, h, fm, level, gain, native_fwhm):
-    sky_med = float(np.nanmedian(level)) if level is not None else 0.0
-    sat_raw = float(h.get("SATURATE") or 40000.0)
-    sat_sub = max(1000.0, sat_raw - sky_med) * float(gain)
-    lib = extract_star_library(data, float(native_fwhm), sat_sub)
-    e_per_adu = _gain_e_per_adu(h)
-
     ras = np.array([f["exposures"][key][0] for f in _FAKES], dtype=float)
     decs = np.array([f["exposures"][key][1] for f in _FAKES], dtype=float)
     mags = np.array([f["exposures"][key][2] for f in _FAKES], dtype=float)
     xs, ys = w_in.all_world2pix(ras, decs, 0, quiet=True)
+
+    h_img, w_img = data.shape[:2]
+    in_ccd = np.isfinite(xs) & np.isfinite(ys) & (xs >= -20.0) & (xs < w_img + 20.0) & (ys >= -20.0) & (ys < h_img + 20.0)
+    if not np.any(in_ccd):
+        return
+
+    sky_med = float(np.nanmedian(level)) if level is not None else 0.0
+    sat_raw = float(h.get("SATURATE") or 40000.0)
+    sat_sub = max(1000.0, sat_raw - sky_med) * float(gain)
+    ckey = hashlib.sha256(f"{{key}}:{{ext}}:{{float(native_fwhm):.4f}}:{{sat_sub:.1f}}".encode()).hexdigest()[:24]
+    cpath = _PSF_CACHE_DIR / f"{{key}}_{{ext}}_{{ckey}}.npz"
+    lib = None
+    if cpath.is_file():
+        try:
+            lib = load_star_library(cpath)
+        except Exception:
+            lib = None
+    if lib is None:
+        lib = extract_star_library(data, float(native_fwhm), sat_sub)
+        try:
+            save_star_library(cpath, lib)
+        except Exception:
+            pass
+    e_per_adu = _gain_e_per_adu(h)
 
     dq_hits = extract_dq_flags(fm, xs, ys)
     rng = _ccd_rng(key, ext)
@@ -147,6 +172,7 @@ def _stage_code(
             scripts_dir=str((REPO_ROOT / "scripts").resolve()),
             truth_path=str(truth_path.resolve()),
             out_dir=str(bench_dir.resolve()),
+            psf_cache_dir=str((REPO_ROOT / "data" / "bench" / ".psf_cache").resolve()),
         )
     )
     proc_path = code_dir / "s2_process.py"

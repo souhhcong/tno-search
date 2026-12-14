@@ -5,7 +5,7 @@ tiles with detections are never read into it. Run from the project root:
 
     .venv/bin/python -B site/build.py
 """
-import base64, io, json
+import base64, io, json, sys
 from pathlib import Path
 
 import numpy as np
@@ -15,8 +15,10 @@ from astropy.io import fits
 from astropy_healpix import HEALPix
 from PIL import Image
 
-HERE = Path(__file__).parent
+HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
+sys.path.insert(0, str(ROOT/"scripts"))
+from known_query import ccd_wcs
 rd = lambda p: json.loads((ROOT/p).read_text())
 
 # Official DES supernova field centres (same values as scripts/overnight/plan.py and field_search.py).
@@ -28,6 +30,66 @@ NINE = "data/p9_coverage/oklo_map/planning-sky-20261201.fits"
 TOP = .06                    # % per deg2 at full colour, the same for both planets
 level = lambda d: round(float(d/TOP), 2)           # linear, like Oklo's own picture of this model
 E1_TESTS = [158, 224]        # two pilot tiles, PROGRESS.md
+
+
+CELL = .005                  # deg, grid for the coverage outlines
+NIGHTS = 5                   # nights of images the search needs (MIN_NIGHTS in scripts/field_search.py)
+
+
+def outline(mask):
+    """Closed outlines of the True cells, as corner indices with straight runs merged."""
+    m = np.pad(mask, 1)
+    nxt = {}
+    for y, x in np.argwhere(m):           # edges run with the filled cell on the left
+        for side, a, b in (((y - 1, x), (x, y), (x + 1, y)), ((y, x + 1), (x + 1, y), (x + 1, y + 1)),
+                           ((y + 1, x), (x + 1, y + 1), (x, y + 1)), ((y, x - 1), (x, y + 1), (x, y))):
+            if not m[side]:
+                nxt.setdefault(a, []).append(b)
+    loops = []
+    while nxt:
+        start = p = next(iter(nxt))
+        loop = []
+        while True:
+            q = nxt[p].pop()
+            if not nxt[p]:
+                del nxt[p]
+            loop.append(p)
+            p = q
+            if p == start:
+                break
+        n = len(loop)
+        keep = [loop[i] for i in range(n) if (loop[i][0] - loop[i-1][0])*(loop[(i+1) % n][1] - loop[i][1])
+                != (loop[i][1] - loop[i-1][1])*(loop[(i+1) % n][0] - loop[i][0])]
+        loops.append([int(v) - 1 for c in keep for v in c])
+    return loops
+
+
+def coverage(name, ra0, dec0, tiles):
+    """Sky with enough nights inside the searched tiles, from the detector corners in the image headers.
+
+    Coordinates are degrees east (times cos Dec) and north of the field centre."""
+    raw = ROOT/("data/v5/e1/raw" if name == "e1" else f"data/overnight/{name}/plan")
+    ax = np.arange(-1.4, 1.4, CELL) + CELL/2
+    gx, gy = np.meshgrid(ax, ax)
+    nights = {}
+    for key, im, *_ in json.loads((raw/"plan.json").read_text()):
+        m = nights.setdefault(int(im["mjd_obs"] - .625), np.zeros(gx.shape, bool))
+        for h in json.loads((raw/f"{key}_hdr.json").read_text())[1:]:
+            w, nx, ny = ccd_wcs(h)
+            ra, dec = w.all_pix2world([0, nx, nx, 0], [0, 0, ny, ny], 0)
+            x, y = ((ra - ra0 + 180) % 360 - 180)*np.cos(np.radians(dec)), dec - dec0
+            i0, i1 = np.searchsorted(ax, [x.min(), x.max()])
+            j0, j1 = np.searchsorted(ax, [y.min(), y.max()])
+            sub = (slice(j0, j1), slice(i0, i1))
+            cross = [(x[(k+1) % 4] - x[k])*(gy[sub] - y[k]) - (y[(k+1) % 4] - y[k])*(gx[sub] - x[k]) for k in range(4)]
+            m[sub] |= np.all([c > 0 for c in cross], 0) | np.all([c < 0 for c in cross], 0)
+    good = sum(n.astype(int) for n in nights.values()) >= NIGHTS
+    inside = np.zeros(gx.shape, bool)
+    for i, j, ok in tiles:
+        if ok:
+            inside |= (abs(gx - i/6) <= 1/12) & (abs(gy - j/6) <= 1/12)
+    good &= inside
+    return outline(good), good.sum()*CELL**2
 
 
 def fields():
@@ -44,7 +106,10 @@ def fields():
             p, = (ROOT/f"data/overnight/{name}/injection").glob("*/seed_*/evaluation_wide_nightly_fakes120.json")
             r = json.loads(p.read_text())["recovery"]
             tests = [sum(x["recovered"] for x in r), len(r)]
-        out.append(dict(id=name.upper(), ra=ra, dec=dec, area=s["area_deg2"], tiles=tiles, tests=tests))
+        cover, area = coverage(name, ra, dec, tiles)
+        assert abs(area/s["area_deg2"] - 1) < .03, (name, area, s["area_deg2"])
+        print(name, "outline %.2f deg2, recorded %.2f," % (area, s["area_deg2"]), len(cover), "loops", sum(map(len, cover))//2, "corners")
+        out.append(dict(id=name.upper(), ra=ra, dec=dec, area=s["area_deg2"], tiles=tiles, tests=tests, cover=cover))
     out.append(dict(id="E2", ra=E2[0], dec=E2[1], reserved=True, tiles=[]))
     return out
 
@@ -159,7 +224,7 @@ def test():
 
 fs = fields()
 grid = np.linspace(0, 360, 181)*u.deg
-data = dict(fields=fs, top=TOP, x2=planet_x2(fs), nine=planet_nine(fs), test=test(),
+data = dict(fields=fs, cell=CELL, edge=-1.4, top=TOP, x2=planet_x2(fs), nine=planet_nine(fs), test=test(),
             galactic=line(SkyCoord(l=grid, b=0*u.deg, frame="galactic")),
             ecliptic=line(SkyCoord(lon=grid, lat=0*u.deg, frame=GeocentricTrueEcliptic())))
 page = (HERE/"template.html").read_text()

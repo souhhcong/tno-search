@@ -1,0 +1,53 @@
+{
+ "folder": "validate_x1_t+02+00_v17_v2",
+ "version": "v17_tier1_v2",
+ "preset": "v17_tier1_v2_d12",
+ "d_min": 180.0,
+ "pick_rule": "One X1 tile not used before, with 2016 and 2015+2017 images on this Mac.",
+ "tiles": [
+  {
+   "field": "x1",
+   "name": "t+02+00",
+   "ra": 34.810270848894866,
+   "dec": -4.9295,
+   "raw_2016": "overnight/x1/field/tiles/t+02+00/raw",
+   "others": [
+    [
+     "15_17",
+     "overnight/seasons/wide_x1_t+02+01_0/t+02+01_0_adjacent.json",
+     "overnight/seasons/x1/raw"
+    ]
+   ],
+   "seeds": [
+    20283001,
+    20283002,
+    20283003,
+    20283004
+   ],
+   "near_seeds": [
+    20283005
+   ]
+  }
+ ],
+ "criteria": {
+  "deeper_than_single": {
+   "rule": "more_fakes",
+   "group": "all",
+   "p_below": 0.05
+  },
+  "useful_depth": {
+   "rule": "depth",
+   "group": "all",
+   "min_gain": 0.1
+  },
+  "no_lt3_regression": {
+   "rule": "not_worse",
+   "group": "lt3_seasons",
+   "p_at_least": 0.05
+  },
+  "clean_sky": {
+   "rule": "clean_sky",
+   "max_peaks": 1
+  }
+ }
+}

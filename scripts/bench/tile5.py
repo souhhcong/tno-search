@@ -54,6 +54,7 @@ class Tile:
     near_seeds: tuple[int, ...] = ()  # extra rounds at 180-250 AU, reported but not part of the verdict
     new: str = "v13_local"  # the version being validated
     d_min: float = 250.0  # nearest distance that version searches
+    color_mode: str = "realistic"  # "kbo": colours and brightness matched to real KBOs; the old mode is too red
 
 
 TILES = {
@@ -63,6 +64,13 @@ TILES = {
         (("15_17", "cross_season/t-04+02_0_adjacent.json", "cross_season/raw"),
          ("14_18", "cross_season/t-04+02_0_reserve.json", "cross_season/raw")),
         (20280101, 20280102, 20280103, 20280104), "tune_e1_t-04+02",
+    ),
+    "e1_kbo": Tile(  # the tuning tile with the same orbits and r magnitudes, but real KBO colours
+        "e1", "t-04+02", 6.96761164415641, -42.67626666666666,
+        "field_runs/e1/tiles/t-04+02/raw",
+        (("15_17", "cross_season/t-04+02_0_adjacent.json", "cross_season/raw"),
+         ("14_18", "cross_season/t-04+02_0_reserve.json", "cross_season/raw")),
+        (20280101, 20280102, 20280103, 20280104), "tune_e1_t-04+02_kbo", new="v13_d180", d_min=180.0, color_mode="kbo",
     ),
     "x2": Tile(
         "x2", "t-03+02", 35.16167273120349, -6.078766666666667,
@@ -76,6 +84,13 @@ TILES = {
         (("15_17", "overnight/seasons/wide_x2_t-03+02_1/t-03+02_1_adjacent.json", "overnight/seasons/x2/raw"),),
         (20280301, 20280302, 20280303, 20280304), "validate_x2_t-03+02_d180", frozen=True,
         near_seeds=(20280305, 20280306), new="v13_d180", d_min=180.0,
+    ),
+    "x2_d180_kbo": Tile(  # validation 2 measured again with real KBO colours; same orbits, r magnitudes and shuffles
+        "x2", "t-03+02", 35.16167273120349, -6.078766666666667,
+        "overnight/x2/field/tiles/t-03+02/raw",
+        (("15_17", "overnight/seasons/wide_x2_t-03+02_1/t-03+02_1_adjacent.json", "overnight/seasons/x2/raw"),),
+        (20280301, 20280302, 20280303, 20280304), "validate_x2_t-03+02_d180_kbo", frozen=True,
+        near_seeds=(20280305, 20280306), new="v13_d180", d_min=180.0, color_mode="kbo",
     ),
 }
 LO, HI = 57680.0, 57724.0
@@ -102,11 +117,24 @@ SEEDS_PER_ARCMIN2 = 260  # v13 used 6500 seeds in 25 arcmin^2
 OPS = (("zero_ctrl", 0.0), ("far_5", 5.0), ("far_10", 10.0), ("far_30", 30.0))
 
 
-def raw_dir(layer: str) -> Path:
+def layer_extent(layer: str, d_min: float) -> tuple[int, int]:
+    """Half-size (east, north) in arcsec for a map layer at minimum distance d_min."""
+    if layer == "2016":
+        return (700, 560) if d_min < 250.0 else (660, 460)
+    if d_min >= 250.0:
+        return EXTENT
+    if layer == "15_17":
+        return (1250, 950)
+    return (1550, 1150)
+
+
+def raw_dir(layer: str, extent: tuple[int, int] | None = None) -> Path:
     """Folder with plan.json and links to every raw CCD of one layer that reaches the map."""
     if layer == "2016":
         return SEASON_RAW / T.raw_2016
-    folder = ROOT / "raw" / layer
+    ext = EXTENT if extent is None else extent
+    sub = layer if ext == EXTENT else f"{layer}_{ext[0]}x{ext[1]}"
+    folder = ROOT / "raw" / sub
     if (folder / "plan.json").is_file():
         return folder
     from astropy.io import fits
@@ -122,27 +150,29 @@ def raw_dir(layer: str) -> Path:
             e = (h["CENRA1"] - RA) * np.cos(np.radians(DEC)) * 3600
             n = (h["CENDEC1"] - DEC) * 3600
             # half a CCD is 537" east-west and 269" north-south
-            if abs(e) > EXTENT[0] + 537 or abs(n) > EXTENT[1] + 269:
+            if abs(e) > ext[0] + 537 or abs(n) > ext[1] + 269:
                 continue
-            ext = path.name.split("_")[3]
-            mask = path.with_name(f"{key}_{ext}_dqm.fits")
+            ext_name = path.name.split("_")[3]
+            mask = path.with_name(f"{key}_{ext_name}_dqm.fits")
             if not mask.is_file():
                 raise FileNotFoundError(mask)
             for src in (path, mask):
                 link = folder / src.name
                 if not link.is_symlink():
                     link.symlink_to(src.resolve())
-            want.append([0, ext])
+            want.append([0, ext_name])
         if want:
             out.append([key, im, mk, want])
     (folder / "plan.json").write_text(json.dumps(out))
     return folder
 
 
-def stage(folder: Path, layer: str, truth: dict, d_min: float = 250.0) -> Path:
+def stage(folder: Path, layer: str, truth: dict, d_min: float = 250.0, extent: tuple[int, int] | None = None) -> Path:
     """Copy the V9 code with this layer's map settings and the fake-injection hook."""
     folder.mkdir(parents=True, exist_ok=True)
-    plan = json.loads((raw_dir(layer) / "plan.json").read_text())
+    ext = extent if extent is not None else (layer_extent(layer, d_min) if d_min < 250.0 else EXTENT)
+    rdir = raw_dir(layer, ext if layer != "2016" else None)
+    plan = json.loads((rdir / "plan.json").read_text())
     keys = {p[0] for p in plan}
     sub = dict(meta=truth["meta"], fakes=[
         {**f, "exposures": {k: v for k, v in f["exposures"].items() if k in keys}} for f in truth["fakes"]
@@ -153,16 +183,15 @@ def stage(folder: Path, layer: str, truth: dict, d_min: float = 250.0) -> Path:
         for f in truth["fakes"]
     ]
     (folder / "fakes_input.json").write_text(json.dumps(compat))
-    cfg = FieldConfig(T.field, RA, DEC, LO, HI, raw_dir(layer))
+    cfg = FieldConfig(T.field, RA, DEC, LO, HI, rdir)
     code = _stage_code(folder, cfg, folder / "truth.json", keep_dq7=False,
                        d_min=d_min if d_min != 250.0 else None)
     if layer != "2016":
-        ext = (1100, 860) if d_min < 250.0 else EXTENT
         with (code / "fields.py").open("a") as f:
             f.write(f"MAP_ORIGIN = (0, 0)\nMAP_EXTENT = {ext!r}\n")
     elif d_min < 250.0:
         with (code / "fields.py").open("a") as f:
-            f.write("MAP_ORIGIN = (0, 0)\nMAP_EXTENT = (700, 560)\n")
+            f.write(f"MAP_ORIGIN = (0, 0)\nMAP_EXTENT = {ext!r}\n")
     return code
 
 
@@ -179,6 +208,7 @@ def build(d_min: float = 250.0) -> None:
         mjds=np.array([p[1]["mjd_obs"] for p in plans], dtype=float),
         bands=[p[1]["ifilter"][0] for p in plans],
         mag_range=MAG_RANGE,
+        color_mode=T.color_mode,
     )
     for seed in (0, *SEEDS, *T.near_seeds):
         dist = (180.0, 250.0) if seed in T.near_seeds else (float(d_min), 2000.0)

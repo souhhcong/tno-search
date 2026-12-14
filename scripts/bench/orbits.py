@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import functools
+import json
+from pathlib import Path
+
 import numpy as np
 from astropy import constants as C
 from astropy import units as u
@@ -104,6 +108,17 @@ def band_mean_mag(mag_r: float, color_ri: float, color_iz: float, band: str) -> 
     return float(mag_r)
 
 
+# Twelve real KBOs came out 10 +- 3% brighter than fakes with the survey's magnitude in every filter
+# (14 December 2026), so fakes of a given true magnitude are made this much brighter.
+KBO_BRIGHTER = 0.11
+
+
+@functools.cache
+def kbo_colors() -> list[tuple[float, float]]:
+    """(r-i, i-z) of well-measured real trans-Neptunian objects."""
+    return [tuple(c) for c in json.loads(Path(__file__).with_name("kbo_colors.json").read_text())["colors"]]
+
+
 def draw_population(
     n: int,
     field_ra: float,
@@ -183,6 +198,12 @@ def draw_population(
         if color_mode == "realistic":
             color_ri = float(rng.uniform(0.15, 0.85))
             color_iz = float(rng.uniform(0.05, 0.45))
+        elif color_mode == "kbo":
+            # A measured colour pair of a real object. Two draws, like "realistic", so that the same
+            # seed gives the same orbits and r magnitudes in both modes.
+            pairs = kbo_colors()
+            color_ri, color_iz = pairs[int(rng.uniform() * len(pairs))]
+            rng.uniform()
         elif color_mode == "flat":
             color_ri, color_iz = 0.0, 0.0
         else:
@@ -200,6 +221,8 @@ def draw_population(
         mags_exp = []
         for t_mjd, band in zip(mjds, bands):
             m_mean = band_mean_mag(mag_r, color_ri, color_iz, band)
+            if color_mode == "kbo":
+                m_mean -= KBO_BRIGHTER
             if rot_amp > 0.0:
                 phase = 2.0 * np.pi * (float(t_mjd) - float(mjd_ref)) * 24.0 / rot_period_hr + rot_phase
                 m_inst = m_mean + 0.5 * rot_amp * float(np.sin(phase))

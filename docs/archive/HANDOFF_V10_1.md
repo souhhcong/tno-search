@@ -1,6 +1,8 @@
+> Archived 14 December 2026. This describes work up to 12 December and is kept for its results and reproduction commands. For the current state run `python3 scripts/status.py` and read [AGENTS.md](../../AGENTS.md).
+
 # TNO search handoff · 12 December 2026
 
-**Update:** the FITS experiment proposed below is done, see [V10.2](scripts/V10_2.md). It also replaced the mid-run CPU fallback with one Metal retry. [V10.3](scripts/V10_3.md) has the latest timings.
+**Update:** the FITS experiment proposed below is done, see [V10.2](../../scripts/V10_2.md). It also replaced the mid-run CPU fallback with one Metal retry. [V10.3](../../scripts/V10_3.md) has the latest timings.
 
 V10.1 is complete. No pending benchmark or download needs resuming. The job instructions in [HANDOFF.md](HANDOFF.md) are historical.
 
@@ -18,7 +20,7 @@ New V10 discovery, follow-up and cross-season map builds automatically use Metal
 
 On two E1 tiles and S1, preparation took 60.95 s versus 108.88 s on CPU, a 44% reduction. Each field was timed once. These measurements exclude network, trajectory search and evaluation. All compared files matched byte for byte. Both paths recovered 215 of 360 injected objects with 210 full-track matches. A real E1 follow-up map also matched under automatic Metal selection and CPU fallback. All 59 tests passed.
 
-See [V10.1 implementation and reproduction commands](scripts/V10_1.md), [V10 pilot](scripts/V10.md) and [science results](PROGRESS.md). Inspect the saved evidence before rerunning benchmarks, which write to the same directories.
+See [V10.1 implementation and reproduction commands](../../scripts/V10_1.md), [V10 pilot](../../scripts/V10.md) and [science results](../../PROGRESS.md). Inspect the saved evidence before rerunning benchmarks, which write to the same directories.
 
 ```sh
 df -h .

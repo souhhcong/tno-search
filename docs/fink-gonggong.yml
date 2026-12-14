@@ -1,0 +1,26 @@
+# Fink LSST Data Transfer pilot. Public control field, no private positions.
+dates:
+  startdate: '2026-06-24'
+  stopdate: '2026-07-11'
+filters: []
+blocks: []
+catalog_filename: ''
+extra_cond:
+  - 'diaSource.ra BETWEEN 337.6 AND 338.7'
+  - 'diaSource.dec BETWEEN -10.55 AND -9.45'
+content:
+  - diaSource.diaSourceId
+  - diaSource.diaObjectId
+  - diaSource.ssObjectId
+  - diaSource.visit
+  - diaSource.midpointMjdTai
+  - diaSource.ra
+  - diaSource.dec
+  - diaSource.raErr
+  - diaSource.decErr
+  - diaSource.band
+  - diaSource.psfFlux
+  - diaSource.psfFluxErr
+  - diaSource.snr
+  - diaSource.isNegative
+  - diaSource.reliability

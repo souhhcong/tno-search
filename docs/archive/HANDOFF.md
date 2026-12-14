@@ -1,6 +1,8 @@
+> Archived 14 December 2026. This describes work up to 12 December and is kept for its results and reproduction commands. For the current state run `python3 scripts/status.py` and read [AGENTS.md](../../AGENTS.md).
+
 # Current handoff — 12 December 2026
 
-The archive downloads and seven-candidate verification finished. No download jobs remain. The [V10 pilot](scripts/V10.md) also finished, including both M5 benchmarks and mixed-device evaluation. See [progress](PROGRESS.md). The instructions below are historical.
+The archive downloads and seven-candidate verification finished. No download jobs remain. The [V10 pilot](../../scripts/V10.md) also finished, including both M5 benchmarks and mixed-device evaluation. See [progress](../../PROGRESS.md). The instructions below are historical.
 
 ---
 

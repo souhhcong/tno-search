@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import os
 from pathlib import Path
+import threading
 
 import numpy as np
 from astropy.io import fits
@@ -297,3 +299,66 @@ def extract_dq_flags(fm_path: str | Path, xs: np.ndarray, ys: np.ndarray) -> dic
             if 0 <= ix < nx and 0 <= iy < ny:
                 out[idx] = int(dq[iy, ix])
         return out
+
+
+def save_star_library(path: str | Path, lib: StarLibrary) -> None:
+    """Atomically serialize a StarLibrary to an .npz file."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.tmp.npz")
+    n = len(lib.stars)
+    if n > 0:
+        x_ccd = np.array([s.x_ccd for s in lib.stars], dtype=np.float64)
+        y_ccd = np.array([s.y_ccd for s in lib.stars], dtype=np.float64)
+        cx_off = np.array([s.cx_offset for s in lib.stars], dtype=np.float64)
+        cy_off = np.array([s.cy_offset for s in lib.stars], dtype=np.float64)
+        fwhm_m = np.array([s.fwhm_meas for s in lib.stars], dtype=np.float64)
+        ell = np.array([s.ellipticity for s in lib.stars], dtype=np.float64)
+        stamps = np.stack([s.stamp for s in lib.stars], axis=0)
+    else:
+        x_ccd = np.zeros(0, dtype=np.float64)
+        y_ccd = np.zeros(0, dtype=np.float64)
+        cx_off = np.zeros(0, dtype=np.float64)
+        cy_off = np.zeros(0, dtype=np.float64)
+        fwhm_m = np.zeros(0, dtype=np.float64)
+        ell = np.zeros(0, dtype=np.float64)
+        stamps = np.zeros((0, 0, 0), dtype=np.float64)
+    np.savez(
+        tmp,
+        fwhm_px=np.array(lib.fwhm_px, dtype=np.float64),
+        radius=np.array(lib.radius, dtype=np.int64),
+        sigma_sky=np.array(lib.sigma_sky, dtype=np.float64),
+        used_fallback=np.array(lib.used_fallback, dtype=bool),
+        x_ccd=x_ccd,
+        y_ccd=y_ccd,
+        cx_offset=cx_off,
+        cy_offset=cy_off,
+        fwhm_meas=fwhm_m,
+        ellipticity=ell,
+        stamps=stamps,
+    )
+    os.replace(tmp, path)
+
+
+def load_star_library(path: str | Path) -> StarLibrary:
+    """Load a StarLibrary saved by save_star_library."""
+    with np.load(path) as z:
+        stars = [
+            StarStamp(
+                x_ccd=float(z["x_ccd"][i]),
+                y_ccd=float(z["y_ccd"][i]),
+                cx_offset=float(z["cx_offset"][i]),
+                cy_offset=float(z["cy_offset"][i]),
+                fwhm_meas=float(z["fwhm_meas"][i]),
+                ellipticity=float(z["ellipticity"][i]),
+                stamp=z["stamps"][i].copy(),
+            )
+            for i in range(len(z["x_ccd"]))
+        ]
+        return StarLibrary(
+            stars=stars,
+            fwhm_px=float(z["fwhm_px"]),
+            radius=int(z["radius"]),
+            sigma_sky=float(z["sigma_sky"]),
+            used_fallback=bool(z["used_fallback"]),
+        )

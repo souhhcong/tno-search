@@ -108,6 +108,136 @@ def _exec_detector(
         fast_stack.search = cpu_search
 
 
+class _MemNpz:
+    """Minimal np.load context-manager wrapper over an in-memory dict of arrays."""
+
+    def __init__(self, data: dict):
+        self._data = data
+        self.files = list(data.keys())
+
+    def __getitem__(self, key: str):
+        return self._data[key]
+
+    def __contains__(self, key: str) -> bool:
+        return key in self._data
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def close(self) -> None:
+        pass
+
+
+def _exec_detector_batch(
+    detector_name: str,
+    code_dir: Path,
+    maps_path: Path,
+    out_dir: Path,
+    perms: list[list[int]],
+) -> None:
+    """Run all shuffles in-process on a single loaded Metal GPU session without disk npz writes."""
+    if detector_name not in ("v10", "v9_cpu"):
+        raise ValueError(f"batch mode supports v10/v9_cpu, got {detector_name!r}")
+    sys.path.insert(0, str(REPO_ROOT / "scripts"))
+    sys.path.insert(0, str(code_dir))
+
+    with np.load(maps_path) as z:
+        d16 = {k: z[k] for k in z.files}
+
+    import fast_stack
+
+    cpu_search = fast_stack.search
+    if detector_name == "v10":
+        device = os.getenv("V10_DEVICE", "metal")
+
+        def dispatch(*args, **kwargs):
+            if device != "cpu":
+                from v10_gpu import Unavailable, grid_search, scan_library
+
+                try:
+                    return grid_search(*args, floor=4.99, **kwargs)
+                except (Unavailable, OSError, subprocess.CalledProcessError):
+                    raise
+                except RuntimeError:
+                    scan_library.cache_clear()
+                    return grid_search(*args, floor=4.99, **kwargs)
+            return cpu_search(*args, **kwargs)
+
+        fast_stack.search = dispatch
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    orig_np_load = np.load
+    orig_argv = sys.argv
+    timings: list[float] = []
+    try:
+        for i, perm in enumerate(perms):
+            virt_path = (out_dir / f"shuffle_{i}.npz").resolve()
+            mem = _MemNpz({
+                **d16,
+                "psi": np.ascontiguousarray(d16["psi"][perm]),
+                "phi": np.ascontiguousarray(d16["phi"][perm]),
+            })
+
+            def _wrapped_load(file, *args, _vp=virt_path, _m=mem, **kwargs):
+                if Path(file).resolve() == _vp:
+                    return _m
+                return orig_np_load(file, *args, **kwargs)
+
+            np.load = _wrapped_load
+            sys.argv = [str(code_dir / "s2_stack.py"), str(virt_path)]
+            t0 = time.perf_counter()
+            runpy.run_path(str(code_dir / "s2_stack.py"), run_name="__main__")
+            timings.append(round(time.perf_counter() - t0, 4))
+    finally:
+        np.load = orig_np_load
+        sys.argv = orig_argv
+        fast_stack.search = cpu_search
+
+    (out_dir / "batch_timings.json").write_text(json.dumps(timings))
+
+
+def run_detector_shuffles_batch(
+    detector_name: str,
+    code_dir: Path,
+    maps_path: Path,
+    out_dir: Path,
+    perms: list[list[int]],
+) -> list[tuple[Path, float]]:
+    """Run all shuffles in a single subprocess in memory; return [(cand_path, sec), ...]."""
+    out_dir = Path(out_dir).resolve()
+    out_dir.mkdir(parents=True, exist_ok=True)
+    perms_path = out_dir / "perms.json"
+    perms_path.write_text(json.dumps([list(map(int, p)) for p in perms]))
+    cmd = [
+        sys.executable,
+        "-B",
+        "-m",
+        "scripts.bench.controls",
+        detector_name,
+        str(Path(code_dir).resolve()),
+        str(Path(maps_path).resolve()),
+        "--perms-json",
+        str(perms_path),
+        "--batch-out",
+        str(out_dir),
+    ]
+    log_path = out_dir / "batch_stack.log"
+    env = dict(os.environ, S2_THREADS="8")
+    with log_path.open("w") as stream:
+        subprocess.run(cmd, env=env, stdout=stream, stderr=subprocess.STDOUT, check=True, cwd=str(REPO_ROOT))
+    timings = json.loads((out_dir / "batch_timings.json").read_text())
+    out: list[tuple[Path, float]] = []
+    for i, sec in enumerate(timings):
+        cand_path = out_dir / f"candidates_wide_shuffle_{i}.json"
+        if not cand_path.is_file():
+            raise FileNotFoundError(f"batch shuffle missing {cand_path}; see {log_path}")
+        out.append((cand_path, float(sec)))
+    return out
+
+
 DETECTORS: dict[str, str] = {
     "v10": "V10 Metal-accelerated shift-and-stack",
     "v9_cpu": "V9 CPU shift-and-stack",
@@ -240,5 +370,13 @@ if __name__ == "__main__":
     parser.add_argument("maps_path")
     parser.add_argument("--anti-parallax", action="store_true")
     parser.add_argument("--ref-mjd", type=float, default=None)
+    parser.add_argument("--perms-json", type=str, default=None)
+    parser.add_argument("--batch-out", type=str, default=None)
     ns = parser.parse_args()
-    _exec_detector(ns.detector, Path(ns.code_dir), Path(ns.maps_path), ns.anti_parallax, ns.ref_mjd)
+    if ns.perms_json is not None:
+        if ns.batch_out is None:
+            raise SystemExit("--batch-out is required with --perms-json")
+        perms = json.loads(Path(ns.perms_json).read_text())
+        _exec_detector_batch(ns.detector, Path(ns.code_dir), Path(ns.maps_path), Path(ns.batch_out), perms)
+    else:
+        _exec_detector(ns.detector, Path(ns.code_dir), Path(ns.maps_path), ns.anti_parallax, ns.ref_mjd)

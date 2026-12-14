@@ -52,7 +52,7 @@ svg text{font-family:var(--sans)}
 .bar .sp{flex:1}.dot{width:10px;height:10px;border-radius:50%;border:1.5px solid var(--c)}
 .bar .btn.layer[aria-pressed=true]{color:var(--ink)}.layer[aria-pressed=true] .dot{background:var(--c)}
 #sh g{mix-blend-mode:screen}
-.sw{width:11px;height:11px;border:1.5px solid var(--mint);background:var(--green)}.sw.hollow{background:none}.sw.gold{border-color:var(--gold)}
+.sw{width:11px;height:11px;border:1.5px solid var(--mint);background:var(--green)}.sw.hollow{background:none}.sw.gold{border-color:var(--gold);background:none}.sw.tile{border-color:#4a4f55;background:none}
 .sw.off{border:1.5px dashed #77756f;background:none}
 .ln{width:20px;border-top:1.5px solid var(--gold)}.ln.dash{border-top:1.5px dashed #c9c7c1}
 .ln.t{border-top:2px solid var(--green)}.ln.o{border-top:2px solid var(--violet)}
@@ -111,14 +111,14 @@ h1{font-size:2.1rem}.tag{font-size:.8rem;letter-spacing:.08em}main{padding-top:2
 
 <section id="fields" class="rule"><h3 id="n-searched" style="margin-top:0"></h3><div class="box" id="searched"></div>
 <h3>1 field reserved</h3><div class="box" id="reserved"></div>
-<p class="small" style="margin-top:10px">Select a field to see its tiles on the map. Test objects are simulated objects added to the real images, tested on one central tile per field with magnitudes from 22.5 to 25.5. E1 used two tiles and a separate test, so its count is not directly comparable.</p></section>
+<p class="small" style="margin-top:10px">Select a field to see its shape on the map. Test objects are simulated objects added to the real images, tested on one central tile per field with magnitudes from 22.5 to 25.5. E1 used two tiles and a separate test, so its count is not directly comparable.</p></section>
 
 <section id="x2" class="rule"><h2>Field X2</h2>
 <p class="body">The field and the planet share a name by coincidence. X2 is a Dark Energy Survey field, and it lies outside the band where Planet X2 could be.</p>
 <p class="body" id="x2-text"></p>
 <div class="two">
-<div><h3>Tiles searched</h3><svg id="tiles" viewBox="0 0 400 400" role="img" aria-label="Tiles searched in field X2"></svg>
-<ul class="legend"><li><span class="sw"></span>Searched</li><li><span class="sw off"></span>Too few images</li><li><span class="sw gold"></span>Three-season test</li></ul></div>
+<div><h3>Sky searched</h3><svg id="tiles" viewBox="0 0 400 400" role="img" aria-label="Sky searched in field X2, with the tile grid"></svg>
+<ul class="legend"><li><span class="sw"></span>Searched</li><li><span class="sw tile"></span>Tile</li><li><span class="sw off"></span>Tile not searched</li><li><span class="sw gold"></span>Three-season test</li></ul></div>
 <div><h3>Share of test objects found, by brightness</h3><svg id="chart" viewBox="0 0 560 360" role="img" aria-label="Line chart. The table below has the same numbers."></svg>
 <ul class="legend"><li><span class="ln t"></span>Three seasons, 2015–2017</li><li><span class="ln o"></span>One season, 2016</li></ul>
 <details><summary>Show the numbers</summary><table id="table"></table></details></div>
@@ -128,6 +128,7 @@ h1{font-size:2.1rem}.tag{font-size:.8rem;letter-spacing:.08em}main{padding-top:2
 
 <section id="notes" class="rule"><h2>Reading the map</h2>
 <p class="body">Each green marker is one field, about 2.7 square degrees, imaged on several nights between October and December 2016. The search adds those images together along the paths a very distant object would follow, from 250 to 2,000 times the Earth–Sun distance.</p>
+<p class="body">Zoom in to see each field's real shape. Green covers only the sky with at least five nights of images, which the search needs. The thin gaps are spaces between the camera's detectors. The whole-sky map keeps areas right but stretches shapes, so the zoomed view corrects for that.</p>
 <p class="body">Purple shows where Planet X2 could be. The paper gives no position on the sky, so we calculated this from its best-fitting orbits. We assumed every tilt from 1 to 15° is equally likely and the orbit can point in any direction. The result is a band within 15° of the ecliptic.</p>
 <p class="body">Orange shows where Planet Nine could be on 1 December 2026, from a model published by Oklo that combines the Brown and Batygin orbits with two other families. It already accounts for earlier searches by ZTF, the Dark Energy Survey and Pan-STARRS, so sky they covered well looks darker.</p>
 <p class="body">Both colours use the same scale, from 0 to 0.06% per square degree if that planet exists. Brightness is proportional to probability, as on Oklo's map. The colours blend where they overlap.</p>
@@ -175,28 +176,40 @@ function shading(cells){const o={};for(const[l,...c]of cells){const q=[0,2,4,6].
  if(q.some(a=>a[0]-off>180))add(off+360);if(q.some(a=>a[0]-off<-180))add(off-360)}return o}
 /* both planets use one brightness scale, 0 to D.top % per deg2; colours add where they overlap */
 const layer=(id,cells,rgb)=>`<g id="sh-${id}">${Object.entries(shading(cells)).map(([l,d])=>{const c=rgb.map(v=>Math.round(v*l));return`<path d="${d}" fill="rgb(${c})" stroke="rgb(${c})" stroke-width=".7" vector-effect="non-scaling-stroke"/>`}).join("")}</g>`;
-const corner=(f,i,j)=>{const d=f.dec+j/6;return[f.ra+i/6/Math.cos(d*R),d]};
-const square=(f,i,j,g=.47)=>path([[-g,-g],[g,-g],[g,g],[-g,g]].map(([a,b])=>proj(...corner(f,i+a,j+b))))+"Z";
-for(const f of D.fields){f.p=proj(f.ra,f.dec);f.on=f.tiles.filter(t=>t[2]).map(t=>square(f,t[0],t[1])).join("");f.off=f.tiles.filter(t=>!t[2]).map(t=>square(f,t[0],t[1])).join("");
- f.tip=f.reserved?`${f.id}\nReserved for the final blind test. Not searched.`:`${f.id}\n${done(f)} of ${f.tiles.length} tiles searched\n${f.tests[0]} of ${f.tests[1]} test objects found`}
+/* outline corner: east and north of the field centre, in degrees */
+const spot=(f,e,n)=>{const d=f.dec+n;return[f.ra+e/Math.cos(d*R),d]};
+const rings=(f,fn)=>f.cover.map(c=>{let o="";for(let i=0;i<c.length;i+=2)o+=(i?"L":"M")+fn(D.edge+c[i]*D.cell,D.edge+c[i+1]*D.cell);return o+"Z"}).join("");
+for(const f of D.fields){f.p=proj(f.ra,f.dec);f.on=f.reserved?"":rings(f,(e,n)=>proj(...spot(f,e,n)).map(v=>v.toFixed(7)).join(" "));
+ f.tip=f.reserved?`${f.id}\nReserved for the final blind test. Not searched.`:`${f.id}\n${f.area.toFixed(2)} deg² searched\n${f.tests[0]} of ${f.tests[1]} test objects found`}
 const svg=$("#map svg"),MAX=64;let W=0,H=0,k=1,cx=0,cy=0,drag=null,anim=0;
 svg.innerHTML=`<defs><clipPath id="c"><ellipse rx="1" ry=".5"/></clipPath><filter id="b" color-interpolation-filters="sRGB" x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation=".003"/></filter></defs>
 <g id="geo" fill="none" stroke-linejoin="round"><g clip-path="url(#c)"><ellipse rx="1" ry=".5" fill="#131416"/><g id="sh">${layer("x2",D.x2.cells,[167,139,250])}${layer("nine",D.nine.cells,[255,125,92])}</g></g>
 <g stroke="#33373c"><path vector-effect="non-scaling-stroke" d="${grid}"/></g><ellipse rx="1" ry=".5" stroke="#6d7278" vector-effect="non-scaling-stroke"/>
 <path d="${curve(D.galactic)}" stroke="#c9c7c1" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"/><path d="${curve(D.ecliptic)}" stroke="#d8ae6c" stroke-width="1.3" vector-effect="non-scaling-stroke"/>
-<g id="tl">${searched.map(f=>`<g data-tip="${f.tip}"><path d="${f.on}" fill="#3fa37c" fill-opacity=".55" stroke="#7fd6b0" vector-effect="non-scaling-stroke"/><path d="${f.off}" fill="#131416" stroke="#8b8983" stroke-dasharray="3 3" vector-effect="non-scaling-stroke"/></g>`).join("")}</g></g><g id="lab"></g>`;
-const sx=p=>W/2+(p[0]-cx)*W/2*k,sy=p=>H/2+(p[1]-cy)*W/2*k;
+<g id="tl">${searched.map(f=>`<g data-tip="${f.tip}"><path d="${f.on}" fill="#3fa37c" fill-opacity=".75"/></g>`).join("")}</g></g><g id="lab"></g>`;
+/* Mollweide keeps areas but not shapes. Zoomed in, undo its local stretch and lean at the middle of the view:
+   M turns map offsets into true ones, north up and east left, with the same area. It fades in from 8x to 24x. */
+const HALF=360*Math.SQRT2/Math.PI;let M=[1,0,0,1];
+function unproj(x,y){const t=Math.asin(Math.max(-.97,Math.min(.97,-2*y))),q=(2*t+Math.sin(2*t))/Math.PI;
+ return[Math.max(-179,Math.min(179,-x*180/Math.cos(t))),Math.asin(q)/R]}
+function shape(){let u=Math.max(0,Math.min(1,(k-8)/16));u=u*u*(3-2*u);if(!u)return[1,0,0,1];
+ const[l,d]=unproj(cx,cy),h=.01,c=Math.cos(d*R),P=(a,b)=>proj(a,b,false),g=(a,b)=>[(a[0]-b[0])/(2*h)*HALF,(a[1]-b[1])/(2*h)*HALF];
+ const[a,b]=g(P(l+h/c,d),P(l-h/c,d)),[e,f]=g(P(l,d+h),P(l,d-h)),D0=a*f-e*b; /* east -> (a,b), north -> (e,f) */
+ const T=[-f/D0,e/D0,b/D0,-a/D0];return T.map((v,i)=>v*u+(i===0||i===3)*(1-u))}
+const off=(x,y)=>[M[0]*x+M[1]*y,M[2]*x+M[3]*y];
+const sx=p=>W/2+off(p[0]-cx,p[1]-cy)[0]*W/2*k,sy=p=>H/2+off(p[0]-cx,p[1]-cy)[1]*W/2*k;
 const LEFT=new Set(["S1","S2","C1","C2","C3"]);
 function draw(){
  const mx=1-1/k,my=Math.max(0,.5-H/W/k);cx=Math.max(-mx,Math.min(mx,cx));cy=Math.max(-my,Math.min(my,cy));
- const s=W/2*k;$("#geo").setAttribute("transform",`translate(${W/2-cx*s} ${H/2-cy*s}) scale(${s})`);
+ const s=W/2*k;M=shape();const o0=off(cx,cy);$("#geo").setAttribute("transform",`matrix(${M[0]*s} ${M[2]*s} ${M[1]*s} ${M[3]*s} ${W/2-o0[0]*s} ${H/2-o0[1]*s})`);
+ $(".proj").textContent=k>=24?"Equatorial · true shape":"Equatorial · Mollweide";
  const near=k>=14;$("#tl").style.display=near?"":"none";for(const g of $("#sh").children)k<5?g.setAttribute("filter","url(#b)"):g.removeAttribute("filter");
  let o="";const t=(x,y,s,c="#aaa7a1",a="middle",z=11)=>`<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" fill="${c}" font-size="${z}" text-anchor="${a}" paint-order="stroke" stroke="#131416" stroke-width="3">${s}</text>`;
  if(k<3){for(const d of W<600?[-30,30]:[-60,-30,30,60])o+=t(sx(proj(0,d))+4,sy(proj(0,d))-4,(d>0?"+":"−")+Math.abs(d)+"°","#aaa7a1","start");
   for(const a of W<600?[120,240]:[60,120,240,300])o+=t(sx(proj(a,0)),sy([0,0])+14,Math.round(a)+"°")}
  const g=[];for(const f of D.fields){const x=sx(f.p),y=sy(f.p),h=!near&&g.find(q=>Math.hypot(q.x-x,q.y-y)<16&&q.f[0].id[0]===f.id[0]);h?h.f.push(f):g.push({x,y,f:[f]})}
  for(const q of g){const l=LEFT.has(q.f[0].id),name=q.f.map(f=>f.id).sort().join(" · ");
-  if(near){const f=q.f[0],e=1.15*W/360*k;if(f.reserved)o+=`<circle cx="${q.x}" cy="${q.y}" r="${e*.95}" fill="none" stroke="#7fd6b0" stroke-dasharray="4 4"/>`+t(q.x,q.y+e*.5,f.id+" reserved","#f5f2ec","middle",14);
+  if(near){const f=q.f[0],e=1.1*W/2*k/HALF;if(f.reserved)o+=`<circle cx="${q.x}" cy="${q.y}" r="${e*.95}" fill="none" stroke="#7fd6b0" stroke-dasharray="4 4"/>`+t(q.x,q.y+e*.5,f.id+" reserved","#f5f2ec","middle",14);
    else o+=t(q.x,q.y+6,f.id,"#f5f2ec","middle",18);continue}
   o+=`<g class="mk" data-id="${q.f[0].id}" data-tip="${q.f.map(f=>f.tip).join("\n\n")}" style="cursor:pointer"><circle cx="${q.x}" cy="${q.y}" r="16" fill="transparent"/>`;
   for(const f of q.f)o+=`<circle cx="${sx(f.p)}" cy="${sy(f.p)}" r="4" fill="${f.reserved?"#131416":"#3fa37c"}" stroke="#7fd6b0" stroke-width="1.3"/>`;
@@ -212,7 +225,7 @@ const target=()=>k===1&&!cx&&!cy?[proj(34,-14)[0],proj(34,-14)[1]]:[cx,cy];
 document.querySelectorAll("[data-layer]").forEach(b=>b.onclick=()=>{const on=b.getAttribute("aria-pressed")!=="true";b.setAttribute("aria-pressed",on);$("#sh-"+b.dataset.layer).style.display=on?"":"none"});
 $("#in").onclick=()=>go(k*2,...target());$("#out").onclick=()=>go(k/2,cx,cy);$("#reset").onclick=()=>go(1,0,0);
 svg.addEventListener("pointerdown",e=>{if(e.button)return;drag={x:e.clientX,y:e.clientY,cx,cy,moved:false}});
-addEventListener("pointermove",e=>{if(!drag||k===1)return;const dx=e.clientX-drag.x,dy=e.clientY-drag.y;if(Math.hypot(dx,dy)>4)drag.moved=true;if(drag.moved){cancelAnimationFrame(anim);cx=drag.cx-dx/(W/2*k);cy=drag.cy-dy/(W/2*k);draw()}});
+addEventListener("pointermove",e=>{if(!drag||k===1)return;const dx=e.clientX-drag.x,dy=e.clientY-drag.y;if(Math.hypot(dx,dy)>4)drag.moved=true;if(drag.moved){cancelAnimationFrame(anim);const z=M[0]*M[3]-M[1]*M[2],s=W/2*k*z;cx+=-(M[3]*(e.clientX-drag.x)-M[1]*(e.clientY-drag.y))/s;cy+=-(M[0]*(e.clientY-drag.y)-M[2]*(e.clientX-drag.x))/s;drag.x=e.clientX;drag.y=e.clientY;draw()}});
 addEventListener("pointerup",e=>{const d=drag;drag=null;if(!d||d.moved)return;const m=e.target.closest?.(".mk");if(m){hide();focus(D.fields.find(f=>f.id===m.dataset.id))}});
 addEventListener("pointercancel",()=>drag=null);
 new ResizeObserver(()=>{const w=$("#map").clientWidth;if(w===W)return;W=w;H=Math.round(Math.max(W/2,Math.min(W*.65,300)));svg.setAttribute("viewBox",`0 0 ${W} ${H}`);svg.style.height=H+"px";draw()}).observe($("#map"));
@@ -231,8 +244,10 @@ $("#x2-limits").textContent=`Only ${sum(D.x2)} of ${tot} searched tiles are insi
 /* X2 */
 const T=D.test;
 $("#x2-text").textContent=`X2 covers ${X2.area.toFixed(2)} square degrees near the celestial equator, in Cetus. One tile was used to test whether combining three seasons of images finds fainter objects than one. It does: ${T.three.hits} of ${T.three.total} test objects were found instead of ${T.one.hits}. Half are still found at magnitude ${T.three.m50.toFixed(2)}, compared with ${T.one.m50.toFixed(2)} for one season.`;
-{const c=400/13.4;let o="";for(const[i,j,ok]of X2.tiles){const s=i===-3&&j===2,d=X2.dec+j/6,a=X2.ra+i/6/Math.cos(d*R);
- o+=`<rect x="${200-i*c-c/2+1.5}" y="${200-j*c-c/2+1.5}" width="${c-3}" height="${c-3}" fill="${ok?"#3fa37c":"#101214"}" fill-opacity="${ok?.5:1}" stroke="${s?"#d8ae6c":ok?"#3fa37c":"#77756f"}" stroke-width="${s?2.5:1}" ${ok?"":'stroke-dasharray="3 3"'} data-tip="RA ${a.toFixed(3)} Dec ${esc(d,3)}\n${!ok?"Not searched, too few images":s?"Searched, and used for the three-season test":"Searched"}"/>`}
+{const c=400/13.4;let o="";const box=(i,j,x)=>`<rect x="${200-i*c-c/2}" y="${200-j*c-c/2}" width="${c}" height="${c}" ${x}/>`;
+ for(const[i,j,ok]of X2.tiles){const d=X2.dec+j/6,a=X2.ra+i/6/Math.cos(d*R);
+ o+=box(i,j,`fill="#101214" stroke="${ok?"#34383d":"#8b8983"}" ${ok?"":'stroke-dasharray="3 3"'} data-tip="RA ${a.toFixed(3)} Dec ${esc(d,3)}\n${!ok?"Not searched, too few images":i===-3&&j===2?"Searched, and used for the three-season test":"Searched where green"}"`)}
+ o+=`<g pointer-events="none"><path d="${rings(X2,(e,n)=>(200-e*6*c).toFixed(1)+" "+(200-n*6*c).toFixed(1))}" fill="#3fa37c" fill-opacity=".75"/>${box(-3,2,'fill="none" stroke="#d8ae6c" stroke-width="2.5"')}</g>`;
  o+=`<g fill="#98958f" font-size="13"><text x="4" y="16">N up, E left</text><text x="396" y="396" text-anchor="end">10′ tiles</text></g>`;$("#tiles").innerHTML=o}
 {const L=46,Rr=550,Tp=16,B=306,n=T.one.bins.length,x=i=>L+(i+.5)*(Rr-L)/n,y=v=>B-(B-Tp)*v,v=(s,i)=>T[s].bins[i][1]/T[s].bins[i][2];let o="";
  for(const g of[0,.25,.5,.75,1])o+=`<line x1="${L}" x2="${Rr}" y1="${y(g)}" y2="${y(g)}" stroke="${g?"#23262a":"#4a4d52"}"/><text x="${L-9}" y="${y(g)+4}" text-anchor="end" font-size="12" fill="#98958f">${g*100}%</text>`;
