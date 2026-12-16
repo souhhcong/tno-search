@@ -1,6 +1,6 @@
-# Plan: HSC-SSP Deep search in Planet X2's band
+# HSC-SSP search in Planet X2's band
 
-Written 16 December 2026. **Nothing here has been run.** Downloads and the full search each need a yes first (AGENTS.md).
+**Stopped by user request on 16 December 2026.** Four bright-mode cells were searched with zero real candidates. The final section lists incomplete work. Do not resume without a new request. The original plan follows.
 
 "Planet X2" is the planet of Lykawka, Bernardinelli & Horner (2026, [arXiv:2611.39197](https://arxiv.org/abs/2611.39197)), not the DES field X2. The paper gives orbits, not a sky position. The band below is our own calculation (as on the status site): q = 200 AU, a = 350–500 AU, tilt 1–15° equally likely, any orbit direction, so the planet is within 15° of the ecliptic.
 
@@ -47,10 +47,10 @@ Data: about 4 GB per deg² per visit, so roughly 2–5 TB per field. At 2 MB/s t
 
 Code still needed: an HSC nightly-map builder (the DECam pipeline hard-codes 0.263″ pixels), and an HSC fake injector with `orbit_mode="gravity"` and `color_mode="kbo"` (and fixing the too-blue g band in `orbits.band_mean_mag`).
 
-## Steps and checks (the project loop)
+## Original proposed steps (historical)
 
 1. **Finish the frozen X-candidate test.** It also shows whether the HSC difference pipeline recovers injected objects at the expected S/N on real data.
-2. **Inventory** (query running: `data/planet_x2/hsc/ssp/x2band_dud_visits.sql`): visits, nights, seasons and bands per field; pick a pilot tile in UD-COSMOS with the most nights.
+2. **Inventory** (original query in `data/planet_x2/hsc/ssp/x2band_dud_visits.sql`): visits, nights, seasons and bands per field; pick a pilot tile in UD-COSMOS with the most nights.
 3. **Tune** mode A on the pilot tile with ≥600 injected objects (gravity orbits, KBO colours). Fix the cutoffs at a matched false-alarm rate.
 4. **Validate** on a fresh DEEP2-3 tile with criteria written down first.
 5. **Run** mode A on all of COSMOS and DEEP2-3 (needs a yes). Any linkage is checked on its CORR images and against unused nights, like the X-candidate test.
@@ -64,7 +64,7 @@ Inside the band, SSP Wide covers far more sky than Deep: hundreds of deg² of th
 
 You asked for mode A on Deep and on Wide, run through the night. What happened:
 
-- **Code:** [scripts/planet_x2/ssp_bright.py](../scripts/bench/ssp_bright.py) (`plan`, `fetch`, `search`, `selftest`, `pilot`).
+- **Code:** [scripts/planet_x2/ssp_bright.py](../scripts/planet_x2/ssp_bright.py) (`plan`, `fetch`, `search`, `selftest`, `pilot`).
   - It fetches only the source table of each SRC file with HTTP range requests (about 2 MB of the 7 MB file) and keeps S/N ≥ 5 sources, each CCD's footprint and its depth.
   - Search steps: a static veto (any source again within 1″ on a night ≥ 20 days away), same-night tracklets (≥ 2 visits, ≤ 1.3″/hr), linking on ≥ 3 nights in ≥ 3 epochs (nights within 7 days are one epoch) after the barycentric transform on a 1/d grid (180–2000 AU), then a refit of distance and linear motion with a χ² test.
   - Every run repeats the linking with the observer mirrored through the barycentre (a control that real bodies cannot pass) and with injected bodies on gravity orbits with KBO colours.

@@ -1,6 +1,6 @@
 # Validations
 
-> Depths here use the old fakes and are 0.04–0.17 mag too deep. See [fakes.md](fakes.md).
+**Simulation history.** Validations 1 and 2 used legacy colours. [Validation 2 was remeasured](fakes.md) with KBO colours. Validations 3 and 4 used KBO colours. All four used Sun-only motion and original matching. Validation 5 used KBO colours, gravity and light time. The later light-time rescore of Validation 4 gave 305 → 326. The table retains the frozen 303 → 324.
 
 ## Validation 5: E1 `t-02+02`, `v18`, 14 December 2026 — passed
 

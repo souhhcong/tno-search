@@ -24,7 +24,7 @@ import status  # noqa: E402
 
 codepaths.add()  # tests live in the group folders, next to their code
 
-QUICK = ("test_status", "test_harness", "test_v17", "test_cascade", "test_image_cache", "test_drive_bundles",
+QUICK = ("test_docs", "test_status", "test_harness", "test_v17", "test_cascade", "test_image_cache", "test_drive_bundles",
          "test_rubin_link", "test_rubin_orbit", "test_ps1", "test_kbo_paths")
 GPU = ("test_v16_process", "test_bench", "test_v18")
 
@@ -42,7 +42,7 @@ def main() -> None:
         os.nice(10)
     loader = unittest.TestLoader()
     if a.all:
-        suite = unittest.TestSuite([loader.loadTestsFromName("test_status"),
+        suite = unittest.TestSuite([loader.loadTestsFromNames(("test_docs", "test_status")),
                                     *(loader.discover(d, top_level_dir=d) for d in codepaths.dirs())])
     else:
         suite = loader.loadTestsFromNames(QUICK + (GPU if a.gpu else ()))

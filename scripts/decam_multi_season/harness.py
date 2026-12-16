@@ -1,11 +1,12 @@
 """Run a validation or an evaluation from a plan file, against v10_baseline.
 
+    python -B scripts/decam_multi_season/harness.py inventory    # local coverage metadata only
     python -B scripts/decam_multi_season/harness.py check  PLAN   # images present, tiles unused, disk
     python -B scripts/decam_multi_season/harness.py freeze PLAN   # record the plan and every code file
     V10_DEVICE=metal python -B scripts/decam_multi_season/harness.py run PLAN
-    python -B scripts/decam_multi_season/harness.py report PLAN   # score the saved runs again
+    python -B scripts/decam_multi_season/harness.py report PLAN   # rescore without changing saved results
 
-PLAN is a JSON file in scripts/decam_multi_season/plans/. A validation has one tile, an evaluation about eight.
+PLAN is a JSON file in scripts/decam_multi_season/plans/. A validation has one tile, an evaluation uses a justified sample of fresh tiles.
 A run stops if the plan, the images or any frozen code file changes, also between tiles. A stopped
 run continues with the first unfinished tile. A finished one cannot be run again.
 
@@ -29,6 +30,7 @@ import gc
 import hashlib
 import json
 import os
+import re
 import sys
 import time
 from collections import Counter
@@ -74,32 +76,79 @@ RULES = {
 
 def load_plan(path: Path) -> dict:
     plan = json.loads(path.read_text())
+    validate(plan)
+    return plan
+
+
+def validate(plan: dict) -> None:
+    """Structural checks also apply to old plans used for reporting."""
     for key in ("folder", "version", "preset", "d_min", "pick_rule", "tiles", "criteria"):
         if key not in plan:
-            raise SystemExit(f"{path}: missing {key!r}")
-    if not plan["folder"].startswith(("validate_", "evaluate_")):
+            raise SystemExit(f"plan missing {key!r}")
+    if not isinstance(plan["tiles"], list) or not plan["tiles"]:
+        raise SystemExit("plan needs at least one tile")
+    if not isinstance(plan["criteria"], dict) or not plan["criteria"]:
+        raise SystemExit("plan needs at least one pass criterion")
+    if not isinstance(plan["pick_rule"], str) or not plan["pick_rule"].strip():
+        raise SystemExit("describe how the tiles were selected")
+    if not re.fullmatch(r"(validate|evaluate)_[\w.+-]+", plan["folder"]):
         raise SystemExit("folder must start with validate_ or evaluate_")
     if plan["preset"] not in CONFIGS:
         raise SystemExit(f"unknown preset {plan['preset']!r}")
     other = plan.get("compare")
     if other is not None and (other["preset"] not in CONFIGS or other["version"] in (BASE, plan["version"])):
         raise SystemExit("compare needs a known preset and a version name of its own")
+    for version in [plan["version"]] + ([other["version"]] if other else []):
+        if not re.fullmatch(r"[\w+-][\w.+-]*", version):
+            raise SystemExit("use a version name without path separators")
+    if plan["version"] == BASE:
+        raise SystemExit("the new version needs its own name")
+    seen = set()
+    centers = set()
     for tile in plan["tiles"]:
-        if tile["field"].lower() == "e2":
+        field, name = tile["field"], tile["name"]
+        inputs = [tile["raw_2016"], *(src for _, path, raw in tile["others"] for src in (path, raw))]
+        for src in inputs:
+            if Path(src).is_absolute() or ".." in Path(src).parts or re.search(r"(^|[/_])e2([/_]|$)", src, re.I):
+                raise SystemExit(f"{name}: invalid input path or sealed field E2")
+        if field.strip().lower() == "e2":
             raise SystemExit("field E2 is sealed")
+        if not re.fullmatch("[a-z][0-9]+", field) or not re.fullmatch(r"t[+-]\d{2}[+-]\d{2}", name):
+            raise SystemExit("use canonical tile IDs such as e1 t-04+02")
+        center = (tile["ra"], tile["dec"])
+        if (field, name) in seen or center in centers:
+            raise SystemExit(f"duplicate tile {field}_{name}")
+        seen.add((field, name))
+        centers.add(center)
+        if not all(isinstance(tile.get(k), list) for k in ("seeds", "near_seeds")):
+            raise SystemExit(f"{name}: provide seeds and near_seeds lists")
+        seeds = tile["seeds"] + tile["near_seeds"]
+        if any(type(seed) is not int or seed <= 0 for seed in seeds) or len(set(seeds)) != len(seeds):
+            raise SystemExit(f"{name}: use distinct positive integer seeds across both rounds")
         if len(tile["seeds"]) * t5.N_FAKES < MIN_FAKES:
             raise SystemExit(f"{tile['name']}: at least {MIN_FAKES} fakes per tile")
     for name, rule in plan["criteria"].items():
+        if not isinstance(rule, dict) or not isinstance(rule.get("rule"), str):
+            raise SystemExit(f"invalid criterion {name!r}")
         need = RULES.get(rule["rule"])
         if need is None or not need <= rule.keys() or rule.get("group", "all") not in GROUPS:
             raise SystemExit(f"criterion {name!r} is not a known rule with all its settings")
+        for key in (need - {"group"}) | ({"min_ratio"} & rule.keys()):
+            value = rule[key]
+            if type(value) not in (float, int) or not np.isfinite(value):
+                raise SystemExit(f"criterion {name!r} needs a finite {key}")
+            if key.startswith("p_") and not 0 < value <= 1:
+                raise SystemExit(f"criterion {name!r} needs a probability in (0, 1]")
+            if key in ("min_better", "max_peaks") and (type(value) is not int or value < 0):
+                raise SystemExit(f"criterion {name!r} needs a nonnegative integer {key}")
         if rule.get("against", BASE) not in (BASE, "compare") or ("against" in rule and rule["rule"] in ("clean_sky", "steady")):
             raise SystemExit(f"criterion {name!r} cannot be judged against that")
         if rule.get("against") == "compare" and other is None:
             raise SystemExit(f"criterion {name!r} needs a version to compare with")
         if rule.get("group") == "near" and not all(t["near_seeds"] for t in plan["tiles"]):
             raise SystemExit(f"criterion {name!r} needs near_seeds on every tile")
-    return plan
+        if rule.get("group") == "outside_e1" and all(t["field"] == "e1" for t in plan["tiles"]):
+            raise SystemExit(f"criterion {name!r} needs tiles outside E1")
 
 
 def tiles(plan: dict) -> dict[str, t5.Tile]:
@@ -123,18 +172,35 @@ def use(key: str, tile: t5.Tile) -> None:
     t5.use(key)
 
 
-def used_before(plan: dict) -> dict[str, list[str]]:
-    """Planned tiles that another validation, evaluation or tuning run has already used."""
-    seen: dict[str, set[str]] = {}
-    for tile in list(t5.TILES.values()):
+def history() -> dict[str, set[str]]:
+    """Known development tiles and freezes, independent of night-search results."""
+    register = json.loads(Path(__file__).with_name("development.json").read_text())
+    seen = {name: {"development"} for name in register}
+    for tile in t5.TILES.values():
         seen.setdefault(f"{tile.field}_{tile.name}", set()).add(tile.folder)
     for path in t5.BENCH.glob("*/freeze.json"):
         doc = json.loads(path.read_text())
         names = list(doc.get("tiles", {})) + [str(doc.get("tile", "")).replace("/", "_")]
         for name in names:
             seen.setdefault(name, set()).add(path.parent.name)
-    return {k: sorted(other) for k, t in tiles(plan).items()
+    return seen
+
+
+def used_before(plan: dict) -> dict[str, list[str]]:
+    seen = history()
+    return {k: sorted(other) for k in tiles(plan)
             if (other := {s for s in seen.get(k, ()) if s.split("/")[0] != plan["folder"]})}
+
+
+def inventory() -> None:
+    """Screen coverage metadata only. Verify independence before freezing."""
+    seen = history()
+    path = t5.BENCH.parent / "multiseason_v17" / "tiles.json"
+    print("Potential multi-season tiles at >=60% coverage (verify independence and local files)")
+    for row in json.loads(path.read_text()):
+        key = f"{row['field']}_{row['tile']}"
+        if row["field"].lower() != "e2" and key not in seen and row["seasons"] > 1 and row["coverage"] >= .6:
+            print(f"{key}  {row['seasons']} seasons  {row['coverage']:.0%}")
 
 
 # --- freeze -------------------------------------------------------------------------------------
@@ -220,29 +286,38 @@ def check_frozen(plan: dict) -> None:
     raise SystemExit(f"changed since the freeze: {', '.join(parts + files)}")
 
 
+def preflight(plan: dict) -> None:
+    validate(plan)
+    if plan.get("orbit_mode") != "gravity":
+        raise SystemExit('new plans need "orbit_mode": "gravity" (docs/fakes.md)')
+    if (home(plan) / "report.json").exists():
+        raise SystemExit("completed plan; use report for read-only rescoring")
+    if (home(plan) / "freeze.json").exists():
+        raise SystemExit("already frozen; use run to resume an unfinished plan")
+    if other := plan.get("compare"):
+        if mask_settings(CONFIGS[other["preset"]]) != mask_settings(CONFIGS[plan["preset"]]):
+            raise SystemExit("comparison versions need matching map masks")
+    if old := used_before(plan):
+        raise SystemExit(f"not ready: tiles already used: {old}")
+    print(f"disk: {check_disk_reserve() / 1e9:.1f} GB free")
+
+
 def check(plan: dict) -> None:
-    free = check_disk_reserve() / 1e9
-    print(f"disk: {free:.1f} GB free")
+    preflight(plan)
     for key, tile in tiles(plan).items():
         use(key, tile)
         print(f"  {key}: " + ", ".join(f"{layer} {image_list(layer).split(':')[0]} images" for layer in t5.LAYERS))
-    old = used_before(plan)
-    for key, where in old.items():
-        print(f"  {key} was already used by {', '.join(where)}")
-    print("not ready: pick fresh tiles" if old else f"ready: {len(plan['tiles'])} fresh tiles, all images here")
+    print(f"ready: {len(plan['tiles'])} fresh tiles, all images here")
 
 
 def freeze(plan: dict) -> None:
+    preflight(plan)
     path = home(plan) / "freeze.json"
-    if plan.get("orbit_mode") != "gravity":
-        raise SystemExit('the plan needs "orbit_mode": "gravity"; without it fakes drift arcseconds from real orbits (docs/fakes.md)')
-    if path.exists():
-        raise SystemExit(f"already frozen: {path}")
-    if old := used_before(plan):
-        raise SystemExit(f"tiles already used: {old}")
     doc = dict(created_at=time.strftime("%Y-%m-%dT%H:%M:%S%z")) | protocol(plan)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(doc, indent=1) + "\n")
+    with path.open("x") as f:
+        json.dump(doc, f, indent=1)
+        f.write("\n")
     print(f"froze {path} with {len(doc['sha256'])} code files")
 
 
@@ -254,7 +329,9 @@ def build_round(tile: t5.Tile, seed: int, truth: dict) -> tuple[dict[str, Path],
     for layer in t5.LAYERS:
         folder = t5.ROOT / f"round_{seed}" / layer
         out = folder / f"seed_{seed}" / ("nightly.npz" if seed == 0 else f"nightly_fakes{t5.N_FAKES}.npz")
-        if not out.is_file():
+        if out.is_file():
+            t5.check_map_metadata(folder, truth)
+        else:
             code = t5.stage(folder, layer, truth, d_min=250.0 if layer == "2016" else tile.d_min,
                             extent=t5.layer_extent(layer, tile.d_min))
             if tile.field == "s1" and layer == "2016":
@@ -264,7 +341,9 @@ def build_round(tile: t5.Tile, seed: int, truth: dict) -> tuple[dict[str, Path],
             most = max(Counter(p[1]["ifilter"][0] for p in plan).values())
             args = ["--seed", str(seed)]
             args += ["--fakes-file", str(folder / "fakes_input.json")] if seed else ["--fakes", "0"]
-            script = SCRIPTS / "common" / ("v16_process.py" if most <= 32 else "v10_process.py")  # v16's GPU median takes at most 32 exposures per band
+            if most > 32:
+                raise SystemExit("GPU median supports at most 32 exposures per band")
+            script = SCRIPTS / "common" / "v16_process.py"
             sec = bp._run_process(code, args, folder / "process.log", keep_dq7=False, process=script)
             if not out.is_file():
                 raise RuntimeError(f"no maps written for {t5.ROOT.name} {seed} {layer}")
@@ -399,10 +478,13 @@ def run_tile(plan: dict, key: str, tile: t5.Tile) -> None:
 
 
 def run(plan: dict) -> None:
-    if os.environ.setdefault("V10_DEVICE", "metal") != "metal":
-        raise SystemExit("run needs V10_DEVICE=metal")
+    validate(plan)
+    if os.environ.setdefault("V10_DEVICE", "metal") != "metal" or os.getenv("V10_PREP", "metal") != "metal":
+        raise SystemExit("run needs V10_DEVICE=metal and Metal preparation")
     if (home(plan) / "report.json").exists():
         raise SystemExit("this plan has already been run; it runs once")
+    if plan.get("orbit_mode") != "gravity":
+        raise SystemExit("new runs require gravity orbits")
     for key, tile in tiles(plan).items():
         check_frozen(plan)  # also between tiles, in case a file was edited during the run
         use(key, tile)
@@ -412,7 +494,7 @@ def run(plan: dict) -> None:
         print(f"{key}: {', '.join(t5.LAYERS)}", flush=True)
         run_tile(plan, key, tile)
     check_frozen(plan)
-    report(plan)
+    report(plan, save=True)
 
 
 # --- report -------------------------------------------------------------------------------------
@@ -432,6 +514,8 @@ def paired(base: np.ndarray, new: np.ndarray, mag: np.ndarray) -> dict:
 
 def judge(rule: dict, groups: dict, rows: list[dict], clean: int) -> bool:
     g = groups[rule.get("group", "all")]
+    if not g["fakes"]:
+        return False
     if rule["rule"] == "more_fakes":
         return g["new"] > g["base"] and g["p"] < rule["p_below"]
     if rule["rule"] == "depth":
@@ -444,7 +528,8 @@ def judge(rule: dict, groups: dict, rows: list[dict], clean: int) -> bool:
 
 
 def summarize(plan: dict) -> dict:
-    """Score the saved runs. Writes nothing in the plan's folder except each tile's fakes_near.json."""
+    """Score saved runs without modifying them."""
+    validate(plan)
     name, rows, every = plan["version"], [], []
     other = plan["compare"]["version"] if plan.get("compare") else None
     names = (BASE, name, *([other] if other else []))
@@ -452,7 +537,8 @@ def summarize(plan: dict) -> dict:
     near, peaks = dict(base=0, new=0, total=0), dict(base=0, new=0)
     for key, tile in tiles(plan).items():
         use(key, tile)
-        scored = {n: t5.score(n, light_time=plan.get("orbit_mode") == "gravity") for n in names}
+        near_rows = {n: [] for n in names}
+        scored = {n: t5.score(n, light_time=plan.get("orbit_mode") == "gravity", near_out=near_rows[n]) for n in names}
         ops = {n: rep["operating_points"][OP] for n, (_, rep) in scored.items()}
         hits = {n: np.array([f["best_score"] is not None and f["best_score"] > ops[n]["threshold"] for f in fk], bool)
                 for n, (fk, _) in scored.items()}
@@ -464,7 +550,7 @@ def summarize(plan: dict) -> dict:
         for n in names:
             found["main"][n].append(hits[n])
             if tile.near_seeds:
-                fakes = json.loads((t5.ROOT / "runs" / n / "fakes_near.json").read_text())
+                fakes = near_rows[n]
                 found["near"][n].append(np.array([f["best_score"] is not None and f["best_score"] > ops[n]["threshold"] for f in fakes], bool))
         if tile.near_seeds:
             found["near"]["mag"].append(np.array([float(f["mag_r"]) for f in fakes]))
@@ -488,15 +574,34 @@ def summarize(plan: dict) -> dict:
     checks = {c: bool(judge(rule, sets[rule.get("against", BASE)], rows, peaks["new"])) for c, rule in plan["criteria"].items()}
     extra = dict(against={other: sets["compare"]}) if other else {}
     return dict(version=name, pooled=groups["all"], groups=groups, **extra, near_180_250=near, clean_peaks=peaks, tiles=rows,
-                verdict=dict(checks=checks, passed=all(checks.values())))
+                verdict=dict(checks=checks, passed=bool(checks) and all(checks.values())))
 
 
-def report(plan: dict) -> None:
+def historical_plan(plan: dict) -> dict:
+    """Translate only image paths for read-only replay. Never relax check_frozen."""
+    from common.drive_bundles import new_path
+
+    def moved(path: str) -> str:
+        return new_path("data/" + path).removeprefix("data/")
+
+    for tile in plan["tiles"]:
+        tile["raw_2016"] = moved(tile["raw_2016"])
+        tile["others"] = [[layer, moved(path), moved(raw)] for layer, path, raw in tile["others"]]
+    return plan
+
+
+def report(plan: dict, *, save: bool = False) -> None:
     path = home(plan) / "freeze.json"
-    if not path.is_file() or json.loads(path.read_text()).get("plan") != plan:
+    frozen = json.loads(path.read_text()).get("plan") if path.is_file() else None
+    if not frozen or (frozen != plan and (save or historical_plan(frozen) != plan)):
         raise SystemExit("this plan was not frozen by the harness, so its report is left alone")
     out = summarize(plan)
-    (home(plan) / "report.json").write_text(json.dumps(out, indent=1) + "\n")
+    if save:
+        with (home(plan) / "report.json").open("x") as f:
+            json.dump(out, f, indent=1)
+            f.write("\n")
+    else:
+        print("Read-only rescore with current code. The original verdict is unchanged.")
     line = "{:14s}{:>6}{:>6}{:>7}{:>6}{:>9}{:>9}{:>8}"
     print(line.format("", "fakes", BASE[:3], "new", "+", "-", "depth", "gain"))
     for label, r in [(r["tile"], r) for r in out["tiles"]] + list(out["groups"].items()):
@@ -513,9 +618,15 @@ def report(plan: dict) -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("action", choices=("check", "freeze", "run", "report"))
-    ap.add_argument("plan", type=Path)
+    ap.add_argument("action", choices=("inventory", "check", "freeze", "run", "report"))
+    ap.add_argument("plan", type=Path, nargs="?")
     a = ap.parse_args()
+    if a.action == "inventory":
+        if a.plan:
+            ap.error("inventory takes no plan")
+        return inventory()
+    if not a.plan:
+        ap.error("provide a plan file")
     dict(check=check, freeze=freeze, run=run, report=report)[a.action](load_plan(a.plan))
 
 

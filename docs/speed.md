@@ -46,9 +46,9 @@ Two additional zero-approximation speed-ups cut the `57.0 min` Evaluation 2 runt
    - `e1_kbo` `2016` 30 shuffles: `85.7 s` projected (`3 × 2.86 s` measured) → **`31.68 s`** (`1.06 s/shuffle`, **2.7× faster**, bit-for-bit identical scores on 3-shuffle check).
 - **8-tile Evaluation 3 total wall time:** **`44.9 min`** (`build 19.9m`, `v10_ctrl 5.3m`, `v17_ctrl 7.8m`) vs **`57.0 min`** in Evaluation 2 (`build 26.7m`, `v10_ctrl 10.8m` + `7.1m` I/O, `v17_ctrl 7.7m`).
 
-## Two speed-ups, 14 December 2026 — not yet used in a search
+## GPU preparation and pooled controls, 14 December 2026
 
-**Star removal on the GPU for up to 32 exposures:** `scripts/common/v16_process.py`. `v10_process.py` silently uses the CPU above 16 exposures per filter, which affects X1, X2, X3 and C3. Maps are identical on X1 `t+02+01`, C3 `t+03-04` and E1 `t-04+04`. The 2015/2017 maps take 8 s instead of 19 s on X1 and 5 s instead of 11 s on C3. E1 does not change. Above 32 exposures it stops with an error. To use it, set `decam_multi_season.prepare.V10_PROCESS`. Tests: `test_v16_process.py`.
+**GPU star removal, used in Evaluations 2 and 3.** `scripts/common/v16_process.py`. `v10_process.py` silently uses the CPU above 16 exposures per filter, which affects X1, X2, X3 and C3. Maps are identical on X1 `t+02+01`, C3 `t+03-04` and E1 `t-04+04`. The 2015/2017 maps take 8 s instead of 19 s on X1 and 5 s instead of 11 s on C3. E1 does not change. Above 32 exposures it stops with an error. The current harness selects v16 directly. Tests: `test_v16_process.py`.
 
 **Five control runs per tile, pooled over similar tiles:** `scripts/decam_multi_season/pooled_controls_test.py`, with the rule fixed before the night run (`data/decam_multi_season/multiseason/pooled_controls_rule.json`). It passed all four checks, but it helps less than hoped:
 

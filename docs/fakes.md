@@ -1,4 +1,6 @@
-# How bright our fakes are
+# Simulated objects and depth
+
+New experiments use KBO colours, gravity and light-time matching. See [the protocol](experiments.md) for the current runner. The examples below include historical reproductions.
 
 **The old fakes were too red, so they were too bright at a given r magnitude (found and fixed 14 December 2026).** They drew r−i from 0.15–0.85 and i−z from 0.05–0.45, a median r−z of 0.75. The 814 objects in the Dark Energy Survey catalogue have median r−i 0.28 and r−z 0.43, and the 20 beyond a = 150 AU look the same. About 85% of the weight in the 2016 maps comes from i and z, so colour alone made fakes about 0.2 mag too bright. Separately, 12 real KBOs came out 10 ± 3% brighter than fake twins with the same motion and the survey's brightness in every filter, an error of 0.11 mag the other way.
 
@@ -20,7 +22,7 @@ Validation 2 measured again with the new fakes (`--tile x2_d180_kbo`, same orbit
 
 At 180–250 AU `v13_d180` finds 163 of 300, down from 172.
 
-**All other depths in these documents use the old fakes and are too deep, by 0.15–0.17 mag on the tuning tile and 0.04–0.06 mag on X2.** Why the two tiles differ has not been checked. The gain of `v13_d180` over the baseline on the tuning tile hardly changes (0.47 against 0.45 mag).
+The measured legacy-colour bias was 0.15–0.17 mag on the tuning tile and 0.04–0.06 mag on X2. The cause of the difference remains open. Use the simulation labels in [validation](validation.md) and [evaluation](evaluation.md) before comparing depths. The tuning gain for `v13_d180` changes little (0.47 vs 0.45 mag).
 
 ## Fakes must move with `orbit_mode="gravity"`
 

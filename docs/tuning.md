@@ -142,9 +142,9 @@ Faster settings that lost fakes, so do not retry them as they are: fewer paths p
 | `cascade_5_plus_unused` (`far_30`) | 8.00 | 22 | **0 (0.0 /deg²)** | 429 (25.18) | 438 (25.23) | 0 |
 | `cascade_5_plus_unused` (`far_300`) | 7.55 | 219 | **0 (0.0 /deg²)** | **430 (25.18)** | **442 (25.25)** | 0 |
 
-## Open problem: maps too narrow for near objects
+## Near-object map width fixed on 14 December
 
-**Fixed in `tile5.py` for `d_min < 250` AU (`14 December 2026`).** `v13_d180` searched from 180 AU, but `tile5.build()` used `EXTENT = (900, 760)` in `raw_dir()`, and `1100"×860"` was still too small. An object from the tile's edge at escape speed can be 2,260″ away at 180 AU, 1,650″ at 250 AU and 1,090″ at 400 AU. `tile5.layer_extent()` now uses `(1250, 950)` for `15_17` and `(1550, 1150)` for `14_18` when `d_min < 250` AU (cutting `180–250 AU` season loss from `26.8%` to `< 3%` while keeping `d_min >= 250` AU unchanged).
+**Applies to `d_min < 250` AU.** `v13_d180` searched from 180 AU, but `tile5.build()` used `EXTENT = (900, 760)` in `raw_dir()`, and `1100"×860"` was still too small. An object from the tile's edge at escape speed can be 2,260″ away at 180 AU, 1,650″ at 250 AU and 1,090″ at 400 AU. `tile5.layer_extent()` now uses `(1250, 950)` for `15_17` and `(1550, 1150)` for `14_18` when `d_min < 250` AU (cutting `180–250 AU` season loss from `26.8%` to `< 3%` while keeping `d_min >= 250` AU unchanged).
 
 ## `v18`: motion toward or away from us (14 December 2026)
 

@@ -46,6 +46,22 @@ class Status(unittest.TestCase):
         self.code.write_text("x = 2\n")
         self.assertEqual(status.changed_files(freeze, self.root), (["scripts/a.py", "scripts/gone.py"], 2))
 
+    def test_regrouped_hash_must_match(self):
+        folder = self.root / "scripts/decam_multi_season"
+        folder.mkdir()
+        moved = folder / "a.py"
+        self.code.rename(moved)
+        freeze = {"sha256": {"scripts/bench/a.py": self.sha}}
+        self.assertEqual(status.changed_files(freeze, self.root), ([], 1))
+        moved.write_text("changed")
+        self.assertEqual(status.changed_files(freeze, self.root), (["scripts/bench/a.py"], 1))
+
+    def test_comparisons_label_distance_and_reference(self):
+        report = dict(version="v18", pooled=dict(base=366, new=446, fakes=600),
+                      against={"v17": {"near": dict(base=442, new=456, fakes=600)}})
+        self.assertIn("250–2000 AU vs v10 366 -> 446", status.fakes(report))
+        self.assertIn("180–250 AU vs v17 442 -> 456", status.fakes(report))
+
     def test_search_counts_only_planned_tiles(self):
         self.put("decam_multi_season/multiseason_x/tiles.json", [{"field": "e1", "tile": "t+00+00"}, {"field": "e1", "tile": "t+01+00"}])
         self.put("decam_multi_season/multiseason_x/e1_t+00+00/result.json", {})

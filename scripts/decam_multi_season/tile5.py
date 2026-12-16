@@ -53,7 +53,7 @@ class Tile:
     seeds: tuple[int, ...]
     folder: str
     frozen: bool = False
-    near_seeds: tuple[int, ...] = ()  # extra rounds at 180-250 AU, reported but not part of the verdict
+    near_seeds: tuple[int, ...] = ()  # extra 180–250 AU rounds, judged when the plan specifies a near criterion
     new: str = "v13_local"  # the version being validated
     d_min: float = 250.0  # nearest distance that version searches
     color_mode: str = "realistic"  # "kbo": colours and brightness matched to real KBOs; the old mode is too red
@@ -202,6 +202,16 @@ def maps_path(seed: int, layer: str) -> Path:
     return ROOT / f"round_{seed}" / layer / f"seed_{seed}" / name
 
 
+def check_map_metadata(folder: Path, truth: dict) -> None:
+    """Reuse only maps built with the requested population and simulation mode."""
+    saved = json.loads((folder / "truth.json").read_text())["meta"]
+    expected = json.loads(json.dumps(truth["meta"]))
+    # The legacy simulator predates the explicit orbit label.
+    saved.setdefault("orbit_mode", "sun")
+    if saved != expected:
+        raise SystemExit(f"{folder}: cached simulation differs, use a separate output folder")
+
+
 def build(d_min: float = 250.0) -> None:
     plans = [p for layer in LAYERS for p in json.loads((raw_dir(layer) / "plan.json").read_text())]
     common = dict(
@@ -218,6 +228,7 @@ def build(d_min: float = 250.0) -> None:
         for layer in LAYERS:
             out = maps_path(seed, layer)
             if out.is_file():
+                check_map_metadata(ROOT / f"round_{seed}" / layer, truth)
                 continue
             check_disk_reserve(24_000_000_000)
             folder = ROOT / f"round_{seed}" / layer
@@ -396,7 +407,7 @@ def fake_rows(seeds: tuple[int, ...] | None = None, light_time: bool = False) ->
     return rows
 
 
-def score(name: str, light_time: bool = False) -> tuple[list[dict], dict]:
+def score(name: str, light_time: bool = False, *, near_out: list | None = None) -> tuple[list[dict], dict]:
     folder = ROOT / "runs" / name
 
     def cands(part: str) -> list[dict]:
@@ -423,7 +434,10 @@ def score(name: str, light_time: bool = False) -> tuple[list[dict], dict]:
     rep = dict(ctrl_area_deg2=round(area, 3), seconds_per_tile=seconds, operating_points=ops)
     if near:
         rep["near_180_250"] = near_ops
-        (folder / "fakes_near.json").write_text(json.dumps(near))
+        if near_out is None:
+            (folder / "fakes_near.json").write_text(json.dumps(near))
+        else:
+            near_out.extend(near)
     return rows, rep
 
 

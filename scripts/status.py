@@ -1,4 +1,4 @@
-"""Where the project stands, read from the result files. Run this first in a new session.
+"""Where the project stands, read from the result files. Check before heavy work or changing active code.
 
     python3 scripts/status.py          # jobs, disk, newest tests, searches
     python3 scripts/status.py --all    # every validation and evaluation
@@ -53,6 +53,21 @@ def jobs() -> list[tuple[int, str, str]]:
     return parse_jobs(out, os.getpid())
 
 
+def code_path(root: Path, rel: str) -> Path:
+    """Resolve a pre-regroup name only if the destination is unambiguous."""
+    path = root / rel
+    if path.is_file():
+        return path
+    old = Path(rel).relative_to("scripts")
+    if old.parts[0] == "bench":
+        old = old.relative_to("bench")
+        groups = ("decam_multi_season", "common")
+    else:
+        groups = ("common", "decam_single_season", "decam_multi_season")
+    matches = [root / "scripts" / g / old for g in groups if (root / "scripts" / g / old).is_file()]
+    return matches[0] if len(matches) == 1 else path
+
+
 def changed_files(freeze: dict, root: Path) -> tuple[list[str], int]:
     """Frozen code files that now differ or are gone, and how many were frozen."""
     frozen = {}
@@ -61,7 +76,7 @@ def changed_files(freeze: dict, root: Path) -> tuple[list[str], int]:
             frozen |= {k: v for k, v in value.items() if k.startswith("scripts/") and isinstance(v, str)}
     bad = []
     for rel, want in sorted(frozen.items()):
-        path = root / rel
+        path = code_path(root, rel)
         if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != want:
             bad.append(rel)
     return bad, len(frozen)
@@ -79,7 +94,13 @@ def fakes(report: dict) -> str:
     """Fakes found by the baseline and by the new version, where the report has both."""
     row = report.get("pooled") or report.get("vs_v10_far_5") or {}
     if {"base", "new", "fakes"} <= row.keys():
-        return f"{row['base']} -> {row['new']} of {row['fakes']} fakes"
+        summary = f"{row['base']} -> {row['new']} of {row['fakes']} fakes"
+        if report.get("version") == "v18":
+            summary = f"250–2000 AU vs v10 {summary}"
+            for name, groups in report.get("against", {}).items():
+                if near := groups.get("near"):
+                    summary += f", 180–250 AU vs {name} {near['base']} -> {near['new']} of {near['fakes']}"
+        return summary
     return ""
 
 
@@ -104,8 +125,6 @@ def tests(root: Path) -> list[dict]:
     return sorted(rows, key=lambda r: -r["time"])
 
 
-REGROUP = 1797415200  # 16 Dec 2026 11:00 CET: files moved into group folders, so older freezes list moved paths
-
 def searches(root: Path) -> list[tuple[str, int, int]]:
     """(folder, tiles with a result, tiles planned) for each multi-season night search."""
     rows = []
@@ -127,11 +146,9 @@ def show_test(row: dict) -> None:
     print(f"  {when}  {row['name']}: {state}" + (f", {row['fakes']}" if row.get("fakes") else ""))
     if not row["frozen"]:
         print("      no code files recorded in the freeze")
-    elif row["changed"] and row["time"] < REGROUP:
-        print(f"      frozen before scripts/ and data/ were regrouped (16 Dec 2026); rerun to check the code")
     elif row["changed"]:
         names = ", ".join(row["changed"][:4]) + (" ..." if len(row["changed"]) > 4 else "")
-        print(f"      code changed since the freeze: {len(row['changed'])} of {row['frozen']} files: {names}")
+        print(f"      changed or unresolved since freeze: {len(row['changed'])} of {row['frozen']} files: {names}")
     else:
         print(f"      code unchanged ({row['frozen']} listed files)")
 
@@ -141,12 +158,17 @@ def main() -> None:
     ap.add_argument("--all", action="store_true", help="show every validation and evaluation")
     a = ap.parse_args()
 
-    running = jobs()
-    print("Running now" if running else "Running now: nothing")
-    for pid, age, command in running:
+    try:
+        running = jobs()
+    except (OSError, subprocess.CalledProcessError) as exc:
+        print(f"Running jobs unknown ({exc}). Verify before heavy work or editing active code.")
+        running = None
+    else:
+        print("Running now" if running else "Running now: nothing")
+    for pid, age, command in running or []:
         print(f"  {pid}  {age.strip()}  {command[:110]}")
     if running:
-        print("  Do not edit code these use, or start other GPU, test or disk-heavy work beside them.")
+        print("  Do not edit code these use, or start other GPU or disk-heavy work beside them.")
 
     free = shutil.disk_usage(ROOT).free / 1e9
     print(f"\nDisk: {free:.1f} GB free, {free - FLOOR_GB:.1f} GB above the {FLOOR_GB:.0f} GB reserve")
@@ -161,11 +183,9 @@ def main() -> None:
     for name, done, total in searches(ROOT):
         print(f"  data/decam_multi_season/{name}: {done} of {total} tiles have a result")
 
-    agents = ROOT / "AGENTS.md"
-    late = [r["name"] for r in rows if r["done"] and r["time"] > agents.stat().st_mtime]
-    if late:
-        print(f"\nAGENTS.md is older than these results: {', '.join(late)}")
-    print("\nRules and the current best version: AGENTS.md. Which scripts are live: scripts/README.md")
+    print("\nRules: AGENTS.md. Results: README.md. Live scripts: scripts/README.md")
+    if running is None:
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

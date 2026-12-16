@@ -50,6 +50,93 @@ class Harness(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 self.load(plan)
 
+    def test_empty_or_duplicate_samples_are_refused(self):
+        for change in (
+            lambda p: p.update(tiles=[]),
+            lambda p: p.update(criteria={}),
+            lambda p: p.update(pick_rule=" "),
+            lambda p: p["criteria"]["more_fakes"].update(p_below=2),
+            lambda p: p["criteria"]["clean_sky"].update(max_peaks="many"),
+            lambda p: p["tiles"].append(p["tiles"][0]),
+            lambda p: p["tiles"][0].update(seeds=[1, 1, 1, 1]),
+            lambda p: p["tiles"][0].update(seeds=[0, 1, 2, 3]),
+            lambda p: p["tiles"][0].update(near_seeds=[0]),
+            lambda p: p["tiles"][0].update(near_seeds=[4, 4]),
+            lambda p: p["tiles"][0].update(near_seeds=p["tiles"][0]["seeds"][:1]),
+            lambda p: p["tiles"][0].update(raw_2016="common/field_runs/e2/raw"),
+        ):
+            plan = copy.deepcopy(self.plan)
+            change(plan)
+            with self.subTest(change=change), self.assertRaises(SystemExit):
+                self.load(plan)
+        with self.assertRaisesRegex(SystemExit, "criterion"):
+            h.summarize(self.plan | {"criteria": {}})
+
+    def test_fresh_plan_can_check_and_freeze_once(self):
+        plan = self.plan | {"orbit_mode": "gravity"}
+        with (mock.patch.object(h.t5, "BENCH", self.root), mock.patch.object(h.t5, "TILES", {}),
+              mock.patch.object(h, "use"), mock.patch.object(h, "image_list", return_value="2:fixture"),
+              mock.patch.object(h, "check_disk_reserve", return_value=30_000_000_000)):
+            h.check(plan)
+            h.freeze(plan)
+            h.check_frozen(plan)
+            with self.assertRaisesRegex(SystemExit, "already frozen"):
+                h.freeze(plan)
+
+    def test_preflight_blocks_before_image_access(self):
+        with mock.patch.object(h.t5, "BENCH", self.root), mock.patch.object(h, "raw_for") as raw:
+            for action in (h.check, h.freeze):
+                with self.assertRaisesRegex(SystemExit, "gravity"):
+                    action(self.plan)
+                with mock.patch.object(h, "used_before", return_value={"x1_t+01+01": ["old"]}):
+                    with self.assertRaisesRegex(SystemExit, "already used"):
+                        action(self.plan | {"orbit_mode": "gravity"})
+            raw.assert_not_called()
+            self.assertFalse((self.root / self.plan["folder"]).exists())
+
+    def test_development_tiles_remain_retired(self):
+        with mock.patch.object(h.t5, "BENCH", self.root), mock.patch.object(h.t5, "TILES", {}):
+            self.assertIn("development", h.history()["s1_t+00+02"])
+
+    def test_empty_group_cannot_pass_parity(self):
+        rule = dict(rule="not_worse", group="lt3_seasons", p_at_least=.05)
+        self.assertFalse(h.judge(rule, {"lt3_seasons": {"fakes": 0}}, [], 0))
+
+    def test_gpu_limit_stops_before_processing(self):
+        tile = next(iter(h.tiles(self.plan).values()))
+        (self.root / "plan.json").write_text(json.dumps([[i, {"ifilter": "r"}] for i in range(33)]))
+        with (mock.patch.object(h.t5, "ROOT", self.root), mock.patch.object(h.t5, "LAYERS", ("2016",)),
+              mock.patch.object(h, "raw_for", return_value=self.root), mock.patch.object(h.t5, "stage"),
+              mock.patch.object(h, "check_disk_reserve"), mock.patch.object(h.bp, "_run_process") as process):
+            with self.assertRaisesRegex(SystemExit, "GPU median"):
+                h.build_round(tile, 0, {})
+            process.assert_not_called()
+
+    def test_cache_labels(self):
+        (self.root / "truth.json").write_text('{"meta":{"color_mode":"kbo"}}')
+        meta = dict(color_mode="kbo", orbit_mode="sun")
+        h.t5.check_map_metadata(self.root, dict(meta=meta))
+        with self.assertRaisesRegex(SystemExit, "cached simulation"):
+            h.t5.check_map_metadata(self.root, dict(meta=meta | {"orbit_mode": "gravity"}))
+
+    def test_rescore_translates_only_paths_and_keeps_report(self):
+        plan = self.load(self.plan)
+        folder = self.root / plan["folder"]
+        folder.mkdir()
+        frozen = copy.deepcopy(plan)
+        frozen["tiles"][0]["raw_2016"] = frozen["tiles"][0]["raw_2016"].removeprefix("decam_single_season/")
+        (folder / "freeze.json").write_text(json.dumps({"plan": frozen}))
+        report = folder / "report.json"
+        report.write_text("original")
+        result = dict(tiles=[], groups={}, near_180_250={}, clean_peaks={}, verdict=dict(checks={}, passed=False))
+        with mock.patch.object(h.t5, "BENCH", self.root), mock.patch.object(h, "summarize", return_value=result):
+            h.report(plan)
+            with self.assertRaises(SystemExit):
+                h.report(plan | {"pick_rule": "changed"})
+            with self.assertRaises(SystemExit):
+                h.report(plan, save=True)
+        self.assertEqual(report.read_text(), "original")
+
     def test_freeze_covers_what_a_run_uses(self):
         files = h.code_files()
         for name in ("decam_multi_season/harness.py", "decam_multi_season/tile5.py", "decam_multi_season/metrics.py",

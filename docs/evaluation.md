@@ -1,10 +1,10 @@
 # Evaluations
 
-> Depths here use the old fakes and are 0.04–0.17 mag too deep. See [fakes.md](fakes.md).
+**Simulation history.** Evaluation 1 used legacy colours. Evaluations 2 and 3 used KBO colours. All three used Sun-only motion and original matching. [Light-time rescoring](fakes.md) of Evaluation 3 gave 2,584 → 2,853 and 725 near hits. The frozen figures below remain the historical verdict. The newer plan splits the outside-E1 check in two, giving seven entries for six historical criteria.
 
-## Before the next evaluation: few fresh tiles outside E1
+## Planning the v18 evaluation
 
-Checked 14 December 2026 against `data/decam_multi_season/multiseason_v17/tiles.json`. Outside E1, only three unused multi-season tiles have 60% coverage or more: X3 `t-03-04`, `t-02-03` and `t-02+03`. E1 has about 30. With one season `v18` runs `v17` unchanged, so S1 and S2 tiles cannot test what is new in it.
+The 16 December metadata screen found 32 potential multi-season E1 tiles and three outside E1 at ≥60% coverage. All three outside are in X3 (`t-03-04`, `t-02-03`, `t-02+03`). They sample one external field. Verify eligibility with the [experiment protocol](experiments.md) before freezing. One-season tests check parity only because v18 runs v17 unchanged there.
 
 ## Evaluation 3: `v17_tier1_v2` (`v17_tier1_v2_d12`) on eight fresh tiles, 14 December 2026 — passed
 
@@ -95,7 +95,3 @@ Passed: more fakes overall (p = 0.003), and clean sky. Failed: depth (0.099 mag,
 - At 180–250 AU, which the baseline does not search: 570 of 1200 found, 50% depth 24.37.
 - On tiles with 14 nights in 2016 (X3, C3) each search takes 4–7 s, slower than the baseline. Speed was only tuned on 8-night tiles.
 - These eight tiles have now been studied. Do not use them to evaluate a fix. Pick fresh ones.
-
-## Choosing tiles for the next one
-
-The plan is about 8 tiles from S1, S2, X1, X3, C1, C2 and C3, plus a noisy one. The noisy E1 `t-04+04` and the seven others above are used up. Images not on this Mac come from Google Drive, see [data.md](data.md). Coverage by season is in [seasons.md](seasons.md).
