@@ -1,0 +1,83 @@
+"""Tests for scripts/status.py. No images, GPU or network."""
+
+import hashlib
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import status
+
+
+class Status(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        (self.root / "scripts").mkdir()
+        self.code = self.root / "scripts" / "a.py"
+        self.code.write_text("x = 1\n")
+        self.sha = hashlib.sha256(self.code.read_bytes()).hexdigest()
+
+    def put(self, path, value):
+        out = self.root / "data" / path
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(json.dumps(value))
+
+    def test_both_report_formats(self):
+        self.assertEqual(status.outcome({"verdict": {"checks": {"a": True, "b": False}, "passed": False}}), (False, ["b"]))
+        self.assertEqual(status.outcome({"criteria": {"a": True}, "pass": True}), (True, []))
+        self.assertEqual(status.outcome({}), (None, []))
+
+    def test_unfinished_test_is_not_a_result(self):
+        self.put("decam_multi_season/bench/evaluate_new/freeze.json", {"tiles": {"t1": {}, "t2": {}}, "code_hashes": {"scripts/a.py": self.sha}})
+        self.put("decam_multi_season/bench/evaluate_new/t1/report.json", {})
+        (row,) = status.tests(self.root)
+        self.assertFalse(row["done"])
+        self.assertEqual(row["tiles"], (1, 2))
+        self.assertEqual((row["changed"], row["frozen"]), ([], 1))
+
+    def test_edited_and_missing_code_is_reported(self):
+        freeze = {"sha256": {"scripts/a.py": self.sha, "scripts/gone.py": self.sha}, "images": {"2016": "0" * 64}}
+        self.assertEqual(status.changed_files(freeze, self.root), (["scripts/gone.py"], 2))
+        self.code.write_text("x = 2\n")
+        self.assertEqual(status.changed_files(freeze, self.root), (["scripts/a.py", "scripts/gone.py"], 2))
+
+    def test_regrouped_hash_must_match(self):
+        folder = self.root / "scripts/decam_multi_season"
+        folder.mkdir()
+        moved = folder / "a.py"
+        self.code.rename(moved)
+        freeze = {"sha256": {"scripts/bench/a.py": self.sha}}
+        self.assertEqual(status.changed_files(freeze, self.root), ([], 1))
+        moved.write_text("changed")
+        self.assertEqual(status.changed_files(freeze, self.root), (["scripts/bench/a.py"], 1))
+
+    def test_comparisons_label_distance_and_reference(self):
+        report = dict(version="v18", pooled=dict(base=20, new=29, fakes=40),
+                      against={"v17": {"near": dict(base=15, new=16, fakes=40)}})
+        self.assertIn("250–2000 AU vs v10 20 -> 29", status.fakes(report))
+        self.assertIn("180–250 AU vs v17 15 -> 16", status.fakes(report))
+
+    def test_search_counts_only_planned_tiles(self):
+        self.put("decam_multi_season/multiseason_x/tiles.json", [{"field": "e1", "tile": "t+00+00"}, {"field": "e1", "tile": "t+01+00"}])
+        self.put("decam_multi_season/multiseason_x/e1_t+00+00/result.json", {})
+        self.put("decam_multi_season/multiseason_x/test/result.json", {})
+        self.assertEqual(status.searches(self.root), [("multiseason_x", 1, 2)])
+
+    def test_jobs_skip_shells_and_itself(self):
+        text = "\n".join((
+            " 10 01:00 .venv/bin/python -B scripts/decam_multi_season/evaluate_v17_v2.py run",
+            " 11 01:00 /bin/zsh -c python scripts/status.py",
+            " 12 01:00 python3 scripts/status.py",
+            " 13 01:00 python3 -m unittest discover -s scripts",
+            " 14 01:00 python3 /elsewhere/server.py",
+        ))
+        self.assertEqual([j[0] for j in status.parse_jobs(text, own=12)], [10, 13])
+
+
+if __name__ == "__main__":
+    unittest.main()

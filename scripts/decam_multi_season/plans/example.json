@@ -1,0 +1,55 @@
+{
+  "folder": "evaluate_example",
+  "version": "example",
+  "preset": "v18",
+  "d_min": 180.0,
+  "orbit_mode": "gravity",
+  "pick_rule": "Synthetic test fixture. Replace all example inputs and justify sample selection before use.",
+  "tiles": [
+    {
+      "field": "x1",
+      "name": "t+01+01",
+      "ra": 100.0,
+      "dec": -10.0,
+      "raw_2016": "decam_single_season/overnight/x1/example/raw",
+      "others": [],
+      "seeds": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "near_seeds": [
+        5
+      ]
+    },
+    {
+      "field": "x2",
+      "name": "t-03+01",
+      "ra": 101.0,
+      "dec": -10.0,
+      "raw_2016": "decam_single_season/overnight/x2/example/raw",
+      "others": [],
+      "seeds": [
+        11,
+        12,
+        13,
+        14
+      ],
+      "near_seeds": [
+        15
+      ]
+    }
+  ],
+  "criteria": {
+    "more_fakes": {
+      "rule": "more_fakes",
+      "group": "all",
+      "p_below": 0.05
+    },
+    "clean_sky": {
+      "rule": "clean_sky",
+      "max_peaks": 1
+    }
+  }
+}

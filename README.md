@@ -10,27 +10,24 @@ This is experimental research code. Anything it reports is an unconfirmed detect
 
 ## What is here
 
-| Path | What it does |
+[Run the checks and prepare an experiment](scripts/README.md). The multi-season detector includes a radial-motion model, gravity-based simulations and a harness for paired validation and evaluation.
+
+| Path | Contents |
 |---|---|
-| `scripts/v9/code/` | The base pipeline: difference images, nightly maps, shift-and-stack search, simulated objects |
-| `scripts/v10_*`, `scripts/field_search.py` | Faster preparation and search on Apple GPUs (Metal), and whole-field runs |
-| `scripts/bench/v13_*`, `scripts/bench/v17_*` | Search across several years of images at once |
-| `scripts/bench/` | Tests with simulated objects: false-alarm control, recovery rates and depth |
-| `scripts/cross_*` | Follow a detection into images from other years |
-| `scripts/known_*`, `scripts/validation_*` | Tests on already known objects |
-| `scripts/rubin_*` | Link single detections from Rubin alerts into orbits (prototype) |
-| `scripts/plane_*` | Single-image search near the Milky Way |
-| `scripts/ztf_*`, `scripts/itf_*`, `scripts/recovery_plan.py` | Single-night search in ZTF images, and checks of its two unconfirmed candidates |
-| `scripts/search.py`, `vet.py`, `deep.py` | Catalogue search in NSC DR2 |
-| `scripts/v2/` to `scripts/v8/` | Earlier experiments, kept for reference |
-| `notebooks/` | A [KBMOD](https://github.com/dirac-institute/kbmod) version for Google Colab |
+| `scripts/common/` | Image preparation, simulation, cache and shared V9 and V10 code |
+| `scripts/decam_multi_season/` | Multi-season detectors, GPU kernels, benchmarks and the validation harness |
+| `scripts/decam_single_season/` | Single-season searches, cross-season follow-up and earlier versions |
+| `scripts/rubin/` | Prototype alert linking and orbit tests |
+| `scripts/kbmod_compare/` and `notebooks/` | KBMOD comparison tools |
+| `scripts/attic/` | Earlier searches retained for reference |
 
 ## What is not here
 
 - **Images, catalogues and results.** Scripts read and write a local `data/` folder. Some expect files made by earlier
   steps, so not everything runs from a fresh copy.
-- **The table of measured object colours.** `color_mode="kbo"` in `scripts/bench/orbits.py` needs
-  `scripts/bench/kbo_colors.json`. The error message says how to make it from a published catalogue.
+- **The table of measured object colours.** `color_mode="kbo"` in `scripts/common/orbits.py` needs
+  `scripts/common/kbo_colors.json`. Supply a JSON object with a `colors` array of measured `[r-i, i-z]` pairs from a published catalogue such as DES Y6.
+- **Research records.** The example plan uses synthetic placeholder inputs. Supply your own observing metadata and plans.
 
 ## Setup
 
@@ -38,12 +35,12 @@ Developed with Python 3.14 on an Apple M5 Mac. The GPU code needs macOS with Met
 The C code needs a C compiler.
 
 ```sh
-python -m venv .venv
-.venv/bin/pip install numpy scipy astropy requests reproject pandas pyvo astropy-healpix h5py pillow
-.venv/bin/python -B -m unittest discover -s scripts
+uv venv --python 3.14
+uv pip install numpy scipy astropy requests reproject pandas pyvo astropy-healpix h5py pillow
+.venv/bin/python -B scripts/check.py
 ```
 
-Tests that need local images are skipped or fail without them.
+The quick suite runs on CPU. Some checks require external data and skip on a fresh checkout. Use `scripts/check.py --gpu` on a configured Metal host.
 
 Run scripts from the project root. Most explain their use in the first lines of the file.
 

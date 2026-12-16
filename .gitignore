@@ -16,3 +16,11 @@ __pycache__/
 .DS_Store
 .env
 .env.*
+
+# Local research inputs and run plans
+/scripts/common/kbo_colors.json
+/scripts/decam_multi_season/kbo_paths.json
+/scripts/decam_multi_season/plans/*
+!/scripts/decam_multi_season/plans/example.json
+/scripts/outreach/
+/site/

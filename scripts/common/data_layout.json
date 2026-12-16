@@ -1,0 +1,10 @@
+{
+  "data/bench": "data/decam_multi_season/bench",
+  "data/candidate_a": "data/decam_single_season/candidate_a",
+  "data/cross_season": "data/decam_single_season/cross_season",
+  "data/drive_manifest": "data/common/drive_manifest",
+  "data/field_runs": "data/common/field_runs",
+  "data/multiseason": "data/decam_multi_season/multiseason",
+  "data/overnight": "data/decam_single_season/overnight",
+  "data/s2_raw": "data/common/s2_raw"
+}

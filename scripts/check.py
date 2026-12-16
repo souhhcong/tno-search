@@ -1,0 +1,53 @@
+"""Run the tests for the code in use.
+
+    .venv/bin/python -B scripts/check.py         # CPU only, safe beside a running search
+    .venv/bin/python -B scripts/check.py --gpu   # also the detector's GPU tests
+    .venv/bin/python -B scripts/check.py --all   # every test, about 90 s
+
+--gpu and --all refuse to start while a project job runs: they use its GPU and several GB of disk,
+which can stop a validation or a search.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+import unittest
+from pathlib import Path
+
+SCRIPTS = Path(__file__).resolve().parent
+sys.path[:0] = [str(SCRIPTS), str(SCRIPTS.parent)]  # some tests import scripts.x, others x
+
+import codepaths  # noqa: E402
+import status  # noqa: E402
+
+codepaths.add()  # tests live in the group folders, next to their code
+
+QUICK = ("test_docs", "test_status", "test_harness", "test_v17", "test_cascade", "test_image_cache", "test_drive_bundles",
+         "test_rubin_link", "test_rubin_orbit", "test_ps1", "test_kbo_paths")
+GPU = ("test_v16_process", "test_bench", "test_v18")
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--gpu", action="store_true")
+    ap.add_argument("--all", action="store_true")
+    a = ap.parse_args()
+    os.chdir(SCRIPTS.parent)
+    if a.gpu or a.all:
+        if running := status.jobs():
+            raise SystemExit("a project job is running, not starting GPU tests:\n" + "\n".join(f"  {p}  {c}" for p, _, c in running))
+    else:
+        os.nice(10)
+    loader = unittest.TestLoader()
+    if a.all:
+        suite = unittest.TestSuite([loader.loadTestsFromNames(("test_docs", "test_status")),
+                                    *(loader.discover(d, top_level_dir=d) for d in codepaths.dirs() if Path(d).is_dir())])
+    else:
+        suite = loader.loadTestsFromNames(QUICK + (GPU if a.gpu else ()))
+    raise SystemExit(not unittest.TextTestRunner(buffer=True).run(suite).wasSuccessful())
+
+
+if __name__ == "__main__":
+    main()
