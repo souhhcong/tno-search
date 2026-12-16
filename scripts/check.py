@@ -19,11 +19,14 @@ from pathlib import Path
 SCRIPTS = Path(__file__).resolve().parent
 sys.path[:0] = [str(SCRIPTS), str(SCRIPTS.parent)]  # some tests import scripts.x, others x
 
+import codepaths  # noqa: E402
 import status  # noqa: E402
 
+codepaths.add()  # tests live in the group folders, next to their code
+
 QUICK = ("test_status", "test_harness", "test_v17", "test_cascade", "test_image_cache", "test_drive_bundles",
-         "test_rubin_link", "test_rubin_orbit", "test_ps1")
-GPU = ("test_v16_process", "test_bench")
+         "test_rubin_link", "test_rubin_orbit", "test_ps1", "test_kbo_paths")
+GPU = ("test_v16_process", "test_bench", "test_v18")
 
 
 def main() -> None:
@@ -38,7 +41,11 @@ def main() -> None:
     else:
         os.nice(10)
     loader = unittest.TestLoader()
-    suite = loader.discover(str(SCRIPTS)) if a.all else loader.loadTestsFromNames(QUICK + (GPU if a.gpu else ()))
+    if a.all:
+        suite = unittest.TestSuite([loader.loadTestsFromName("test_status"),
+                                    *(loader.discover(d, top_level_dir=d) for d in codepaths.dirs())])
+    else:
+        suite = loader.loadTestsFromNames(QUICK + (GPU if a.gpu else ()))
     raise SystemExit(not unittest.TextTestRunner(buffer=True).run(suite).wasSuccessful())
 
 

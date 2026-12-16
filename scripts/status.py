@@ -86,7 +86,7 @@ def fakes(report: dict) -> str:
 def tests(root: Path) -> list[dict]:
     """Every frozen validation and evaluation, newest first."""
     rows = []
-    for path in (root / "data" / "bench").glob("*/freeze.json"):
+    for path in (root / "data" / "decam_multi_season" / "bench").glob("*/freeze.json"):
         folder = path.parent
         if not folder.name.startswith(("validate_", "evaluate_")):
             continue
@@ -104,10 +104,12 @@ def tests(root: Path) -> list[dict]:
     return sorted(rows, key=lambda r: -r["time"])
 
 
+REGROUP = 1797415200  # 16 Dec 2026 11:00 CET: files moved into group folders, so older freezes list moved paths
+
 def searches(root: Path) -> list[tuple[str, int, int]]:
     """(folder, tiles with a result, tiles planned) for each multi-season night search."""
     rows = []
-    for path in sorted((root / "data").glob("multiseason*/tiles.json")):
+    for path in sorted((root / "data" / "decam_multi_season").glob("multiseason*/tiles.json")):
         plan = load(path) or []
         done = sum((path.parent / f"{t['field']}_{t['tile']}" / "result.json").is_file() for t in plan)
         rows.append((path.parent.name, done, len(plan)))
@@ -125,6 +127,8 @@ def show_test(row: dict) -> None:
     print(f"  {when}  {row['name']}: {state}" + (f", {row['fakes']}" if row.get("fakes") else ""))
     if not row["frozen"]:
         print("      no code files recorded in the freeze")
+    elif row["changed"] and row["time"] < REGROUP:
+        print(f"      frozen before scripts/ and data/ were regrouped (16 Dec 2026); rerun to check the code")
     elif row["changed"]:
         names = ", ".join(row["changed"][:4]) + (" ..." if len(row["changed"]) > 4 else "")
         print(f"      code changed since the freeze: {len(row['changed'])} of {row['frozen']} files: {names}")
@@ -155,7 +159,7 @@ def main() -> None:
 
     print("\nNight searches")
     for name, done, total in searches(ROOT):
-        print(f"  data/{name}: {done} of {total} tiles have a result")
+        print(f"  data/decam_multi_season/{name}: {done} of {total} tiles have a result")
 
     agents = ROOT / "AGENTS.md"
     late = [r["name"] for r in rows if r["done"] and r["time"] > agents.stat().st_mtime]

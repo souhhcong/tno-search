@@ -33,8 +33,8 @@ class Status(unittest.TestCase):
         self.assertEqual(status.outcome({}), (None, []))
 
     def test_unfinished_test_is_not_a_result(self):
-        self.put("bench/evaluate_new/freeze.json", {"tiles": {"t1": {}, "t2": {}}, "code_hashes": {"scripts/a.py": self.sha}})
-        self.put("bench/evaluate_new/t1/report.json", {})
+        self.put("decam_multi_season/bench/evaluate_new/freeze.json", {"tiles": {"t1": {}, "t2": {}}, "code_hashes": {"scripts/a.py": self.sha}})
+        self.put("decam_multi_season/bench/evaluate_new/t1/report.json", {})
         (row,) = status.tests(self.root)
         self.assertFalse(row["done"])
         self.assertEqual(row["tiles"], (1, 2))
@@ -47,14 +47,14 @@ class Status(unittest.TestCase):
         self.assertEqual(status.changed_files(freeze, self.root), (["scripts/a.py", "scripts/gone.py"], 2))
 
     def test_search_counts_only_planned_tiles(self):
-        self.put("multiseason_x/tiles.json", [{"field": "e1", "tile": "t+00+00"}, {"field": "e1", "tile": "t+01+00"}])
-        self.put("multiseason_x/e1_t+00+00/result.json", {})
-        self.put("multiseason_x/test/result.json", {})
+        self.put("decam_multi_season/multiseason_x/tiles.json", [{"field": "e1", "tile": "t+00+00"}, {"field": "e1", "tile": "t+01+00"}])
+        self.put("decam_multi_season/multiseason_x/e1_t+00+00/result.json", {})
+        self.put("decam_multi_season/multiseason_x/test/result.json", {})
         self.assertEqual(status.searches(self.root), [("multiseason_x", 1, 2)])
 
     def test_jobs_skip_shells_and_itself(self):
         text = "\n".join((
-            " 10 01:00 .venv/bin/python -B scripts/bench/evaluate_v17_v2.py run",
+            " 10 01:00 .venv/bin/python -B scripts/decam_multi_season/evaluate_v17_v2.py run",
             " 11 01:00 /bin/zsh -c python scripts/status.py",
             " 12 01:00 python3 scripts/status.py",
             " 13 01:00 python3 -m unittest discover -s scripts",

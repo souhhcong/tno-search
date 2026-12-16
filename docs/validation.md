@@ -2,9 +2,27 @@
 
 > Depths here use the old fakes and are 0.04–0.17 mag too deep. See [fakes.md](fakes.md).
 
+## Validation 5: E1 `t-02+02`, `v18`, 14 December 2026 — passed
+
+`v18` is `v17` plus motion toward or away from us ([tuning.md](tuning.md)). Plan `scripts/decam_multi_season/plans/validation_5.json`, frozen first and run once with `harness.py` in 16 minutes, after a rehearsal on the tuning tile. Five seasons, 600 fakes at 250–2000 AU and 600 at 180–250 AU. It is the first validation with fakes that follow real orbits and with light-time matching, so do not compare its counts with older ones. `v17` searched the same maps and shuffles.
+
+The tile was picked on coverage alone: the best-covered unused five-season E1 tile that does not touch the tuning tile. The first pick, `t-02+04`, had 120 images on Drive only, so before any run the rule was tightened to tiles whose images are all on this Mac.
+
+| Fakes, at 5 false alarms/deg² | `v10_baseline` | `v17_tier1_v2` | `v18` | `v18` against `v17` |
+|---|---|---|---|---|
+| 250–2000 AU | 366 / 600 | 443 / 600 | **446 / 600** | +12 −9, p = 0.33, +0.01 mag |
+| 180–250 AU | 74 / 600 | 442 / 600 | **456 / 600** | +17 −3, p = 0.0013, +0.08 mag |
+
+- Cutoffs: `v10_baseline` 7.11, `v18` 8.07. No clean-sky peaks for either.
+- Against the baseline at 250–2000 AU: +82 −2, 0.44 mag deeper.
+- All six frozen checks passed: `deeper_than_single`, `useful_depth`, `no_lt3_regression`, `clean_sky`, `more_near_than_v17`, `no_loss_against_v17`.
+- **The gain over `v17` is near objects only.** Beyond 250 AU the two are equal within chance. The tuning tile had shown +9 −1 beyond 250 AU, and that did not repeat here.
+- Only 14 fakes were seen in fewer than three seasons, so `no_lt3_regression` says little here. Fields with three seasons are untested.
+- E1 `t-02+02` is now used up.
+
 ## Validation 4: X1 `t+02+00`, `v17_tier1_v2` (`v17_tier1_v2_d12`), 14 December 2026 — passed
 
-Fresh, 100%-local tile (`552/552` images, 3 seasons), frozen first (`data/bench/validate_x1_t+02+00_v17_v2/freeze.json`) and run once with `scripts/bench/validate_v17_v2.py` in `4m 51s` (`288.1 s`). `600` KBO fakes at `250–2000 AU` + `150` at `180–250 AU`, `30` shuffles + anti-parallax, matched `far_5` cutoffs.
+Fresh, 100%-local tile (`552/552` images, 3 seasons), frozen first (`data/decam_multi_season/bench/validate_x1_t+02+00_v17_v2/freeze.json`) and run once with `scripts/decam_multi_season/validate_v17_v2.py` in `4m 51s` (`288.1 s`). `600` KBO fakes at `250–2000 AU` + `150` at `180–250 AU`, `30` shuffles + anti-parallax, matched `far_5` cutoffs.
 
 | Search | Cutoff (`far_5`) | Fakes found (250–2000 AU) | 50% depth | Clean peaks |
 |---|---|---|---|---|
@@ -18,7 +36,7 @@ Fresh, 100%-local tile (`552/552` images, 3 seasons), frozen first (`data/bench/
 
 ## Validation 1: X2 `t-03+02`, 13 December 2026 — failed by one fake
 
-Code and criteria were frozen first (`data/bench/validate_x2_t-03+02/freeze.json`). 600 new fakes, three seasons, run once with `tile5.py --tile x2`.
+Code and criteria were frozen first (`data/decam_multi_season/bench/validate_x2_t-03+02/freeze.json`). 600 new fakes, three seasons, run once with `tile5.py --tile x2`.
 
 | Search | Cutoff at 5 false alarms/deg² | Fakes found | 50% depth | Clean-sky peaks |
 |---|---|---|---|---|
@@ -38,7 +56,7 @@ The maps with fakes for both tiles were deleted to save space. `tile5.py build` 
 
 ## Validation 2: X2 `t-03+02`, `v13_d180`, 13 December 2026 — passed
 
-Code and criteria were frozen first (`data/bench/validate_x2_t-03+02_d180/freeze.json`). 600 new fakes at 250–2000 AU, three seasons, run once with `tile5.py --tile x2_d180`.
+Code and criteria were frozen first (`data/decam_multi_season/bench/validate_x2_t-03+02_d180/freeze.json`). 600 new fakes at 250–2000 AU, three seasons, run once with `tile5.py --tile x2_d180`.
 
 | Search | Cutoff at 5 false alarms/deg² | Fakes found | At zero false alarms | 50% depth | Clean-sky peaks | Clean tile |
 |---|---|---|---|---|---|---|
@@ -54,7 +72,7 @@ Measured again with corrected fakes, it still passes (360 against 295). See [fak
 
 ## Validation 3: X2 `t-02+02`, `v17_tier1`, 14 December 2026 — passed
 
-Code, tile, seeds, and criteria were frozen first (`data/bench/validate_x2_t-02+02_v17/freeze.json`) on fresh tile X2 `t-02+02` (three seasons, wide `(1250, 950)` other-season map for `180 AU`), run once with `scripts/bench/validate_v17.py` using `600` KBO-colour fakes at `250–2000 AU` and `300` at `180–250 AU`.
+Code, tile, seeds, and criteria were frozen first (`data/decam_multi_season/bench/validate_x2_t-02+02_v17/freeze.json`) on fresh tile X2 `t-02+02` (three seasons, wide `(1250, 950)` other-season map for `180 AU`), run once with `scripts/decam_multi_season/validate_v17.py` using `600` KBO-colour fakes at `250–2000 AU` and `300` at `180–250 AU`.
 
 | Search | Cutoff at 5 false alarms/deg² | Fakes found (`far_5`) | At zero false alarms | 50% depth (`far_5`) | Clean-sky peaks | Clean tile |
 |---|---|---|---|---|---|---|

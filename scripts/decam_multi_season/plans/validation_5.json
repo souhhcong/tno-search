@@ -1,0 +1,79 @@
+{
+ "folder": "validate_e1_t-02+02_v18",
+ "version": "v18",
+ "preset": "v18",
+ "compare": {
+  "version": "v17_tier1_v2",
+  "preset": "v17_tier1_v2_d12"
+ },
+ "orbit_mode": "gravity",
+ "d_min": 180.0,
+ "pick_rule": "Of the five-season E1 tiles in data/decam_multi_season/multiseason_v17/tiles.json, the one with the highest coverage that no tuning, validation or evaluation has used, that does not touch the tuning tile t-04+02, and whose images are all on this Mac. Chosen from coverage alone, before any run. The v17 night search has covered it, as it has every multi-season tile, and nothing was tuned on it.",
+ "tiles": [
+  {
+   "field": "e1",
+   "name": "t-02+02",
+   "ra": 7.421005822078205,
+   "dec": -42.67626666666666,
+   "raw_2016": "common/field_runs/e1/tiles/t-02+02/raw",
+   "others": [
+    [
+     "15_17",
+     "decam_single_season/cross_season/t-04+02_0_adjacent.json",
+     "decam_single_season/cross_season/raw"
+    ],
+    [
+     "14_18",
+     "decam_single_season/cross_season/t-04+02_0_reserve.json",
+     "decam_single_season/cross_season/raw"
+    ]
+   ],
+   "seeds": [
+    20285001,
+    20285002,
+    20285003,
+    20285004
+   ],
+   "near_seeds": [
+    20285005,
+    20285006,
+    20285007,
+    20285008
+   ]
+  }
+ ],
+ "criteria": {
+  "deeper_than_single": {
+   "rule": "more_fakes",
+   "group": "all",
+   "p_below": 0.05
+  },
+  "useful_depth": {
+   "rule": "depth",
+   "group": "all",
+   "min_gain": 0.1
+  },
+  "no_lt3_regression": {
+   "rule": "not_worse",
+   "group": "lt3_seasons",
+   "p_at_least": 0.05
+  },
+  "clean_sky": {
+   "rule": "clean_sky",
+   "max_peaks": 1
+  },
+  "more_near_than_v17": {
+   "rule": "more_fakes",
+   "group": "near",
+   "against": "compare",
+   "p_below": 0.05
+  },
+  "no_loss_against_v17": {
+   "rule": "not_worse",
+   "group": "all",
+   "against": "compare",
+   "p_at_least": 0.05,
+   "min_ratio": 0.98
+  }
+ }
+}

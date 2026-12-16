@@ -21,19 +21,19 @@ sys.path.insert(0, str(ROOT/"scripts"))
 from known_query import ccd_wcs
 rd = lambda p: json.loads((ROOT/p).read_text())
 
-# Official DES supernova field centres (same values as scripts/overnight/plan.py and field_search.py).
+# Official DES supernova field centres (same values as scripts/decam_single_season/overnight/plan.py and field_search.py).
 # E2 is reserved: only its published centre is used here.
 CENTRES = dict(x1=(34.4757, -4.9295), x2=(35.6645, -6.4121), x3=(36.45, -4.6), s1=(42.82, 0.), s2=(41.1944, -.9884),
                c1=(54.2743, -27.1116), c2=(54.2743, -29.0884), c3=(52.6484, -28.1), e1=(7.8744, -43.0096))
 E2 = (9.5, -43.998)
-NINE = "data/p9_coverage/oklo_map/planning-sky-20261201.fits"
+NINE = "data/attic/p9_coverage/oklo_map/planning-sky-20261201.fits"
 TOP = .06                    # % per deg2 at full colour, the same for both planets
 level = lambda d: round(float(d/TOP), 2)           # linear, like Oklo's own picture of this model
 E1_TESTS = [158, 224]        # two pilot tiles, PROGRESS.md
 
 
 CELL = .005                  # deg, grid for the coverage outlines
-NIGHTS = 5                   # nights of images the search needs (MIN_NIGHTS in scripts/field_search.py)
+NIGHTS = 5                   # nights of images the search needs (MIN_NIGHTS in scripts/common/field_search.py)
 
 
 def outline(mask):
@@ -68,7 +68,7 @@ def coverage(name, ra0, dec0, tiles):
     """Sky with enough nights inside the searched tiles, from the detector corners in the image headers.
 
     Coordinates are degrees east (times cos Dec) and north of the field centre."""
-    raw = ROOT/("data/v5/e1/raw" if name == "e1" else f"data/overnight/{name}/plan")
+    raw = ROOT/("data/decam_single_season/v5/e1/raw" if name == "e1" else f"data/decam_single_season/overnight/{name}/plan")
     ax = np.arange(-1.4, 1.4, CELL) + CELL/2
     gx, gy = np.meshgrid(ax, ax)
     nights = {}
@@ -95,7 +95,7 @@ def coverage(name, ra0, dec0, tiles):
 def fields():
     out = []
     for name, (ra, dec) in CENTRES.items():
-        root = Path("data/field_runs/e1") if name == "e1" else Path("data/overnight")/name/"field"
+        root = Path("data/common/field_runs/e1") if name == "e1" else Path("data/decam_single_season/overnight")/name/"field"
         s = rd(root/"summary.json")
         bad = {t for t, _ in s["failed"]}
         tiles = [[t["i"], t["j"], int(t["name"] not in bad)] for t in rd(root/"layout.json")]
@@ -103,7 +103,7 @@ def fields():
         if name == "e1":
             tests = E1_TESTS
         else:
-            p, = (ROOT/f"data/overnight/{name}/injection").glob("*/seed_*/evaluation_wide_nightly_fakes120.json")
+            p, = (ROOT/f"data/decam_single_season/overnight/{name}/injection").glob("*/seed_*/evaluation_wide_nightly_fakes120.json")
             r = json.loads(p.read_text())["recovery"]
             tests = [sum(x["recovered"] for x in r), len(r)]
         cover, area = coverage(name, ra, dec, tiles)
@@ -215,7 +215,7 @@ def planet(n=460):
 
 
 def test():
-    d = rd("data/bench/validate_x2_t-03+02/report.json")["detectors"]
+    d = rd("data/decam_multi_season/bench/validate_x2_t-03+02/report.json")["detectors"]
     pick = lambda n: d[n]["operating_points"]["far_5"]
     return {k: dict(hits=o["overall"]["hits"], total=o["overall"]["total"], m50=o["m50"],
                     bins=[[b, v["hits"], v["total"]] for b, v in o["by_mag"].items()])

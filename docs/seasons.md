@@ -14,4 +14,4 @@ Measured 13 December 2026. A season counts where it has at least 3 nights. "Most
 | C3 | 2015–2017 | `t+03-04` |
 | S1, S2, C1 | 2016 only | none |
 
-All other tiles have 2016 only or thin, partial extra seasons. Per-tile coverage is in `data/drive_manifest/season_coverage.json`.
+All other tiles have 2016 only or thin, partial extra seasons. Per-tile coverage is in `data/common/drive_manifest/season_coverage.json`.
