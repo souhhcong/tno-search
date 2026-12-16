@@ -2,7 +2,7 @@
 
 # Current handoff — 12 December 2026
 
-The archive downloads and seven-candidate verification finished. No download jobs remain. The [V10 pilot](../../scripts/V10.md) also finished, including both M5 benchmarks and mixed-device evaluation. See [progress](../../PROGRESS.md). The instructions below are historical.
+The archive downloads and seven-candidate verification finished. No download jobs remain. The [V10 pilot](v10/V10.md) also finished, including both M5 benchmarks and mixed-device evaluation. See [progress](../../PROGRESS.md). The instructions below are historical.
 
 ---
 

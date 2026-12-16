@@ -1,4 +1,4 @@
-# Validations on X2 `t-03+02`
+# Validations
 
 > Depths here use the old fakes and are 0.04–0.17 mag too deep. See [fakes.md](fakes.md).
 

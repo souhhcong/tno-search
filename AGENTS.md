@@ -20,7 +20,7 @@ The detector has **passed Validation 4 and Evaluation 3**, but **do not start pr
 
 | Read this | When you |
 |---|---|
-| [scripts/README.md](scripts/README.md) | look for code. Lists the live scripts, the v17 files and the import traps |
+| [scripts/README.md](scripts/README.md) | look for code. Lists the live scripts, the v17 files and the import traps. Old scripts nothing uses are in `scripts/attic/` |
 | [docs/tuning.md](docs/tuning.md) | change the detector. Includes settings already tried that lost fakes, and the map-width problem |
 | [docs/validation.md](docs/validation.md) | plan or check a validation |
 | [docs/evaluation.md](docs/evaluation.md) | plan an evaluation, or need to know which tiles are used up |
@@ -29,6 +29,8 @@ The detector has **passed Validation 4 and Evaluation 3**, but **do not start pr
 | [docs/speed.md](docs/speed.md) | want faster maps or fewer control runs |
 | [docs/seasons.md](docs/seasons.md) | pick tiles by season coverage |
 | [docs/data.md](docs/data.md) | move, restore, download or delete images |
+| [docs/surveys.md](docs/surveys.md) | check what other teams searched, or which public archives cover our fields |
+| [docs/rubin.md](docs/rubin.md) | work on Rubin alerts: linking, orbits, and confirming them in DECam (feasibility, still open) |
 | [PROGRESS.md](PROGRESS.md) | need the history of earlier versions |
 
 ## The loop: tune, validate, evaluate
