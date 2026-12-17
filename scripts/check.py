@@ -25,8 +25,8 @@ import status  # noqa: E402
 codepaths.add()  # tests live in the group folders, next to their code
 
 QUICK = ("test_docs", "test_status", "test_harness", "test_v17", "test_cascade", "test_image_cache", "test_drive_bundles",
-         "test_rubin_link", "test_rubin_orbit", "test_ps1", "test_kbo_paths")
-GPU = ("test_v16_process", "test_bench", "test_v18")
+         "test_rubin_link", "test_survey_link", "test_rubin_orbit", "test_ps1", "test_kbo_paths")
+GPU = ("test_v16_process", "test_bench", "test_v18", "test_rubin_link_gpu")
 
 
 def main() -> None:

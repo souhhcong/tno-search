@@ -1,0 +1,72 @@
+{
+ "name": "survey_1",
+ "frozen": "2026-12-17T22:27:41+0100",
+ "splits": [
+  "validation",
+  "evaluation"
+ ],
+ "device": "metal",
+ "seed": 20261217,
+ "distances_au": [
+  180.0,
+  250.0,
+  500.0,
+  1000.0,
+  2000.0
+ ],
+ "injections_per_distance": 600,
+ "shuffles": 20,
+ "primary_min_nights": 4,
+ "steps": [
+  "pos",
+  "neg",
+  "inj600",
+  "known"
+ ],
+ "criteria": {
+  "recovery": "at every distance, at least 90% of injected objects with four nights in one 20-day window are clean four-night links; mixed links are at most 2% of clean plus mixed four-night links",
+  "brightness": "the brightness rule keeps at least 95% of clean injected and 90% of clean known-TNO four-night links",
+  "chance": "mean over the 20 shuffles of four-night links kept by the brightness rule, summed over patches, at most 0.5 per 1,000 deg^2 of searched sky; four-night links of the negative run kept by the brightness rule, at most 0.5 per 1,000 deg^2",
+  "known": "at least 80% of known TNOs with four nights in one 20-day window are clean four-night links",
+  "complete": "every patch of every step has its output file"
+ },
+ "searched_area_deg2": {
+  "validation": 573.5,
+  "evaluation": 348.2
+ },
+ "patches": {
+  "validation": 159,
+  "evaluation": 114
+ },
+ "rules": [
+  "Validation runs once, then evaluation runs once, and only if validation passed.",
+  "Before the first step of a split, rubin_link_gpu_parity.py must report all 26 cases identical and test_rubin_link_gpu.py must pass.",
+  "Links made only of real detections (all steps but the negative run) are sealed until evaluation has passed or the attempt has failed and been reported.",
+  "A crash or a missing patch is a failure, not a retry with new settings; an interrupted run resumes with the same command.",
+  "If validation fails, the attempt stops and is reported (decided 17 December 2026)."
+ ],
+ "hashes": {
+  "code": {
+   "scripts/rubin/survey_link.py": "263a7a09fc48b609d42edc826187c7bbca1f4c3c1ef399854a722fbc6c3dddb1",
+   "scripts/rubin/rubin_link.py": "88a0b39d51313a4ded4aa01be52cb4c545098e05cd7d1d4f7bac26694ba7379f",
+   "scripts/rubin/rubin_link_gpu.py": "156802ecee08ca0c1295b5ceb68947b6a303a56a55d3666cfce71271915bfbd9",
+   "scripts/rubin/rubin_link_metal.metal": "172113b31bc91277a39e7f20ab4682358ed2995f4fec1b12cb495e1bcc6b05ab",
+   "scripts/rubin/rubin_link_metal.m": "566eaba86d94df5500d169a2ac719ed32764a0fe229f3721a4e7061fe5b0d932",
+   "scripts/rubin/fink_fields.py": "6c495de64acdba189a36f1dbb03551f7c5b2c689000abd596f11df43bfb56f69",
+   "scripts/rubin/rubin_link_gpu_parity.py": "e98c9a79c4dc05a920ab5665b38ee804c80828a6f736ab51c6f4af7e321d75ca",
+   "scripts/rubin/test_rubin_link_gpu.py": "dc2361aa6fde59556b2ea6a0c67bf6959bda392602bebf7bbdf98fe82b9d9460",
+   "scripts/common/orbits.py": "35d91ef2aa4ad541316df8fe49fd274f03efbf54593728b7ff3085b5db382e3f",
+   "scripts/common/rubin_orbit.py": "b8f037e632e618e8c1903425c46bf9231fcad683e29224190a51b3805d66212e"
+  },
+  "inputs": {
+   "input.parquet": "155ffe46417e8b2560aaea35140d745b7f3114872c50736773f5070db39edf68",
+   "visits.json": "b0374f8a25f3f17e312b0f222a9bf4b415460a0726e706423399c39e7ec2fffd",
+   "visit_stats.json": "2c0929ae006276a18367855f4825495e52f6eb7458db550592c66b82a9bd08e0",
+   "patches_validation.json": "5d6c736358f62723895d72fb614a6a238ee0e935eb7f7b7f42289697d4d9f231",
+   "patches_evaluation.json": "5525a867e45596a1fa8f70eb2675c900753fbbc873dd7de128691dde1629873a",
+   "known_bodies_recall.csv": "7fbf2d1b58fecb75a98de43297fff6d03602f50b6f0274c6028b649c4979bc13"
+  },
+  "export_manifest": "8fff2728c289224e69b0b7b000eef0c37e6d36a509566a595fab2efb6fc8a6e1",
+  "protocol": "201a75e8b054eadfd9d7d090077b1ef8a886348e985deccbe0da6dd19333ee25"
+ }
+}

@@ -92,6 +92,8 @@ All in `decam_multi_season/` unless a folder is given.
 | Where DECam imaged the sky in 2024–2025 (records only) | `common/decam_recent.py` |
 | Rubin alerts along the ecliptic, linked, and back-searched in DECam records | `fink_fields.py`, `rubin_backsearch.py` |
 | One Rubin link checked in DECam images: region, CCD download, search with fakes, older template, older epochs | `rubin_check.py`, `rubin_epoch.py` (one older night stacked along the predicted motion), `rubin_coverage.py` (does the region hold simulated objects) |
+| Whole Fink export linked patch by patch, with injections, shuffles, negatives and known TNOs (frozen plan `rubin/plans/survey_1.json`) | `survey_link.py`, `survey_bench.py` (timing on a synthetic dense patch) |
+| The linker on the Metal GPU, same links as `rubin_link.py` | `rubin_link_gpu.py` (+ `rubin_link_metal.metal`, `rubin_link_metal.m`), `rubin_link_gpu_parity.py` |
 
 ## Traps
 

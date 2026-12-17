@@ -1,0 +1,37 @@
+# Fink LSST Data Transfer, whole survey, job b: Mar-Jul 2026, ~5.9 M alerts.
+# No sky or flux cut: catalogue fields only, no cutouts, no histories. See docs/rubin.md.
+dates:
+  startdate: '2026-03-01'
+  stopdate: '2026-07-31'
+filters: []
+blocks: []
+catalog_filename: ''
+extra_cond: []
+content:
+- diaSource.diaSourceId
+- diaSource.diaObjectId
+- diaSource.ssObjectId
+- diaSource.visit
+- diaSource.midpointMjdTai
+- diaSource.ra
+- diaSource.dec
+- diaSource.raErr
+- diaSource.decErr
+- diaSource.band
+- diaSource.psfFlux
+- diaSource.psfFluxErr
+- diaSource.snr
+- diaSource.isNegative
+- diaSource.reliability
+- diaSource.extendedness
+- diaSource.trailLength
+- diaSource.isDipole
+- diaSource.glint_trail
+- diaSource.centroid_flag
+- diaSource.psfFlux_flag
+- diaSource.pixelFlags_edge
+- diaSource.pixelFlags_crCenter
+- diaSource.pixelFlags_saturatedCenter
+- diaSource.pixelFlags_streakCenter
+- diaSource.pixelFlags_suspectCenter
+- diaSource.pixelFlags_interpolatedCenter

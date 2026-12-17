@@ -133,7 +133,176 @@ The [official form](https://forms.gle/2td4jysT4e9pkf889) asks for name, email, i
 | 2026-07-06 | 1 | 159 |
 | 2026-07-10 | 2 | 131 |
 
-All 15 requested fields were present in both REST samples. No end-to-end bulk test has yet been run. Even exact agreement on these 458 IDs checks two separate properties. To confirm the same unassociated mover on multiple nights, match a subsequently identified body to alerts originally lacking an SSO association via independent ephemerides. A [community report](https://www.rubin.community/t/independent-mvp-for-associating-unlinked-alerts-with-known-sso-orbits/12294) provides precedent for retrospective association.
+All 15 requested fields were present in both REST samples. The first end-to-end bulk test is the pilot below. Even exact agreement on these 458 IDs checks two separate properties. To confirm the same unassociated mover on multiple nights, match a subsequently identified body to alerts originally lacking an SSO association via independent ephemerides. A [community report](https://www.rubin.community/t/independent-mvp-for-associating-unlinked-alerts-with-known-sso-orbits/12294) provides precedent for retrospective association.
+
+### First bulk export: the Gonggong pilot, 17 December 2026
+
+Fink Data Transfer access arrived on 17 December. `fink-client` 12.3.0 is in `.venv`, and its command is now `finkctl` (`finkctl auth register`, `finkctl transfer`). Credentials are in `~/.finkclient/`, entered by the user. The pilot YAML above was uploaded unchanged to the portal (batch 886, topic `ftransfer_lsst_2026-12-17_576098`). The portal's estimate of 3.4 M alerts and 0.28 GB ignores custom SQL cuts. The Spark job took about a minute, and `finkctl transfer` read all 10 partitions to zero lag. The result is **2,406 rows, 324 KB** of parquet in `data/rubin/fink_transfer/gonggong/`.
+
+- **Every REST row is there.** All 458 REST source IDs (7 Gonggong SSO alerts plus 451 cone rows with ssObjectId zero, negatives included) are in the export, on every one of the four nights. All 14 compared fields agree. Fluxes, S/N and reliability match to float32 precision, and raErr/decErr match within 1e-10° (REST rounds them).
+- **The export is clean.** There are no duplicate diaSourceIds, and no rows fall outside the box or the dates. The rows come from 21 visits on the same four nights REST showed (25 and 29 June, 6 and 10 July).
+- **It holds far more than REST.** Per night it has 530–677 rows, against 76–160 REST rows. The REST cone returns one row per object, while the export returns every source. 1,460 rows are positive with no ssObjectId, 895 of them below S/N 10. 660 rows from 202 known solar-system objects have diaObjectId 0. Keep that in mind when grouping by diaObjectId.
+
+This checks that the export is complete against REST in one field. It doesn't show that Fink holds every Rubin detection. To recheck offline: `.venv/bin/python -B data/rubin/fink_transfer/gonggong/compare.py` (writes `compare.json`). The next step is a wide export, which needs its own download approval.
+
+### Wide export, 17 December 2026
+
+Approved by the user with a 5 GB cap and run the same day. The plan below is unchanged, followed by the results.
+
+**Take the whole survey, not an ecliptic band.** [Fink statistics](https://lsst.fink-portal.org/stats) list 18,100,401 alerts over 157 nights, from 25 October 2025 to 17 December 2026. The pilot used 135 bytes per row including file overhead. Twelve flag columns will add a little, so the whole survey should come to about 2.5–3.5 GB. That is little enough to skip a sky cut. A cut would need trigonometry in the portal's SQL, which hasn't been tested, and it would assume where distant objects are. Sky regions get chosen locally instead.
+
+| Job | Config | Nights | Alerts | Expected size |
+|---|---|---|---|---|
+| a | [fink-wide-a.yml](fink-wide-a.yml) | 1 Oct – 17 Dec 2026 | 1.72 M | 0.25–0.35 GB |
+| b | [fink-wide-b.yml](fink-wide-b.yml) | 1 Mar – 31 Jul 2026 | 5.95 M | 0.8–1.1 GB |
+| c | [fink-wide-c.yml](fink-wide-c.yml) | 25 Oct 2025 – 28 Feb 2026 | 10.43 M | 1.4–1.9 GB |
+
+- **Fields:** the 15 pilot fields plus `extendedness`, `trailLength`, `isDipole`, `glint_trail`, `centroid_flag`, `psfFlux_flag`, `pixelFlags_edge`, and the cr, saturated, streak, suspect and interpolated `pixelFlags_*Center`. There are no cutouts or histories, and no SQL, Fink filter or catalogue upload. Negatives and known-object rows stay in for controls.
+- **Order:** job a runs first. If its bytes per row put the total over the budget, the remaining jobs wait. b and c follow one at a time, which keeps the load on Fink's cluster down. Each topic is downloaded within its 7-day retention.
+- **Checks on each job:** unique diaSourceIds, rows per night against the Fink statistics, and nights inside the requested dates. Job b's 25 June to 10 July nights must also contain all 2,406 pilot IDs.
+- **Guard:** the download watcher stops at 5 GB in total and keeps 20 GB free. Data goes in `data/rubin/fink_transfer/wide_{a,b,c}/`.
+- **Not in this step:** linking. The next linker run reuses the 15 December lessons: a brightness-consistency cut between nights, a requirement of four nights, and shuffled-night controls. Its protocol gets written down before it runs.
+
+**Result: the whole survey is local, 18,100,401 rows in 2.6 GB.**
+
+| Job | Batch, topic | Rows = Fink statistics | Unique diaSourceIds | Bytes per row | Files |
+|---|---|---|---|---|---|
+| a | 887, `ftransfer_lsst_2026-12-17_641230` | 1,721,256 | all | 145.7 | 17,217 |
+| b | 888, `ftransfer_lsst_2026-12-17_492707` | 5,945,358 | all | 143.4 | 59,458 |
+| c | 889, `ftransfer_lsst_2026-12-17_192375` | 10,433,787 | 10,432,890 | 145.2 | 104,342 |
+
+- **Row counts:** every job's total matches the Fink statistics exactly, and no rows fall outside the requested dates. `finkctl` read each topic to zero lag.
+- **Night labels:** Fink labels a night by roughly the UTC date of the observations, while visit IDs carry Rubin's local day, one day earlier. Per night, job a matches exactly. In job b, 28 nights differ only by where the boundary between adjacent nights falls (for example 12 May: 14,998 = 5,719 + 9,279), and the totals agree.
+- **Duplicates:** job c has 897 diaSourceIds that appear twice. Each pair is identical in every column, they come from visits on 19 and 22 February 2026, and Fink's own statistics count them. Deduplicate by diaSourceId.
+- **Pilot:** job b contains all 2,406 pilot IDs.
+- **File count:** `finkctl` writes one small parquet file per batch, about 181,000 files in all. Merging them would make reading faster.
+
+Recheck offline with `.venv/bin/python -B data/rubin/fink_transfer/check.py wide_b 2026-03-01 2026-07-31 data/rubin/fink_transfer/gonggong/parquet` (likewise `wide_a 2026-10-01 2026-12-17`, `wide_c 2025-10-25 2026-02-28`). Each run writes `check.json`. Fink's nightly statistics as fetched are `stats_2025.json` and `stats_2026.json`. Downloads use `pull.sh <job> <topic>`, which stops at 5 GB for the folder or below 20 GB free disk, and resumes from the last Kafka offset. The topics expire around 24 December 2026.
+
+### Whole-survey linking protocol, 17 December 2026 (frozen; plan `scripts/rubin/plans/survey_1.json`)
+
+**Question.** Can the Rubin alerts in the whole-survey export be linked into objects at 180–2000 AU with few enough chance links that each link is worth a DECam back-search? This is a feasibility test of the method. A discovery claim would need DECam confirmation afterwards.
+
+**What the data allow** (exploratory measurement on the export, 17 December). After removing duplicate diaSourceIds there are 18,099,504 detections on 157 nights. 4.19 M are positive detections whose diaObjectId appears on only one Rubin night (dayObs = floor(MJD − 0.5)). A distant mover makes exactly this kind of detection, a new object each night. 2.81 M of them have S/N below 10, and the median density is about 150 per deg² per night (90th percentile 660). Alerts cover 2,128 one-degree cells. 1,174 deg² have at least four nights within 20 days, and 1,029 deg² of that lies within 10° of the ecliptic. Known solar-system objects make up 1.32 M rows, with diaObjectId 0. Rubin's `ssObjectId` is the packed provisional designation as 8 ASCII bytes (Gonggong is `K07O10R`). 781 known objects slower than 60″/day have at least four nights within 20 days.
+
+**Sky split, fixed now by rule and seed, before any linking.** The sky is divided into one-degree cells (by integer RA and Dec).
+- **Development:** cells whose centre lies within 2.5° of any of the 43 `fink_fields.py` cone centres used on 15 December, or within 1.5° of the 30′ southern field (330°, −12.4°) or the Gonggong pilot box (338.15°, −10°). 361 deg² of cells, of which 252 deg² have at least four nights within 20 days. Development sky may be looked at freely. It never counts towards a pass.
+- **Validation and evaluation:** all other cells, split into 36 ten-degree RA strips. `numpy.random.default_rng(20261217).permutation(36)[:18]` picks the validation strips (RA/10 = 6, 7, 9, 10, 12, 14, 17, 19, 20, 21, 22, 26, 29, 30, 31, 32, 33, 34). The rest are evaluation. Validation has 574 deg² with at least four nights within 20 days, evaluation 348 deg². The imbalance comes from the seed and stays.
+
+**Pipeline** (Metal GPU, `--device metal`; `--device cpu` runs the original `rubin_link` and gives the same links):
+1. **Input detections.** Keep detections that are positive, have ssObjectId 0, belong to a diaObjectId seen on one Rubin night only, and have none of `pixelFlags_crCenter`, `pixelFlags_saturatedCenter`, `pixelFlags_streakCenter`, `pixelFlags_suspectCenter`, `centroid_flag`, `psfFlux_flag` or `glint_trail` set. There is no S/N, reliability or extendedness cut, but these columns are reported for every link.
+2. **Patches.** Tangent-plane patches 4° square, overlapping by 0.5°. Within each patch, `fink_fields.windows` (up to six early nights within 20 days, later nights within 150 days) and the linker run in the 180–2000 AU band. The linker is [`rubin_link_gpu.link`](../scripts/rubin/rubin_link_gpu.py), which must give exactly the links of `rubin_link.link` (see the development log below). **The primary result needs four nights.** Three-night links are reported separately as exploratory only. Links from all patches are merged by shared diaSourceIds, keeping the longer link and then the lower χ².
+3. **Brightness rule** (new). Fluxes are converted to r-equivalent magnitudes (31.4 − 2.5 log₁₀ flux in nJy) with fixed colours g−r 0.70, r−i 0.30, i−z 0.10, z−y 0.05. Detections in u are dropped. Each magnitude error comes from psfFluxErr with 0.15 mag added in quadrature for colour spread and rotation. A link is rejected if the χ² of its magnitudes about their weighted mean has p < 0.001.
+
+**Checks, run the same way on validation and then on evaluation sky:**
+- **Injections.** At 180, 250, 500, 1000 and 2000 AU, 600 bound objects per distance per split, each with gravity and light-time (`common.orbits.integrate_gravity`, X05 site positions). Each object starts at a random point in a random cell of the split, chosen with weight proportional to area, at the time of a random visit that covers that cell. Its velocity is uniform within the bound velocity ball. It is placed at the real times of visits within 160 days and 5°. It counts as covered by a visit when its position falls in a cell where that visit has at least one detection and the cell belongs to the split. Each covered visit keeps it with probability 0.7. It must also reach S/N ≥ 5 in that visit, Rubin's alert threshold. Astrometric noise per axis is the visit's median (position error × S/N) divided by the object's S/N. Magnitudes are r 22.5–24.5, uniform, with the colours above plus a Gaussian colour spread of 0.1 mag per band. The flux error is the visit's median flux error. Injected rows go into the real input as ordinary detections with opaque IDs. Seeds come from `numpy.random.SeedSequence([20261217, split, distance])` (never Python `hash()`). This tests linking given detections, not Rubin's detection efficiency or depth.
+- **Night shuffles.** 20 whole-night shuffles per patch and night count, as in `fink_fields.shuffled`, with seeds from `SeedSequence([20261217, split, 99, patch, nights])`. Before 17 December the code fixed the split at 0. That gave the same seeds on development sky and is now corrected for the other splits.
+- **Negative detections.** The negative one-night detections, sign-flipped, go through the identical pipeline. They are a real artifact population with no movers in it.
+- **Known TNOs.** Rubin detections whose `ssObjectId` decodes to a provisional designation listed in `data/surveys/decam-tno-candidates/known_bodies_recall.csv` with a > 30 AU (1,942 listed objects have a provisional designation; the 48 listed by name only are left out). They are put back into the input with their labels removed and linked in the 25–180 AU comparison band (`near=True`). Only patches that hold such detections are run. Their real photometry tests the brightness rule on real colours and rotation. No network query is needed.
+
+**Pass criteria.** All must hold on validation, then on evaluation:
+1. Among injected objects with at least four supplied nights inside one 20-day window, at least 90% are recovered as clean links at every distance. Mixed links are at most 2% of recovered links.
+2. The brightness rule keeps at least 95% of clean injected links and at least 90% of clean known-TNO links.
+3. After the brightness rule, the mean shuffled-control link rate is at most 0.5 per 1,000 deg² of searched sky. The negative-detection run gives at most 0.5 links per 1,000 deg², also after the brightness rule.
+4. At least 80% of known TNOs with at least four nights inside one 20-day window are recovered as clean links.
+5. Every patch completes. A crash or a missing patch is a failure, not a retry with new settings.
+
+**Definitions used by the scorer** (`survey_link verdict`):
+- All criteria use four-night links after merging overlapping patches.
+- A clean link holds detections of one injected or known object only. A mixed link holds detections of more than one object, or of an object and real alerts. Criterion 1's mixed fraction is mixed links divided by clean plus mixed links. Criterion 2 pools all distances.
+- Searched sky is the cos(Dec)-weighted area of the split's one-degree cells where the visit footprints give at least four nights inside one 20-day window. That is 252 deg² for development, 574 for validation and 348 for evaluation.
+- The shuffle rate is the mean over the 20 shuffles of the links kept by the brightness rule, summed over patches without merging. A link seen in two overlapping patches is therefore counted twice, which is the stricter reading.
+
+**Order.**
+- **Development:** only on development sky. It builds the patch runner, the injector and the brightness rule, measures runtime, and may change code and the values above. Every change is recorded here with its reason.
+- **Freeze:** after development, the plan, code hashes, input-file checksums and criteria are frozen in a plan file. The user reviews and approves the freeze.
+- **Validation, then evaluation:** each runs once, through `survey_link run --plan`, with its pass or fail recorded as is. That command checks every frozen hash, runs the parity gate, runs the plain (with shuffles), negative, injection and known-TNO steps, locks each finished step and writes the verdict. Evaluation runs only after a validation pass. Links made only of real detections, from every step but the negative run, are written to `<split>/sealed/` and reported nowhere else, not even as counts. Nobody looks at them until evaluation has passed, or the attempt has failed and been reported.
+- **Production:** only after both pass, and only with the user's approval. It links the whole export, development sky included. Each surviving link goes to the existing DECam back-search (`rubin_backsearch.py`, `rubin_check.py`, `rubin_epoch.py`). Any DECam download there needs its own approval.
+
+**Limits.** Injections place detections into real catalogues at real times, so they test linking and chance links but not Rubin's completeness. A pass says the method is workable on this export, not that Rubin would detect a given object. Areas with fewer than four nights inside 20 days, about 950 deg², can only be searched with three-night links, which on 15 December matched the chance rate.
+
+### Freeze plan, 17 December 2026 (frozen at 22:27 CET)
+
+Frozen as `scripts/rubin/plans/survey_1.json` at 2026-12-17T22:27:41+0100, after the user's approval. It covers 159 validation patches (573.5 deg² searched) and 114 evaluation patches (348.2 deg²). Validation is next, with `survey_link run --plan scripts/rubin/plans/survey_1.json --split validation`.
+
+`survey_link freeze` writes `scripts/rubin/plans/survey_1.json`. It holds:
+- **Code (SHA-256):** `survey_link.py`, `rubin_link.py`, `rubin_link_gpu.py`, `rubin_link_metal.metal`, `rubin_link_metal.m`, `fink_fields.py`, `rubin_link_gpu_parity.py`, `test_rubin_link_gpu.py`, `common/orbits.py`, `common/rubin_orbit.py`.
+- **Inputs (SHA-256):** `input.parquet`, `visits.json`, `visit_stats.json`, `known_bodies_recall.csv`, and the validation and evaluation patch lists (written at the freeze; metadata only).
+- **Export:** a hash over the path and size of every file of the three Fink export folders.
+- **Protocol:** a hash of the protocol text above.
+- **Settings:** seed, distances, 600 injections per distance, 20 shuffles, four nights primary, Metal device, the criteria, the searched areas, and the rules: the order, the parity gate, sealing, no retries with new settings, and stopping after a validation failure.
+
+Freezing refuses to overwrite a plan and needs the protocol heading marked frozen. `survey_link verify --plan` and every `run --plan` stop on any changed hash. `run --plan` also refuses an unfrozen split, a finished (locked) split, and evaluation without a validation pass. Tests in `test_survey_link.py` cover sealing (real links leave the patch file but still compete when links are merged), refusal of unfrozen sky, hash changes, locking and order.
+
+**Dry run of the scorer on development sky** (`survey_link verdict --split development`, `development/verdict_dry_run.json`): all five criteria pass.
+- Recovery 92.9–96.8% at every distance, 0% mixed.
+- Brightness rule kept 100% of injected and known links.
+- Shuffles: 0 links per run. Negatives: 0 links.
+- Known TNOs: 12 of 13 (92.3%).
+- Every patch complete.
+
+**Decisions, made by the user on 17 December 2026.**
+- **Astrometric sigma:** keep the fixed 0.14″. The linker is frozen as tested, accepting the risk at 180 AU (92.9% on development against the 90% bar).
+- **Criteria:** keep the five pass criteria as drafted.
+- **If validation fails:** stop and report. The attempt ends there. A revised method would need new, independent Rubin data, not the evaluation sky.
+- **Commit:** make one local commit of the frozen code, docs and plan file at the freeze, without pushing.
+
+### Whole-survey linking development, 17 December 2026 (exploratory)
+
+All on development sky (65 patches, 252 deg² with four nights in 20 days). Nothing here counts towards a pass. Run with [`survey_link.py`](../scripts/rubin/survey_link.py); outputs in `data/rubin/survey_link/`.
+
+**Real alerts.** Four nights: 0 links, 0 from negative detections, 0 in 20 shuffles. Three nights: 7 links, 1 kept by the brightness rule (534 AU, from 15 December, p = 0.0125). Shuffles give 4.4 three-night links per run, 0.95 after the brightness rule. Negatives give 0.
+
+**Injections** (600 objects per distance, after limiting fake detections to the split's own cells; an earlier run without that limit is in `development/superseded_inj600/`). Recovered as clean four-night links among objects with at least four nights in one 20-day window:
+
+| Distance | 180 AU | 250 AU | 500 AU | 1000 AU | 2000 AU |
+|---|---|---|---|---|---|
+| Recovered | 170/183 (92.9%) | 148/155 (95.5%) | 152/159 (95.6%) | 167/176 (94.9%) | 149/154 (96.8%) |
+
+0 of 786 recovered links were mixed, and the brightness rule kept all of them. With three nights, about 98–99% are recovered and 3 links are mixed. Most four-night misses are found only as three-night links. They are concentrated at the faintest detections: 411 of 447 missed detections have S/N 5–6, and none of 15 above S/N 12 were missed. The likely cause is the linker's fixed 0.14″ astrometric sigma against about 0.3″ errors at S/N 5. Not changed.
+
+**Known TNOs** (25–180 AU band, 37 patches holding 289 detections of 65 objects). Four nights: 12 of 13 eligible objects recovered as clean links (92.3%), all 12 kept by the brightness rule. The miss is (2014 LV28), a = 68.6 AU, with exactly four nights. Three nights: 27 of 30 (90%), all kept, with 4 mixed links.
+
+**Metal linker.** [`rubin_link_gpu.py`](../scripts/rubin/rubin_link_gpu.py) with [`rubin_link_metal.metal`](../scripts/rubin/rubin_link_metal.metal) and its host [`rubin_link_metal.m`](../scripts/rubin/rubin_link_metal.m). `rubin_link.py` is unchanged. None of these changes alters a link:
+- The pair search of the outer nights runs on the GPU in float32 with generous margins. Every candidate pair is then tested again in float64 exactly as `rubin_link.seeds` does.
+- The middle-night search (`query_ball_point` in `rubin_link.seeds`) also runs on the GPU. The float64 cut |x − c|² ≤ r² is applied afterwards, and on 100,000 queries, 5,000 of them placed exactly on a point's boundary, the result equalled the KD-tree's.
+- Seeds whose least-squares χ² is over 1.01 times `fit`'s cut are dropped, since `fit` would reject them. The χ² is computed in closed form (`seed_chi`): for a fixed inverse distance g, position and velocity separate by axis, so the minimum is A − B²/C from a few centred sums. On 42,003 seeds it agreed with `fit`'s `lstsq` to 5×10⁻⁸ relative, and it never dropped a seed that `fit` accepts. With four nights, each middle night's choices are first thinned on three-night subsets with the same outer points. Such a subset has the same prior and a χ² no larger than the whole seed's, so a subset over the cut rules the seed out.
+- A later night is searched only within the disc holding the whole Mahalanobis-16 ellipse, worked out once per visit time. All visits of a night are done in one batch. Detections inside the disc get the original test. Night medians are computed once.
+- Late-night combinations (2^L for L late nights with a match) are ranked by closed-form χ² and fitted exactly, largest first and in χ² order, until none left can win. `rubin_link` fits every one. This cut 625,797 fits to 3,995 on the development injections.
+- `fit` results are remembered by their exact input: the ids in order and the bytes of every coordinate, time and observer position. An injected object is found again in many night subsets and overlapping windows, and each time refits the same points.
+- Searches with fewer than 1,000 queries use `rubin_link`'s own KD-tree calls. A GPU call costs about 0.5 ms, so the tree is faster there. `test_rubin_link_gpu.py` runs both paths.
+- In `survey_link.py`, `patch_rows` reads only the one-degree cells that can reach the patch before its unchanged separation test. On 182 patch centres, including the 30 densest and both polar extremes, it selected the same rows. Selecting all 3,394 centres from the 18.1 M rows took 6 s instead of 167 s.
+
+No Metal GPU, or a shader that does not compile, is an error, and there is no CPU fallback. [`test_rubin_link_gpu.py`](../scripts/rubin/test_rubin_link_gpu.py) (in the GPU tests of `check.py`) compares links on synthetic skies. [`rubin_link_gpu_parity.py`](../scripts/rubin/rubin_link_gpu_parity.py) compares every link (seed ids, refit ids, state, χ²) on 8 development patches with injections, 4 with known TNOs in the near band and a dense synthetic patch, each with three and four nights. All 26 cases were identical (`gpu_parity.json`). On the slowest development patch (1102, near band) Metal took 3.9 s and 5.0 s against 284 s and 465 s on the CPU. The CPU links are saved in `gpu_parity_cpu.json` with a SHA-256 of `rubin_link.py` and of the input detections (the synthetic case has a fixed seed), so a rerun only links on Metal (57 s) unless one of them changes. Delete that file to force a fresh CPU run.
+
+**Timing, densest patch** (patch 1768 at RA 150.3°, Dec +2.8°: 995,196 detections on 80 nights, a synthetic copy with real times and random positions; [`survey_bench.py`](../scripts/rubin/survey_bench.py), `bench_cpu/` and `bench_metal/`):
+
+| Band, nights | Density | CPU | Metal |
+|---|---|---|---|
+| 180–2000 AU, four | 100% | 21.2 s | 2.2 s |
+| 180–2000 AU, three | 100% | 732.5 s | 2.6 s |
+| 25–180 AU, four | 10% | 153 s | 5.2 s |
+| 25–180 AU, four | 20% | over 20 min (stopped) | 32.6 s |
+| 25–180 AU, four | 50% | not run | 540 s |
+
+**Time per stage** (development sky, 65 patches, three and four nights, one process, `cProfile`; exploratory):
+
+| Stage | Real alerts | Real + 3,000 injected objects | Real with 20 night shuffles |
+|---|---|---|---|
+| Load candidates | 0.5 s | 0.2 s more | 0.5 s |
+| Select patch rows | 0.17 s | 0.18 s | 0.18 s |
+| Build nights (projection, observer positions, KD-trees) | 0.29 s | 0.31 s | 0.29 s |
+| Pairs (GPU, then float64 recheck) | 0.31 s | 0.41 s | 7.6 s |
+| Middle nights (GPU) | 0.20 s | 0.32 s | 3.0 s |
+| Seed χ² prefilter | 0.03 s | 0.31 s | 0.35 s |
+| Exact fits (seed, extension, late refit) | 0.00 s | 11.3 s | 0.01 s |
+| Late-night gating | 0.00 s | 1.0 s | 0.00 s |
+| Brightness rule and link description | 0.48 s | 0.15 s | 0.01 s |
+| Total, with loop overhead | 1.7 s | 22.4 s | 17.6 s |
+
+The same steps took 3.2 s, 58.5 s and 51.7 s before the late-night ranking, the fit memory and the small-search rule. A whole-sky pass on synthetic copies of all 248 patches with candidates (real times and counts, random positions, so no real link is formed or seen) took 14 s wall, of which linking took 9 s. Before the patch selection change it took 179 s.
+
+Both give the same link counts. Real patches are smaller: the median holds 8,752 detections, the 99th percentile 154,828, and only patch 1768 is near a million. The near band still grows steeply with density, because seeds multiply with each middle night. It is only used for the known-TNO control, on patches holding known objects. The remaining near-band cost is the number of three-night subsets: there each pair has many middle-night hits, and every one gets a χ².
 
 ### Three-night historical rehearsal protocol, 14 December 2026
 
