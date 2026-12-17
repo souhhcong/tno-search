@@ -673,6 +673,7 @@ FROZEN_CODE = ("scripts/rubin/survey_link.py", "scripts/rubin/rubin_link.py", "s
                "scripts/rubin/rubin_link_metal.metal", "scripts/rubin/rubin_link_metal.m", "scripts/rubin/fink_fields.py",
                "scripts/rubin/rubin_link_gpu_parity.py", "scripts/rubin/test_rubin_link_gpu.py",
                "scripts/common/orbits.py", "scripts/common/rubin_orbit.py")
+PARITY_CASES = 28  # rubin_link_gpu_parity.py: 14 cases (8 + 4 development patches, a synthetic patch in two bands) x 3 and 4 nights
 STEPS = (("pos", dict(shuffles=20)), ("neg", dict(negative=True)), ("inj600", dict(inject=600)), ("known", dict(known=True)))
 CRITERIA = dict(
     recovery="at every distance, at least 90% of injected objects with four nights in one 20-day window are clean "
@@ -755,7 +756,7 @@ def freeze(name: str) -> Path:
         searched_area_deg2={sp: round(searched_area(SPLITS.index(sp)), 1) for sp in ("validation", "evaluation")},
         patches={sp: len(json.loads((OUT / f"patches_{sp}.json").read_text())) for sp in ("validation", "evaluation")},
         rules=["Validation runs once, then evaluation runs once, and only if validation passed.",
-               "Before the first step of a split, rubin_link_gpu_parity.py must report all 26 cases identical and "
+               "Before the first step of a split, rubin_link_gpu_parity.py must report all 28 cases identical and "
                "test_rubin_link_gpu.py must pass.",
                "Links made only of real detections (all steps but the negative run) are sealed until evaluation "
                "has passed or the attempt has failed and been reported.",
@@ -786,7 +787,7 @@ def parity_gate() -> None:
 
     rubin_link_gpu_parity.main()
     rows = json.loads((OUT / "gpu_parity.json").read_text())
-    if len(rows) != 26 or not all(r["identical"] for r in rows):
+    if len(rows) != PARITY_CASES or not all(r["identical"] for r in rows):
         raise SystemExit("parity gate failed: the Metal linker differs from rubin_link")
     got = unittest.TextTestRunner(verbosity=1).run(
         unittest.defaultTestLoader.loadTestsFromName("scripts.rubin.test_rubin_link_gpu"))
