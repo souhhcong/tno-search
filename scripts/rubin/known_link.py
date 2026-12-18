@@ -3,6 +3,7 @@
     .venv/bin/python -B -m scripts.rubin.known_link candidates   # every kept peak per night, inside the run-2 region
     .venv/bin/python -B -m scripts.rubin.known_link link         # refit Rubin + each newer-night peak, look on the other night
     .venv/bin/python -B -m scripts.rubin.known_link report
+    Add --veto soft to any step for the softer template veto (plans/known_link_soft.md), written to link_soft/.
 
 A single DECam night cannot pick a known TNO out of a large region (known_decam run 2). Here each kept candidate on
 the newer night is added to the object's Rubin three-night detections and the orbit refitted (prior scaled to the
@@ -26,6 +27,7 @@ from scripts.rubin import known_decam as K
 from scripts.rubin import rubin_backsearch as B
 
 OUT = K.OUT / "link"
+SOFT_FRACTION = 0.5     # soft veto: a template peak vetoes only if z >= max(3, this x the search peak's z)
 SIGMA_DECAM = 0.2       # arcsec per axis for a DECam peak
 GATE_ONE = 11.83        # chi2 added by one DECam position (2 dof, 99.73%)
 GATE_TWO = 16.25        # chi2 added by two DECam positions (4 dof, 99.73%)
@@ -56,9 +58,26 @@ def nights_on_disk():
     return {o: {n: list(v.values()) for n, v in ns.items()} for o, ns in out.items()}
 
 
+def passes_soft(cs, load, c, ra, dec, z_peak):
+    """known_decam._passes with a softer template veto: a static source must reach max(3, SOFT_FRACTION x z_peak)."""
+    for key in {o["key"] for o in cs if o["role"] == "search"} - {c["key"]}:
+        vals = [K.near_max(*load(o)[:2], ra, dec, 1.0 / K.PIX) for o in cs if o["role"] == "search" and o["key"] == key]
+        vals = [v for v in vals if v is not None]
+        if vals and max(vals) < 3:
+            return False
+    for t in cs:
+        if t["role"] != "template":
+            continue
+        z, w, _ = load(t)
+        v = K.near_max(z, w, ra, dec, 1.3 / K.PIX)
+        if v is not None and v >= max(3.0, SOFT_FRACTION * z_peak):
+            return False
+    return True
+
+
 def candidates_one(job):
     """All kept peaks of one object's nights in the run-2 region, with truth S/N for reporting."""
-    o, nights = job
+    o, nights, soft = job
     plan = {x["key"]: x for x in K.read(K.OUT / "v2" / "plan.json")["objects"]}[o["key"]]
     model, frame, orbit, _ = rubin_fit(o)
     tm = K.horizons(plan)
@@ -87,7 +106,7 @@ def candidates_one(job):
             area += mask.sum() * K.PIX ** 2
             x, y, v = K.peaks(z, mask, 5.0)
             for vv, s in zip(v, w.all_pix2world(np.c_[x, y], 0) if len(x) else []):
-                if K._passes(cs, load, c, s[0], s[1]):
+                if (passes_soft(cs, load, c, s[0], s[1], float(vv)) if soft else K._passes(cs, load, c, s[0], s[1])):
                     kept.append(dict(z=float(vv), ra=float(s[0]), dec=float(s[1]), key=c["key"], mjd_tai=c["mjd_tai"],
                                      jd_utc=c["jd_utc"]))
             if tm is not None:
@@ -117,7 +136,7 @@ def candidates():
     cache.need(paths, dry=True)
     OUT.mkdir(parents=True, exist_ok=True)
     with cache.images(*paths), Pool(6) as pool:
-        res = dict(pool.map(candidates_one, [(o, nights[o["key"]]) for o in objs], chunksize=1))
+        res = dict(pool.map(candidates_one, [(o, nights[o["key"]], OUT.name == "link_soft") for o in objs], chunksize=1))
     K.write(OUT / "candidates.json", res)
 
 
@@ -223,6 +242,10 @@ def report():
 
 if __name__ == "__main__":
     K.RUN, K.SCALED = K.OUT / "v2", True
+    if sys.argv[2:] == ["--veto", "soft"]:
+        OUT = K.OUT / "link_soft"
+    elif sys.argv[2:]:
+        sys.exit("usage: known_link {candidates,link,report} [--veto soft]")
     with warnings.catch_warnings():
         warnings.filterwarnings("ignore")
         {"candidates": candidates, "link": link, "report": report}[sys.argv[1]]()

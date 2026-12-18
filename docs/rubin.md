@@ -46,6 +46,116 @@ had a repeated usable band (g, 24.10 and 24.43 mag). The four fits have overlapp
 DECam pointings in the local metadata. The disc approximation cannot establish CCD coverage
 or a detection. The metadata check preceded the image search below. See `late_fourth_diagnostics.json` locally.
 
+**Non-COSMOS three-night links, 18 December 2026.** [`retired_leads.py`](../scripts/rubin/retired_leads.py),
+`followup.json` locally. Exploratory and local only. The kept three-night links more than 3.5° from COSMOS went
+through three checks, with the negative-flux search's links as a chance baseline:
+- **Known-object proxy:** no ephemeris was queried. A link counts as a known body if a Rubin alert tied to a known
+  object lies within 10″ and half a day of a member.
+- **Orbit:** fitted with the prior scaled to the fitted distance.
+- **DECam coverage:** deep 2024–25 nights from local metadata, using known_decam's depth rule.
+
+The links came mostly from the deep fields near RA 59°/Dec −50° and RA 51–55°/Dec −29°, and from a field near
+RA 188°/Dec +8°.
+
+| Search | Links | Known proxy | Bound fit | ≥ 3 deep DECam nights | …and r ≤ 23.5 |
+|---|---:|---:|---:|---:|---:|
+| Positive | 119 | 0 | 61 (51%) | 26 (22%) | 14 (12%) |
+| Negative (no real objects) | 20 | 0 | 15 (75%) | 8 (40%) | 5 (25%) |
+
+**No lead stands out.** Chance links reach every stage at the same or a higher rate than the positive ones. If the
+119 positive links behaved like the negatives, about 30 would reach the last stage, against 14 observed. The
+brightest survivors are not constant bodies. One chains an r 23.6 detection with r 20.1 and 22.1 ones, at Rubin
+reliability 0.3–0.5. Several have extended members. The per-band brightness test cannot check members in
+different bands, so these pass.
+
+The positive excess over the shuffled controls sits instead in unbound fits: 58 of 119, against 5 of 20 for the
+negatives. That points to real nearer movers that Rubin did not associate, and that a distant-orbit fit cannot
+describe, rather than to distant objects. This is a hypothesis.
+
+**Next filter, if this is pursued:** a cut applied equally to positive and negative links, on brightness
+consistency across bands (with KBO colours), Rubin reliability and extendedness. DECam follow-up comes only after
+that. An exact known-object check needs an ephemeris service such as JPL's small-body identification. That is a
+network query, not done here.
+
+**Alert stamps, 18 December 2026.** [`link_stamps.py`](../scripts/rubin/link_stamps.py), `stamps/` and
+`stamps.json` locally. Approved export, cap 200 MB. Fink's public `/api/v1/cutouts` endpoint returned all 1,299
+stamps (science, template and difference) for 433 alerts, 49.5 MB in total. These cover the 139 non-COSMOS links and
+the four COSMOS leads. Each stamp is 30 × 30 pixels with a variance plane and a PSF image. Rules were set before
+scoring. They required a PSF-fit S/N ≥ 4 in the difference image, residual χ²/dof ≤ 2, and |S/N| < 3 at the
+position in the reference image: the template for positive alerts, the science image for negative ones.
+- **Implementation fixes before any result was used:** the uncertainty plane holds the variance, not the sigma.
+  The PSF width needed the PSF's negative wings clipped. After both fixes, fitted fluxes match Rubin's to a median
+  of 0.98 (10th–90th percentile 0.93–1.07).
+- **The members are real point sources in the difference images.** 348 of 357 positive members pass the S/N and
+  shape tests. They are not subtraction artefacts.
+- **The static-source test does not discriminate, so the frozen verdict (1 clean positive link, 0 negative) is
+  not informative.** Template positions about 2″ from each alert give |S/N| ≥ 10 in 41% of cases. At the positive
+  members the rate is 40%. These stamps sit in busy sky, and the template noise plane may also understate
+  correlated noise. Negative members sit on a source in 88% of cases, as expected, since a negative alert is light
+  missing from the template.
+- **COSMOS leads:** all four members of the 231 and 185 AU leads are clean, unresolved point sources with nothing
+  at the position in the template. The 245 and 315 AU leads each have one member on a template source (S/N 75
+  and 3.8). Clean stamps show only that each detection is a real transient. They do not show that the detections
+  belong to one body. The DECam injection test still says a body that bright would have been found.
+- **Version 2 rules (`stamps.json`; version 1 kept as `stamps_v1.json`), set after viewing the version 1 stamp
+  sheets, so exploratory:**
+  - **Fit:** the difference fit uses no background term. A constant within the window absorbed the PSF wings and
+    made fluxes about 10% low. Fluxes now match Rubin's (median ratio 1.01). The window is 2 FWHM and the shape χ²
+    is measured within 1 FWHM.
+  - **Artefact test:** the fit is compared with a trailed PSF (1–6 FWHM) and with σ = 1 px points and lines.
+    Nothing on the sky is sharper than the seeing, and a body beyond 30 AU does not trail in one visit. A detection
+    is an artefact if one of these lowers χ² by ≥ 25. This catches every streak visible on the sheets, which were
+    sharper than the 6.6 px PSF, so trailed-PSF models alone missed them.
+  - **Reference check:** the template or science fit includes a background plane, and its S/N is divided by the
+    robust sigma at the four stamp corners (template 2.35, science 1.38). Coadded templates have correlated noise
+    that their variance plane understates. At the corners, |z| ≥ 3 remains in 16.5% of templates and 10% of
+    science images, from real neighbouring sources. The artefact test fires at 7.4% of corners.
+
+  | Links | Clean | Triage survivors (bound, ≥ 3 deep DECam nights) that are clean |
+  |---|---:|---:|
+  | Positive | 35 of 119 (29%) | 4 of 26 (15%) |
+  | Negative (no real objects) | 2 of 20 (10%) | 1 of 8 (13%) |
+
+  Member failures (positive): static source 100, artefact 37, shape 26 and faint 9, of 357; 233 are clean.
+- **Still no excess where it matters.** Overall, more positive links than negative ones are clean. That fits real
+  transients and movers being among the positive alerts. Among the triage survivors, though, the clean rate is the
+  same (15% against 13%). The four clean positive survivors are in patches 382 (two), 850 and 851. All are faint
+  (r 23.3–24.0), and most members sit at S/N 5–6. Their cross-band magnitudes are hard to reconcile with one body
+  of KBO colour. One patch 851 link joins z 21.1 with r 24.2 and i 23.5.
+- **COSMOS leads, version 2:** all four detections of the 315 and 231 AU leads are clean. The 185 AU lead has one
+  artefact, a sharp S/N 12 member. The 245 AU lead has one member on a template source. Clean stamps show each
+  detection is a real transient, not that the detections belong to one body. The DECam injection test still says
+  a body that bright would have been found.
+- **Conclusion:** the stamps now remove streaks, sharp artefacts and detections on static sources, but the survivors
+  do not stand out from chance. The obvious next filter is a cross-band colour test with KBO colours, applied to
+  positive and negative links alike. Otherwise the non-COSMOS three-night links give no leads to follow up.
+
+**Do the COSMOS leads reappear in other Rubin visits? 18 December 2026.**
+[`cosmos_forward.py`](../scripts/rubin/cosmos_forward.py), `cosmos_forward.json` and `cosmos_forward_control.json`
+locally. Exploratory, with rules fixed before running and no downloads.
+- **Method:** each lead's four alerts were refitted with the prior scaled to the fitted distance. Positions were
+  predicted at every other Rubin visit whose sky cells hold the predicted position. Each search region is the hull
+  of 2,048 bound draws, widened by 1″. The library sampler only integrates backward, so a copy integrates both ways
+  and matches it exactly on past epochs. Expected detections come from the visit's flux error and the lead's
+  r-equivalent brightness. Chance comes from regions shifted 0.2°. A match counts if adding it keeps the refit bound
+  within χ² 11.83.
+- **Positive control:** 2016 AG401, a known COSMOS TNO, given only four detections on four nights. It was found
+  again on **17 new nights (399 consistent alerts)**, against an expectation of 949. Actual returns are therefore
+  about 0.42 of expected.
+
+| Lead | Covering visits (nights) | Expected detections, × 0.42 (0.5 mag fainter) | Alerts in regions (chance) | Consistent alerts, nights |
+|---|---:|---:|---:|---:|
+| 245 AU | 1,874 (75) | ~270 (~40) | 2 (16.8) | 2, 1 night |
+| 315 AU | 1,852 (75) | ~470 (~200) | 1 (0.2) | 0 |
+| 231 AU | 1,918 (75) | ~450 (~160) | 0 (22.8) | 0 |
+| 185 AU | 1,887 (75) | ~580 (~360) | 4 (1.0) | 1, 1 night |
+
+**None of the four leads reappears.** A real body of the measured brightness would have returned tens to hundreds
+of consistent alerts over many nights, as AG401 did. Each lead has at most one night with a match, which is chance
+level. Regions were a few arcsec² within the season and 1,000–5,000 arcsec² in the next one. This is the same
+machinery that contained the truth for all 2,198 known-TNO exposures. This test is independent of DECam and
+reaches the same verdict: **the four COSMOS leads are chance links, not distant objects.**
+
 ### Archival DECam image check of the four bound leads, 18 December 2026
 
 **None of the four has a repeatable DECam counterpart in this exploratory check.**
@@ -214,6 +324,44 @@ downloads (3 GB cap).
   - **Next weak point:** the per-night candidate screen, not the orbit or the linking. Losing the truth on one night
     loses the object. A softer template veto, or proper subtraction, would address that. A third night would separate
     the crowded-field ambiguities, but on-disk data have none, and more downloads need a new approval.
+- **Softer template veto, 18 December 2026** ([protocol](../scripts/rubin/plans/known_link_soft.md),
+  `known_link --veto soft`, `link_soft/`). The rule was chosen after looking at the failures above, so it is tuned
+  on the test set. WL509 and TP362 had been vetoed by template peaks of z 3.0–3.8 under movers of z 9–16. LD56's
+  in-radius S/N came from a bright star's wing (z 278, template z 791), not from the object. A template peak now
+  vetoes only if its z ≥ max(3, half the candidate's z).
+  - **Recovery passes, chance guard fails, so the soft veto is not adopted:** the best link was correct for 13 of
+    15 objects (87%). WL509 and TP362 were rescued and LD56 was not, as predicted. But control links rose from
+    0.23 to 0.53 per trial (limit 0.47), and false links per object from 0.63 to 1.46. Almost all of the rise is
+    2004 OS15: 226 candidates instead of 80 on one night, 29 links, and 40 control links in 4 trials.
+  - **Lesson:** a softer screen rescues bright movers but lets through many more faint static sources in crowded
+    fields. A third night has to separate them.
+- **Three or more nights, 18 December 2026** ([protocol](../scripts/rubin/plans/known_link3.md),
+  [`known_link3.py`](../scripts/rubin/known_link3.py), `link3/` and `link3_soft/`). The test covers the 22 known TNOs
+  with at least three deep DECam nights. Each got up to two extra nights, with the smallest predicted regions
+  first, under a second 2 GB approval: 21 objects fitted, 609 files, 1.86 GB, 4.73 GB in total. Every two-night
+  link is extended night by night: the lowest-χ² candidate inside the current orbit's 95% ellipse joins if the
+  refit stays bound and within the 99.73% χ² gate. The answer is the track with the most nights.
+  Exploratory, because these objects guided the earlier fixes.
+
+  | Screen | Answer correct (visible on ≥ 2 nights) | Correct with ≥ 3 nights (visible on ≥ 3) | Control tracks per trial, any / ≥ 3 nights | Wrong ≥ 3-night tracks |
+  |---|---:|---:|---:|---:|
+  | Original veto (primary) | **15 of 17 (88%)**, passes | 6 of 9 | 1.08 / **0.005**, passes | 0 |
+  | Soft veto (secondary) | 16 of 17 (94%) | 8 of 9 | 1.54 / 0.019 | 1 in 22 objects |
+
+  - **A third night removes chance links.** Two-night control links still come easily in crowded fields: 2011 OA60
+    had 135 in its trials. Only 1 of 212 control trials produced a track of three or more nights with the original veto.
+    No wrong track of three or more nights appeared for any real object.
+  - **Losses:** 2010 PK66 (true position kept on one of two nights) and 2014 WL509 (template veto on three of four
+    nights) under the original veto. The soft veto recovers WL509 and raises three-night answers from 6 to 8 of 9.
+    With three nights, its extra chance links (0.019 per trial of three or more nights) are cheap.
+  - **Conclusion:** Rubin's three-night orbits, refitted with the prior at the fitted distance and linked across
+    three or more DECam nights, recover known TNOs reliably. The single-night screen was the bottleneck, and extra
+    nights remove it. For new Rubin links, the practical requirement is at least three deep DECam nights in the
+    predicted regions.
+  - **Changes after freeze:** before any link was scored, the anchor refits and their ellipses were cached across
+    the control shifts. This was a speed-only change with identical results, noted beside the hash. Linking took
+    about 7 minutes for both screens after the change. A shell quoting slip made one report invocation read the
+    original-veto run as the soft one. It was rerun with the right flag, and no outputs were affected.
 - **Changes after freeze:** Horizons requests split into 20 epochs (long lists returned HTTP 502). Byte log locked
   across processes so downloads could run in parallel. The 2.7 GB rule applied again to the actual CCDs: 43 of
   55 pixel-set objects in the seeded order. The report counts only downloaded objects. Weight maps renamed to the
