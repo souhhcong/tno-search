@@ -11,7 +11,7 @@ import codepaths; codepaths.add()  # noqa: E401,E402
 
 from decam_multi_season import path_check as pc
 from decam_multi_season.v13_multiseason import SeasonLayer, _season_id_from_mjd
-from decam_multi_season.v17_search import s2_common, search_v17
+from decam_multi_season.v17_search import ControlBatch, s2_common, search_v17
 from decam_multi_season.v18_gpu import link
 from decam_multi_season.v18_search import ARC, V18Config, earth_parts, path, refit, search_v18
 
@@ -82,7 +82,15 @@ class TestV18(unittest.TestCase):
             found = search(layers, order=order, **where)
             self.assertGreater(len(found), 0, c)
             self.assertEqual(found, search(copies, **where), c)
-            self.assertNotEqual(found, search(layers, **where), c)
+            unshuffled = search(layers, **where)
+            self.assertNotEqual(found, unshuffled, c)
+            if c == "v17":
+                with ControlBatch(layers) as batch:
+                    self.assertEqual(found, search(layers, order=order, batch=batch, **where))
+                    self.assertEqual(unshuffled, search(layers, batch=batch, **where))
+                    # An intervening search overwrites the native pyramid with different maps.
+                    self.assertEqual(found, search(copies, **where))
+                    self.assertEqual(unshuffled, search(layers, batch=batch, **where))
         with self.assertRaises(ValueError):
             search_v18(layers, cfg, order=[order[0], order[1], order[2][:-1]], **where)
 

@@ -7,6 +7,7 @@ import hashlib
 import subprocess
 import sys
 import tempfile
+import threading
 from functools import lru_cache
 from pathlib import Path
 
@@ -117,7 +118,7 @@ def _load_metal():
     ]
     lib.v17_link_seeds_4stage.restype = ct.c_int
     lib.v17_scan_anchor_u8.argtypes = [
-        f32p, f32p, ct.c_int32, ct.c_int32, ct.c_int32,
+        f32p, f32p, u32p, ct.c_uint64, ct.c_int32, ct.c_int32, ct.c_int32,
         ct.c_int32, ct.c_int32, ct.c_int32, ct.c_int32, ct.c_int32, ct.c_float,
         u32p, ct.c_uint32, ct.c_uint32, ct.c_uint32,
         ct.c_uint32, ct.c_void_p, ct.c_uint32,
@@ -125,6 +126,10 @@ def _load_metal():
         ct.c_uint64, ct.c_float, f32p, i32p,
     ]
     lib.v17_scan_anchor_u8.restype = ct.c_int
+    lib.v17_release_maps.argtypes = []
+    lib.v17_release_maps.restype = None
+    lib.v17_stage_times.argtypes = [ct.POINTER(ct.c_double)]
+    lib.v17_stage_times.restype = None
 
     sizes = (ct.c_uint32 * 3)()
     lib.v17_struct_sizes(sizes)
@@ -134,6 +139,22 @@ def _load_metal():
     if lib.v17_setup(src_metal.read_bytes()) != 0:
         return None
     return lib
+
+
+# The Metal linker has one process-wide pyramid. Only a successful call
+# with the same live batch token can reuse it. Never identify maps by address.
+_link_lock = threading.Lock()
+_pyramid_owner = None
+
+
+def release_maps() -> None:
+    """End of a control batch: drop the Metal wrappers of its maps and never reuse its pyramid."""
+    global _pyramid_owner
+    lib = _load_metal() if _load_metal.cache_info().currsize else None  # nothing to release if never loaded
+    with _link_lock:
+        _pyramid_owner = None
+        if lib is not None:
+            lib.v17_release_maps()
 
 
 def link_seeds_gpu(
@@ -167,6 +188,7 @@ def link_seeds_gpu(
     min_nights_2s: int = 8,
     pen_2s: float = 0.0,
     dist_pen_k: float = 0.0,
+    pyramid_token=None,
 ):
     """Run v17 4-stage Metal GPU linker supporting 2 or 3 layers and 2+/3+ seasons."""
     lib = _load_metal()
@@ -188,7 +210,13 @@ def link_seeds_gpu(
 
     bx = np.floor(se / 16.0).astype(np.int32)
     by = np.floor(sn / 16.0).astype(np.int32)
-    seed_ord = np.lexsort((by, bx))
+    # Nearby velocities probe nearby parts of the other seasons' maps.
+    # Bucket only the dispatch order. The GPU gets the original floats and
+    # inv_ord restores seed order before any candidate selection.
+    keys = (by, bx)
+    if pyramid_token is not None:
+        keys += (np.floor(su_perp * 2), np.floor(su_par * 2))
+    seed_ord = np.lexsort(keys)
     inv_ord = np.empty(n_seeds, dtype=np.intp)
     inv_ord[seed_ord] = np.arange(n_seeds)
     seeds4 = np.ascontiguousarray(np.column_stack([se[seed_ord], sn[seed_ord], su_par[seed_ord], su_perp[seed_ord]]), dtype=np.float32)
@@ -287,18 +315,24 @@ def link_seeds_gpu(
         nm.par_ny_hi, nm.dt_ny_hi, nm.oy_hi = pn * ip_hi, dt * ip_hi, cy_hi - on * ip_hi
 
     res_arr = (_LinkResult * n_seeds)()
-    code = lib.v17_link_seeds_4stage(
-        ct.byref(cfg),
-        seeds4,
-        nights_arr,
-        psis[0], phis[0], psis[0].shape[0], h_hi[0], w_hi[0],
-        psis[1], phis[1], psis[1].shape[0], h_hi[1], w_hi[1],
-        psis[2], phis[2], psis[2].shape[0], h_hi[2], w_hi[2],
-        1 if reuse_pyramid else 0,
-        res_arr,
-    )
-    if code != 0:
-        raise RuntimeError(f"v17_link_seeds_4stage failed with code {code}")
+    global _pyramid_owner
+    with _link_lock:
+        if pyramid_token is not None:
+            reuse_pyramid = pyramid_token is _pyramid_owner
+        _pyramid_owner = None
+        code = lib.v17_link_seeds_4stage(
+            ct.byref(cfg),
+            seeds4,
+            nights_arr,
+            psis[0], phis[0], psis[0].shape[0], h_hi[0], w_hi[0],
+            psis[1], phis[1], psis[1].shape[0], h_hi[1], w_hi[1],
+            psis[2], phis[2], psis[2].shape[0], h_hi[2], w_hi[2],
+            1 if reuse_pyramid else 0,
+            res_arr,
+        )
+        if code != 0:
+            raise RuntimeError(f"v17_link_seeds_4stage failed with code {code}")
+        _pyramid_owner = pyramid_token
 
     res_dtype = np.dtype([
         ("score", np.float32),
@@ -378,8 +412,15 @@ def scan_anchor_gpu(
     cap: float = 4.0,
     floor: float = 4.2,
     cells_override=None,
+    anchor_cache=None,
+    perm=None,
+    map_token: int = 0,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Function-constant tiled uchar2 anchor scan directly from full-res (psi, phi)."""
+    """Function-constant tiled uchar2 anchor scan directly from full-res (psi, phi).
+
+    perm: night k of the scan reads map perm[k], as if the maps had been reordered by psi[perm].
+    map_token: nonzero only within one control batch whose maps stay the same; lets Metal keep their wrappers.
+    """
     from decam_multi_season import v13_gpu
 
     lib = _load_metal()
@@ -388,24 +429,41 @@ def scan_anchor_gpu(
     psi32 = np.ascontiguousarray(psi, dtype=np.float32)
     phi32 = np.ascontiguousarray(phi, dtype=np.float32)
     n, h_hi, w_hi = psi32.shape
+    if perm is None:
+        order = np.arange(n, dtype=np.uint32)
+    else:
+        order = np.ascontiguousarray(perm, dtype=np.uint32)
+        if sorted(order.tolist()) != list(range(n)):
+            raise ValueError("perm must reorder every night")
     if n < 1 or n > 24 or int(psi32.size) >= 2**31:
+        if perm is not None:
+            psi32, phi32 = psi32[order], phi32[order]
         return v13_gpu.scan_anchor_gpu(
             psi32, phi32, offs, x0, y0, width, height, step=step, cap=cap, floor=floor,
         )
 
-    d = np.asarray(offs, dtype=np.int64)
-    min_dx, max_dx = int(d[:, 0, :].min()), int(d[:, 0, :].max())
-    min_dy, max_dy = int(d[:, 1, :].min()), int(d[:, 1, :].max())
-    ox_s = int(x0) + min_dx
-    oy_s = int(y0) + min_dy
-    w_c = int(width) + (max_dx - min_dx) + 8
-    h_c = int(height) + (max_dy - min_dy) + 8
-    gx = d[:, 0, :] - min_dx
-    gy = d[:, 1, :] - min_dy
-    shifts = np.ascontiguousarray((np.arange(n) * h_c + gy) * w_c + gx, dtype=np.uint32)
-    bon = np.zeros(len(d), dtype=np.float32)
-    groups = _get_anchor_groups(gx, gy, w_c, h_c, bon, shifts, n, cells_override=cells_override)
+    # The track grid is immutable within a control batch. Keep a strong
+    # reference alongside its identity so an array address cannot be recycled.
+    key = (id(offs), n, width, height, cells_override)
+    if anchor_cache is not None and key in anchor_cache:
+        _, min_dx, min_dy, w_c, h_c, groups = anchor_cache[key]
+    else:
+        d = np.asarray(offs, dtype=np.int64)
+        min_dx, max_dx = int(d[:, 0, :].min()), int(d[:, 0, :].max())
+        min_dy, max_dy = int(d[:, 1, :].min()), int(d[:, 1, :].max())
+        w_c = int(width) + (max_dx - min_dx) + 8
+        h_c = int(height) + (max_dy - min_dy) + 8
+        gx = d[:, 0, :] - min_dx
+        gy = d[:, 1, :] - min_dy
+        shifts = np.ascontiguousarray((np.arange(n) * h_c + gy) * w_c + gx, dtype=np.uint32)
+        bon = np.zeros(len(d), dtype=np.float32)
+        groups = _get_anchor_groups(gx, gy, w_c, h_c, bon, shifts, n, cells_override=cells_override)
+        if anchor_cache is not None:
+            anchor_cache[key] = (offs, min_dx, min_dy, w_c, h_c, groups)
+    ox_s, oy_s = int(x0) + min_dx, int(y0) + min_dy
     if groups is None:
+        if perm is not None:
+            psi32, phi32 = psi32[order], phi32[order]
         return v13_gpu.scan_anchor_gpu(
             psi32, phi32, offs, x0, y0, width, height, step=step, cap=cap, floor=floor,
         )
@@ -414,9 +472,9 @@ def scan_anchor_gpu(
     high = np.empty((height, width), dtype=np.float32)
     hi = np.empty((height, width), dtype=np.int32)
     code = lib.v17_scan_anchor_u8(
-        psi32, phi32, int(n), int(h_hi), int(w_hi),
+        psi32, phi32, order, int(map_token), int(n), int(h_hi), int(w_hi),
         int(h_c), int(w_c), int(ox_s), int(oy_s), int(step), float(cap),
-        shifts_ord, len(d), int(width), int(height),
+        shifts_ord, len(offs), int(width), int(height),
         len(slabs), slabs.ctypes.data, len(coarse_bon),
         (ct.c_void_p * 5)(*(a.ctypes.data for a in lists)),
         (ct.c_size_t * 5)(*(a.nbytes for a in lists)),

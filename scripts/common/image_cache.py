@@ -34,17 +34,25 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 sys.path.insert(0, str(next(p for p in Path(__file__).resolve().parents if p.name == "scripts")))
 import codepaths  # noqa: E402
 
 codepaths.add()
-from drive_bundles import NAME, PRIVATE, REMOTE, bundle_key, digest, new_path
+from drive_bundles import NAME, PRIVATE, bundle_key, digest, new_path
 
 ROOT = Path(__file__).resolve().parents[2]
 FLOOR = 24_000_000_000  # stay above the 20 GB rule and the 22-24 GB checks in the search code
 READ_ONLY = ("lsjson", "copyto")  # the only rclone commands used, always with Drive as the source
+# Reads go through a drive.readonly login: it also sees the bundles Colab wrote, which drive_bundles.REMOTE's
+# drive.file login (used for uploads in drive_bundles.py) cannot.
+READ_REMOTE = "tnodrive_ro:tno-search"
+# Bundles fetched at once. On 16 December one bundle came at 22 MB/s; 4 at once reached the 40-45 MB/s
+# ceiling of this Mac and Drive, and 8 or 16 were no faster (docs/data.md).
+PARALLEL = 4
 
 # Folders that can be refilled from the archive: exposure list, folder with the headers.
 ARCHIVE = {
@@ -62,7 +70,7 @@ class CacheError(RuntimeError):
 
 def rclone(command: str, *args: str) -> subprocess.CompletedProcess:
     """Run one read-only rclone command. The destination may never be Drive."""
-    remote = REMOTE.split(":")[0] + ":"
+    remote = READ_REMOTE.split(":")[0] + ":"
     if command not in READ_ONLY or (command == "copyto" and (not args[0].startswith(remote) or args[1].startswith(remote))):
         raise CacheError(f"refused: Drive is read-only here ({command})")
     return subprocess.run(["rclone", command, *args], capture_output=True, text=True)
@@ -92,7 +100,7 @@ class Cache:
 
     def drive(self) -> dict[str, tuple[int, str]]:
         """Size and MD5 of every bundle, as Google reports them now."""
-        out = rclone("lsjson", REMOTE, "-R", "--files-only", "--hash", "--fast-list")
+        out = rclone("lsjson", READ_REMOTE, "-R", "--files-only", "--hash", "--fast-list")
         if out.returncode:
             raise CacheError(f"cannot list Drive: {out.stderr.strip()[-300:]}")
         return {x["Path"]: (x["Size"], x.get("Hashes", {}).get("md5", "")) for x in json.loads(out.stdout)}
@@ -286,7 +294,7 @@ class Cache:
         tar = self.home / "staging" / name
         tar.parent.mkdir(parents=True, exist_ok=True)
         try:
-            out = rclone("copyto", f"{REMOTE}/{name}", str(tar), "--retries", "5", "--low-level-retries", "20")
+            out = rclone("copyto", f"{READ_REMOTE}/{name}", str(tar), "--retries", "5", "--low-level-retries", "20")
             if out.returncode:
                 raise CacheError(f"cannot read {name} from Drive: {out.stderr.strip()[-300:]}")
             if digest(tar, "md5") != info["md5"]:
@@ -351,11 +359,19 @@ class Cache:
                 if rest and not archive:
                     raise CacheError(f"{len(rest)} images are only in the archive, first {min(rest)}; add --archive to download them")
                 if missing:
-                    self._make_room(size + far + max((self.bundles[n]["bytes"] for n in names), default=0), dry)
+                    staging = sorted((self.bundles[n]["bytes"] for n in names), reverse=True)[:PARALLEL]
+                    self._make_room(size + far + sum(staging), dry)
                 if not dry:
-                    for i, name in enumerate(names, 1):
-                        self._from_drive(name)
-                        print(f"{i}/{len(names)} {name}", flush=True)
+                    with ThreadPoolExecutor(max_workers=PARALLEL) as pool:
+                        jobs = [pool.submit(self._from_drive, name) for name in names]
+                        try:
+                            for i, (name, job) in enumerate(zip(names, jobs), 1):
+                                job.result()
+                                print(f"{i}/{len(names)} {name}", flush=True)
+                        except BaseException:
+                            for job in jobs:
+                                job.cancel()
+                            raise
                     for folder in sorted({f.rpartition("/")[0] for f in rest}):
                         self._from_archive(folder, {f for f in rest if f.startswith(folder + "/")})
                     lost = [f for f in files if not (self.root / f).exists()]
@@ -381,9 +397,11 @@ class Cache:
 
     # reporting ---------------------------------------------------------------------------------
 
+    _log_lock = threading.Lock()
+
     def log(self, **event) -> None:
         self.home.mkdir(parents=True, exist_ok=True)
-        with (self.home / "events.jsonl").open("a") as f:
+        with self._log_lock, (self.home / "events.jsonl").open("a") as f:
             f.write(json.dumps(dict(t=round(time.time(), 2), **event)) + "\n")
 
     def status(self) -> None:

@@ -2,6 +2,224 @@
 
 A feasibility study, still open: can Rubin's public alerts find distant objects that DECam images then confirm? Moved here from `data.md` on 16 December 2026, unchanged. Code: `scripts/rubin_*.py`, `scripts/bench/rubin_*.py`, `fink_fields.py`, `decam_recent.py` (see [scripts/README.md](../scripts/README.md)).
 
+## Survey_3 frozen on 18 December 2026
+
+The [protocol](../scripts/rubin/plans/survey_3.md) and [plan](../scripts/rubin/plans/survey_3.json)
+freeze the wider window, per-band brightness test, seeded sky-cell split, harder and planet-colour diagnostics
+and a progress watchdog. Both splits must have at least 15 eligible known TNOs. There is no patch time limit.
+The watchdog stops after 30 minutes without a completed night subset or patch, or below 20 GiB free.
+
+The [runner](../scripts/rubin/survey_3.py) will lock the first qualifying prefix of complete monthly exports
+before any validation. The [four monthly exports](../scripts/rubin/plans/survey_3_draft.md) were approved on 18 December 2026.
+No survey_3 validation or evaluation has run. Survey_2 remains failed.
+
+## Historical Rubin sky retirement, 18 December 2026
+
+After the survey_3 method freeze, the user retired the remaining survey_2 Rubin sky (348.2 deg²,
+114 patches) to development. This supersedes the earlier holdout designation for the historical
+catalogue only. The original sealed run products stay closed. This area cannot be used as independent
+evidence for survey_3. New monthly exports and the frozen plan remain separate.
+
+**Exploratory results.** [The local search](../scripts/rubin/retired_348.py) ran the frozen survey_3
+linker settings on the retired cells alone. Both positive and negative searches completed on all
+114 patches in 191 seconds total, including 20 positive shuffles. Outputs are local in
+`data/rubin/survey_link/retired_348_dev/`. The 348.23 deg² plus the previous development sky total
+1,173.60 deg² with sufficient cadence. The searches were separate, so tracks crossing their boundary
+can be missed. There was no independent validation, injection experiment or production run here.
+
+| Search | Distinct links | Kept per band | Mean kept per shuffle | Negative links kept |
+|---|---:|---:|---:|---:|
+| Four nights within 20 days | 1 | 0 | 0 | 0 |
+| Three-night seeds including later extensions | 381 | 334 | 192.15 | 21 |
+
+The one primary link appeared in two overlapping patches. Its nominal distance was 303.7 AU.
+Three i detections ranged from 20.63 to 22.88 mag, giving a per-band p of 6.49 × 10⁻²¹ against
+a 0.001 minimum. Neither historical search yielded a qualifying four-night candidate.
+
+**Secondary check.** Seven of the 334 surviving three-night seeds acquired a fourth detection
+40–53 days after the first. All were in COSMOS. Only one had repeat photometry in a band scored
+by the rule. Rescoring the stored shuffle IDs for the same extended subset gave a mean of 1.15
+per shuffle (range 0–4, summed over patches). This post hoc comparison is exploratory.
+The [archival orbit fitter](../scripts/rubin/rubin_backsearch.py) gave bound best fits for four,
+with initial linker distances near 185, 231, 245 and 315 AU. Only the 315 AU link among them
+had a repeated usable band (g, 24.10 and 24.43 mag). The four fits have overlapping 2024–25
+DECam pointings in the local metadata. The disc approximation cannot establish CCD coverage
+or a detection. The metadata check preceded the image search below. See `late_fourth_diagnostics.json` locally.
+
+### Archival DECam image check of the four bound leads, 18 December 2026
+
+**None of the four has a repeatable DECam counterpart in this exploratory check.**
+We tested the 315 and 245 AU leads first, then 231 and 185 AU. The names refer to rounded
+Rubin linker distances. The check used 24 public instcal exposures from proposal 2024A-755342,
+with two distinct CCDs per exposure and the corresponding quality masks and weight maps.
+The 48 science CCDs and 96 ancillary FITS files passed cache preflight, extension DATASUM,
+detector ID, exposure ID and shape checks. NOIRLab response bodies including metadata totalled
+467,958,868 bytes against a shared 2 GB allowance. All products remain local in
+`data/rubin/cosmos_decam/`.
+
+| Lead (AU) | Filter | Exposures | Median usable nights after subtraction | Draws with ≥3 usable nights | Highest combined score after subtraction |
+|---|---|---:|---:|---:|---:|
+| 315 | g | 12 | 6 | 99.995% | 3.53 |
+| 245 | g | 12 | 6 | 99.971% | 4.62 |
+| 231 | i | 12 | 5 | 99.998% | 3.58 |
+| 185 | i | 12 | 4 | 99.269% | 3.37 |
+
+The g nights were 27 Jan, 26 Feb, 1 and 4 Mar, 18 and 21 Apr 2025. The i nights were
+27 Jan, 20 Feb, 4, 22 and 31 Mar and 17 Apr. Selection used nominal depth, seeing and
+availability of same-band comparison images. The i-band January position lacked a reference on other
+nights. A detector gap also limited the 185 AU lead on 20 February.
+
+[Orbit propagation](../scripts/rubin/cosmos_plan.py) used the same bound draws at each exposure
+midpoint, including gravity, light time and the W84 observer position. An initial 8,192 trajectories
+per lead were extended to 65,536 to reduce sampling gaps. [Photometry](../scripts/rubin/cosmos_measure.py)
+used the archive WCS, zero point, catalogue seeing, quality mask and positive weight requirement.
+A Gaussian filter brought the effective width to 2.65 pixels sigma. A broader filter removed the
+local background. For each predicted position the comparison was the median flux there in at least
+two valid exposures from other nights. Both exposures on a search night had to be usable.
+
+[Scoring](../scripts/rubin/cosmos_score.py) used 20 comparison sets displaced north or south by
+6–60 arcsec (8,192 paths each). Standardize each nightly pair by the control median and robust scatter.
+Clip each contribution to ±5, sum, divide by the square root of usable nights and standardize against controls.
+The exploratory screen required a combined score ≥5 and at least three nights individually ≥2.
+No path passed either with or without subtraction. The 245 AU peak was dominated by January residuals
+at a position with strongly negative background-filtered flux in both exposures. A displaced control
+also scored higher. Two of the 20 displaced sets passed the subtracted screen for 185 AU.
+These scores are not significance estimates corrected for multiple trials.
+
+The coverage percentages describe masks and geometry for sampled trajectories only. The Rubin links may
+be chance alignments, and a faint or variable source, an incorrect orbit or subtraction losses could also
+explain a non-detection. The injection test below, done later the same day, measures how much of this the
+screen can rule out.
+
+**Injection completeness, 18 December 2026.** [Protocol](../scripts/rubin/plans/cosmos_injection.md),
+[`cosmos_inject.py`](../scripts/rubin/cosmos_inject.py), `injection_<lead>.json` and `injection_report.json` locally.
+Each lead got 600 fakes on independent bound orbits from its own fit, with empirical star shapes from the same CCDs,
+uniform within ±1 mag of its Rubin magnitude in the searched band. They were scored by the final aligned dense
+screen with its saved controls. The code reproduced the saved scores exactly, and linear injection matched a full
+re-filtered image to 0.01% of the fake's flux. Every fake had at least three usable nights.
+
+| Lead | Band, Rubin mag | Passed within ±0.25 mag of it | All 600 (±1 mag) | 0.5 mag fainter |
+|---|---|---:|---:|---:|
+| 315 AU | g 24.25 | 98.2% (167) | 80.8% | 64–75% |
+| 245 AU | g 24.64 | 81.1% (127) | 63.5% | 41% |
+| 231 AU | i 22.82 | 100% (163) | 100% | 100% |
+| 185 AU | i 22.32 | 100% (142) | 99.8% | 100% |
+
+**So the COSMOS non-detections are informative.** A constant-brightness body on any bound orbit from these fits,
+as bright as Rubin measured it, would have passed the screen in 81–100% of cases. The i-band 231 and 185 AU leads
+lie about a magnitude above the depth where the screen still finds every fake, so a real object matching their
+Rubin i detections is effectively excluded. The g-band leads are less certain. Their single Rubin g detections are
+at S/N 5.0–5.4, so they are probably biased bright, and completeness falls to 41–75% half a magnitude fainter. The
+most likely reading is that all four links joined unrelated alerts. Not covered: brightness variation, or a body
+outside the fit's bound orbits.
+
+**Orbit and image audit, 18 December 2026.** A [second Cartesian propagation](../scripts/rubin/cosmos_audit.py)
+of the same fitted states with shared ephemerides agreed within 0.000001″. FITS midpoints agreed
+within 0.5 ms. The nominal position fell on 46 of 48 selected CCDs. Both 21 February UTC
+predictions for 185 AU fell beyond the N5 edge. Across 3,345 reference matches the per-image
+median shift relative to Rubin was 0.07–0.12″. [Repeating the screen](../scripts/rubin/cosmos_recenter.py)
+with those shifts gave zero passing target paths. Local positions.csv gives one-based FITS
+coordinates before adding dx_px and dy_px. [Image overlays](../scripts/rubin/cosmos_locations.py)
+include these corrections.
+
+The velocity prior depends on the starting distance. [Refits](../scripts/rubin/cosmos_sensitivity.py)
+using 400 instead of 200 AU moved predictions by up to 7.6, 31.9, 19.9 and 4.8″ for
+315, 245, 231 and 185 AU respectively. Each alternative had a sampled trajectory within
+0.19″ RMS across the 12 epochs. This tests specific alternatives and leaves the full
+uncertainty of the four-detection links unresolved.
+
+### Known TNOs from Rubin alone into DECam pixels, 18 December 2026
+
+The positive control the COSMOS check lacked. Can an orbit fitted only to Rubin alerts of a *real* body place it
+in 2024–2025 DECam images, and can a blind search of that region find it? [Protocol](../scripts/rubin/plans/known_decam.md)
+(frozen before any truth or pixel was fetched), [code](../scripts/rubin/known_decam.py), outputs in
+`data/rubin/known_decam/`. Exploratory: the Rubin sky is all development. The user approved the Horizons and DECam
+downloads (3 GB cap).
+
+- **Sample:** 97 known objects (a > 30 AU) on ≥ 3 Rubin nights. All 97 three-night fits are bound.
+  76 land on public 2024–25 exposures (1,967 exposures). Their JPL Horizons W84 positions were the truth.
+- **Criterion 1 (prediction) fails.** The truth is inside the three-night bound region for 1,279 of 1,967
+  exposures (65%, threshold 90%). That is 49 of 76 objects at every epoch, 51 at one or more.
+  Median miss 158″ (90th percentile 8,575″). With all Rubin nights the misses fall to a median of 59″ (2,129″).
+- **Why (exploratory, after the result):** `rubin_backsearch.fit` starts at 200–1600 AU. The velocity prior is
+  scaled to the *starting* distance, so for a 40 AU body it is about 11× too tight. The fitted distance still
+  came out near the truth. Refitting the same three nights from 30–120 AU starts put every Horizons position
+  inside the linear 95% ellipse for 73 of 76 objects, against 43 with the far starts (exposures: 80% against 57%).
+  The median miss fell from 185″ to 108″. Of the three left, 2016 AG401 (COSMOS, 403 detections in three nights) has
+  χ²/dof 0.79 yet misses by 3.5°: a dense short arc gives a confident wrong orbit. The other two have four detections each.
+- **Lesson for the distant search:** scale the velocity prior to the fitted distance, not the start, before
+  trusting a region for anything nearer than the start.
+- **Our leads are unaffected** ([`prior_refit.py`](../scripts/rubin/prior_refit.py), `data/rubin/prior_refit.json`).
+  All five leads' original fits came from the 200 AU start, at or inside their distance, so the prior was at most
+  slightly loose. Refitting with the prior scaled to the fitted distance changed distances by ≤ 0.6% and χ² by ≤ 0.1.
+  For the four COSMOS leads, ≥ 99.77% of the new bound draws at every one of the 12 exposures fall within 1″ of a
+  searched dense draw (centre shifts ≤ 1.8″). For the 534 AU link, 99.93% fall inside the searched hull on 23 May
+  2025 and 9 August 2021 (centre shift ≤ 22″ along a 1,450″ strip). No DECam search needs rerunning for this reason.
+  The same run fixed a stale `fink_fields` import in `rubin_check.py`.
+- **Criterion 2 (blind pixel recovery) also fails.** 43 objects were tested over 67 nights: 253 CCDs, 2.49 GB
+  of the 3 GB cap. 29 objects were visible (Horizons position at S/N ≥ 5). The blind search's top candidate
+  was the real object for 9 of them (31%, threshold 80%), on 12 nights.
+
+  | Outcome (nights) | Nights | Objects | Median region (arcsec²) | Chance candidates per region |
+  |---|---:|---:|---:|---:|
+  | Recovered | 12 | 9 | 1,350 | 0.4 |
+  | Visible in the region, outranked by other candidates | 23 | 16 | 15,672 | 18.2 |
+  | Visible, but outside the predicted region | 9 | 6 | 38,901 | 10.3 |
+  | Truth not on the chosen CCDs, or masked | 19 | 14 | 10,148 | 16.7 |
+  | On the CCD but below S/N 5 | 4 | 4 | 17,423 | 1.6 |
+
+- **Region size decides it.** Among visible objects inside the region, 8 of 11 nights were recovered when the region
+  was under 3,000 arcsec², 3 of 8 at 3,000–10,000 and 1 of 16 above 10,000. In large regions the real object
+  passed the same-night and template checks, but tens of single-night residuals outranked it. Only the top 10
+  candidates were stored, so its exact rank is unknown on 16 nights. 28 of the 55 failed nights trace back to the
+  orbit: the truth was outside the region or off the CCDs it chose. That is mostly the start-distance prior above.
+- **What this means for confirming a Rubin link in DECam:** one night of recent DECam, with a static-source veto
+  from one shallower template, confirms reliably only when the region is about 3,000 arcsec² or less. Larger regions
+  need several nights scored together along each orbit (as in the COSMOS screen), proper image subtraction, or a
+  longer Rubin arc first. Our ≥ 180 AU leads were scored with the multi-night screen, which has its own measured
+  completeness (see the injection test above).
+- **Run 2: prior fixed, 18 December 2026** ([protocol](../scripts/rubin/plans/known_decam_2.md), `known_decam --run 2`,
+  `data/rubin/known_decam/v2/`). This run is exploratory, because these objects guided the fix.
+  `rubin_backsearch.fit` now refits each start with the prior scaled to its own fitted distance (`scaled=True`). The
+  COSMOS scripts pass `scaled=False` so they reproduce what was searched. Nothing else changed.
+  - **Prediction now passes:** the truth is inside the bound region for 2,198 of 2,198 exposures (77 objects), with a
+    median miss of 77″ (158″ in run 1). The price is honest regions about five times larger: median 85,900 arcsec²
+    against 16,400, and a 90th percentile of 6.8 million arcsec² (about 0.5 deg²). Three Rubin nights really do leave this
+    much uncertainty for a 40 AU body.
+  - **Pixel recovery still fails:** 7 of 14 visible objects (50%). The 3 GB cap allowed 21 of 56 objects, and 20 of
+    them overlap run 1 because CCDs already on disk cost nothing. On those 20 the two runs are identical, with 14
+    visible and 7 recovered in each. The truth was never outside the region, but it was outranked on 12 nights (ranks 2 to 945 where kept)
+    and missing from the chosen CCDs or masked on 7. By region size, 5 of 7 visible nights were recovered under 3,000 arcsec², 3 of 5
+    at 3,000–10,000 and 1 of 9 above that.
+  - **Conclusion:** the orbit is no longer the bottleneck. A single DECam night with a one-template veto cannot pick a
+    real object out of a region larger than about 3,000–10,000 arcsec². For short Rubin arcs, confirmation needs
+    several DECam nights scored together along each orbit (the COSMOS screen does this), proper subtraction, or a
+    longer Rubin arc to shrink the region first.
+- **Two-night linking, 18 December 2026** ([protocol](../scripts/rubin/plans/known_link.md),
+  [`known_link.py`](../scripts/rubin/known_link.py), `data/rubin/known_decam/link/`). Exploratory, and no downloads.
+  No object had three visible nights on disk, and run 2 regions are too large for the COSMOS screen's dense path bank. So
+  each candidate on the newer night is added to the Rubin three-night detections and the orbit refitted. Bound fits
+  adding at most χ² 11.83 predict a small ellipse on the other night. A candidate inside it, refitted in turn
+  (bound, at most χ² 16.25 added), makes a link, and the lowest-χ² link is the answer. Chance links come from
+  shifting the other night's candidates by ±90″.
+  - **Criterion missed narrowly:** the best link was correct for 11 of 15 objects visible on two nights (73%,
+    threshold 80%). The same 15 objects gave 5 recoveries with a single night (best of either run, any night).
+  - **Linking works when both detections survive the screen:** 11 of 12 objects whose true position was kept on
+    both nights were linked correctly. Regions reached 185,000 arcsec², where single nights found almost nothing.
+    In three of the four failures (2014 WL509, 2015 TP362, 2021 LD56) the single-night screen had dropped the true
+    position on one night, through the template veto or S/N below 5 in that exposure. The fourth, 2004 OS15
+    (30,000 arcsec², 80 candidates), had a correct link that was not the lowest χ².
+  - **Chance:** 0.23 control links per trial and 0.63 false links per object. Both are concentrated in the crowded
+    fields: 2004 OS15 had 14 control links in 4 trials and 2010 PU75 had 9 in 4.
+  - **Next weak point:** the per-night candidate screen, not the orbit or the linking. Losing the truth on one night
+    loses the object. A softer template veto, or proper subtraction, would address that. A third night would separate
+    the crowded-field ambiguities, but on-disk data have none, and more downloads need a new approval.
+- **Changes after freeze:** Horizons requests split into 20 epochs (long lists returned HTTP 502). Byte log locked
+  across processes so downloads could run in parallel. The 2.7 GB rule applied again to the actual CCDs: 43 of
+  55 pixel-set objects in the seeded order. The report counts only downloaded objects. Weight maps renamed to the
+  image cache's convention (`weight/<key>_<ccd>_img.fits`), and a crash near CCD edges in `near_max` fixed.
+  No scoring rule changed.
+
 ## Public Rubin alerts for a distant-object search, 14 December 2026
 
 [Public alerts began in February 2026](https://rubinobservatory.org/for-scientists/resources/early-science). The DP2 detections in Huang's release predate the stream. Rubin [detects at 5 sigma](https://prompt-products.lsst.io/processing/dia/index.html) on difference images and [filters artifacts and low-reliability detections](https://prompt-products.lsst.io/processing/filtering/index.html). Template availability limits coverage. A missing alert does not establish that a visited position was empty.
@@ -246,6 +464,223 @@ Freezing refuses to overwrite a plan and needs the protocol heading marked froze
 - **Criteria:** keep the five pass criteria as drafted.
 - **If validation fails:** stop and report. The attempt ends there. A revised method would need new, independent Rubin data, not the evaluation sky.
 - **Commit:** make one local commit of the frozen code, docs and plan file at the freeze, without pushing.
+
+### Validation of the whole-survey linker, 17 December 2026: failed (criterion 5)
+
+Run once with `survey_link run --plan scripts/rubin/plans/survey_2.json --split validation`. One worker.
+- The parity gate passed: 28 of 28 cases identical, and the GPU tests passed.
+- The plain run with 20 shuffles and the negative run finished on all 159 patches.
+- The injection step finished 5 patches, then did not complete patch 382 (RA 59.1°, Dec −49.8°). It ran about 17 minutes there without progress, while its memory grew from 1.5 to 2.4 GB. The plain run of the same patch took 6 s.
+
+**Verdict: failed on criterion 5 (every patch completes).** The user decided to stop the run at that point, before any further result was seen. The known-TNO step never ran, and recovery, brightness and known-TNO recovery were not measured. As decided at the freeze, the attempt stops here. A revised method would need new, independent Rubin data, not the evaluation sky. Real-detection links from the completed steps stay sealed in `validation/sealed/` and were not opened. Validation sky was later retired to development (see "Deep-drilling fields after survey_2"). The run log is `data/rubin/survey_link/validation_run.log`.
+
+**Likely cause** (from metadata only: patch position, visit counts and timings; no validation link was looked at):
+- Patch 382 is a Rubin deep-drilling field, with up to 96 visits on one night (median 2).
+- An injected object there leaves dozens of detections per night, while `rubin_link` assumes about one per night.
+- Each later night then offers many matches, and the linker refits every combination across up to about 20 later nights.
+
+The CPU linker does the same, so this is a property of the frozen method, not of the Metal port. Development sky had no deep-drilling field, and the synthetic timing patches had no movers in them, so development never exercised it.
+
+**For a next attempt** (on new data):
+- Merge an object's detections within a night into one tracklet, or cap the matches per night, before linking.
+- Include a deep-drilling field among the development patches, with injected objects.
+
+### Deep-drilling fields after survey_2, 17 December 2026 (exploratory)
+
+Done after the failed validation had been reported, from metadata only: visit times, footprints and observer positions. Patch positions are random and movers are synthetic. No real detection of validation or evaluation sky was linked, and `validation/sealed/` was not opened. Nothing here counts towards a pass, and survey_2 stays closed.
+
+**Where it bites.** By the most visits on one night in any one-degree cell within 2° of a patch centre (`visits.json`):
+- Development: highest 29 (patches 1516, 1413, 1515 and 1517 around RA 346–353°, Dec −8° to −11°), so development never tested a deep field.
+- Validation: COSMOS (1768, 1767, 1665; up to 361), EDFS (450, 382, 383, 451; 96–178), 11 patches at 10 or more.
+- Evaluation: COSMOS (1768, 1665), EDFS (450, 382, 381), a field near RA 187°, Dec +6° to +10° (1984, 1882, 1881; 140), 21 patches at 10 or more.
+
+Patches are split by cell, so 382 and 1768 each have cells in validation and evaluation. Validation would have reached COSMOS after 382, and evaluation has the same fields. Any next method has to handle them.
+
+**Cause, from the code.** `rubin_link.link` tries every combination of matches on the later nights: (matches + 1) options per night, multiplied over up to 6 later nights. The Metal `_best_late` ranks combinations, but above 4 M it falls back to the plain loop. One synthetic mover in patch 382 leaves up to 78 detections on one night. That is about 79⁶ ≈ 2×10¹¹ fits per seed, and each seed is also found once per choice of early-night detection.
+
+**A fix: merge each night's repeats before linking** ([`night_merge.py`](../scripts/rubin/night_merge.py)). Detections of one night from different visits are joined when they lie within 1.5″ + 34″/day × |Δt| of each other (friends of friends; 34″/day is the linker's own 180–2000 AU motion cap). Detections of one visit are never joined. Each group keeps one detection, the one at its median time. `rubin_link.py`, `rubin_link_gpu.py` and `survey_link.py` are unchanged.
+
+**Synthetic test** ([`ddf_bench.py`](../scripts/rubin/ddf_bench.py), `data/rubin/survey_link/ddf_bench/`, Metal). The background is the patch's real candidate times at random positions (as `survey_bench.py`). On top are 4 bound movers each at 180, 500 and 2000 AU, kept at 70% of covering visits, with 0.1″ noise. Four nights:
+
+| Patch | Detections | Most per object per night | Merged | Unmerged |
+|---|---|---|---|---|
+| 382 (EDFS) | 169,143 | 78 | 2.2 s, 12/12 recovered, 0 mixed, 0 chance | did not finish in 600 s (stopped) |
+| 450 (EDFS) | 74,368 | 122 | 1.9 s, 12/12, 0 mixed, 0 chance | not run |
+| 1768 (COSMOS) | 1,012,312 | 265 | 17.8 s (13.9 s of it merging), 12/12, 2 mixed, 2 chance | not run |
+
+"Chance" means a four-night link made only of random background. At COSMOS density, random background alone gives chance links with or without merging (1 in the earlier `survey_bench` run at full density). Two such links in one patch would already break criterion 3's 0.5 per 1,000 deg². Deep fields probably need their own handling as well: a stricter fit cut there, or leaving them out of the searched area, decided on development sky.
+
+**Merging changes ordinary sky too.** On the development patches it removes 49% of injected detections (the usual same-night pairs) and 5.5% of real ones. It is therefore a method change, not a speed fix. Recovery, mixing and chance rates must be measured again on development sky before any freeze.
+
+**Path to a new attempt** (the user's decisions at the survey_2 freeze still stand):
+1. Development: add `night_merge` to a new runner beside `survey_link.py`. Run it on the old development sky plus the retired validation sky (below), with injections and shuffles, and rerun the development dry run. Done: see "Merged-night development run" below.
+2. Data: validation and evaluation need new, independent Rubin alerts, from nights after the current export. That is a new Fink export and needs the user's approval of its scope and size.
+3. Freeze a new plan, then validate and evaluate once each, as before.
+
+**Validation sky retired to development** (the user's decision, 17 December 2026, after the survey_2 failure had been reported). The 159 survey_2 validation patches (573.5 deg² searched, `patches_validation.json`) join the 65 development patches as development sky for the next attempt. Their deep fields (COSMOS 1768, 1767, 1665; EDFS 382, 383, 450, 451) serve step 1. Real links may now be formed and looked at there. `validation/` stays as survey_2 left it, the record of that failed attempt. Its `sealed/` folder needs no further protection, but survey_2 is never scored from it. Evaluation sky (114 patches) is unchanged: still unused, and not for the revised method. A new attempt validates and evaluates on new Rubin nights only (step 2).
+
+### Merged-night development run, 17 December 2026 (exploratory)
+
+Step 1 of the path above. [`survey_merge.py`](../scripts/rubin/survey_merge.py) runs survey_link's four steps and five criteria with `night_merge` on every patch: plain with 20 shuffles, negatives, 600 injections per distance and known TNOs. The sky is development plus the retired validation sky: 175 patches, 825.4 deg² searched. The evaluation split is never read. Injections are a fresh draw (seed split 3). Outputs are in `data/rubin/survey_link/merge_dev/` (`verdict_dry_run.json`, `run.log`). Metal, one process.
+
+**Dry run of the five criteria: four pass, recovery fails by two objects.**
+
+| Criterion | Result |
+|---|---|
+| 1. Recovery and mixing | 180 AU 144/156 (92.3%), 250 AU 166/181 (91.7%), 500 AU 154/171 (90.1%), **1000 AU 149/167 (89.2%)**, 2000 AU 163/178 (91.6%); 0 mixed. Fails: 1000 AU needs 151. |
+| 2. Brightness rule | injected 100%, known 95.8% (23 of 24) |
+| 3. Chance links | shuffles 0 per run, negatives 0 |
+| 4. Known TNOs | 24 of 26 (92.3%); three nights 54 of 59, 3 mixed |
+| 5. Every patch completes | yes, all deep fields included |
+
+Real alerts gave 0 four-night links and 91 three-night links. The whole run took about 7 minutes. Linking with injections took 21 s, the deep fields 1.5–3.8 s each. The slowest patch was COSMOS 1768 in the known-TNO step (25–180 AU, 181 s).
+
+**Merging does not change recovery on ordinary sky.** The same injections were run without merging (`survey_merge.py run --no-merge`, `nomerge_dev/`) on 166 patches without deep cadence. Merged and unmerged runs recovered exactly the same objects: 906 at four nights and 1,708 at three, with none gained, none lost and no mixed links. The 1000 AU shortfall therefore does not come from merging. It comes from the six-night early window (below). The first draw on the old development sky gave 94.9% at 1000 AU. On its old-development part, this draw gives 43 of 49.
+
+**Deep cadence reaches neighbouring patches.** Unmerged, patch 1664 (RA 146.8°, Dec −0.8°) hung like 382, its memory growing past 2 GB, and was stopped. Its centre is 4.6° from COSMOS, and no cell within 2° of the centre has 30 visits a night, but its corner does. It is left out of the comparison above. With merging it finished normally.
+
+**Watch: the near-band merge in COSMOS.** At 250″/day the 25–180 AU merge reduced patch 1768 from 461,769 to 184,516 detections. It joins unrelated alerts there, and it gave 5,741 three-night and 15 four-night links. The known-TNO criterion still passed, but a known object passing through COSMOS could be merged into the background.
+
+**S/N-scaled astrometric error: no change.** [`rubin_link_snr.py`](../scripts/rubin/rubin_link_snr.py) is `rubin_link_gpu.link` with a sigma for each detection: max(0.14″, the visit's sigma × S/N / the detection's S/N), for real and injected detections alike. It changes the fit, its χ² cut, and the closed-form χ² used for seed thinning and late-night ranking. All gates are unchanged. With every sigma at 0.14″ its links equal `rubin_link_gpu`'s ([`test_rubin_link_snr.py`](../scripts/rubin/test_rubin_link_snr.py), in the GPU tests). The injection step was rerun with it (`survey_merge.py run --sigma snr`, `merge_snr_dev/`). About 10% of detections (295,042 of 2,815,336) got a sigma above 0.14″. Recovered objects were identical, patch by patch, on all 175 patches: 1,007 at four nights and 1,822 at three, with none gained or lost and no mixed links. The visits' median sigma × S/N is 0.66″, so a typical S/N 5 detection has about 0.13″ per axis, under the 0.14″ already used. The earlier explanation of the misses (0.3″ errors at S/N 5) does not hold for the injections.
+
+**The misses come from the six-night early window.** `fink_fields.windows` (frozen) takes, from each night, the first 6 nights of the patch within 20 days as early nights, and needs 4 of the object's nights among them to seed a four-night link. The eligibility test counts the object's own nights in 20 days. Where the patch has more nights than that, an object's 4 nights can spread over more than 6 patch nights. Of the 77 eligible injected objects missed at four nights (all distances), 66 have at most 3 of their nights in any 6-night early window of their nearest patch. Of 300 recovered objects, 3 do. 76 of the 77 are found as three-night links. A wider early window is a method change, with its own cost and chance rate. It is tried below.
+
+**Wider early window: every night within 20 days** (`survey_merge.py run --window all`, `merge_win_dev/`). `windows_all` puts every night within 20 days of a window's first night into the early window, with no cap of 6. Each window tries only the night subsets that start at its first night (`rubin_link_snr.link(anchored=True)`, sigma 0.14″ for all), so each subset is tried once. Deep fields hold up to 15 patch nights within 20 days, and most patches 9 or fewer. Same injections, merged nights:
+
+| Distance | 180 AU | 250 AU | 500 AU | 1000 AU | 2000 AU |
+|---|---|---|---|---|---|
+| 6-night window | 144/156 (92.3%) | 166/181 (91.7%) | 154/171 (90.1%) | 149/167 (89.2%) | 163/178 (91.6%) |
+| Wider window | 156/156 (100%) | 181/181 (100%) | 171/171 (100%) | 167/167 (100%) | 178/178 (100%) |
+
+Patch by patch, the wider window gains 117 objects at four nights and loses none. Mixed links: 0. Shuffles: 0 links kept per run. Negatives: 0. Real alerts: 1 four-night link and 304 three-night links (91 with six nights). Runtime: plain with 20 shuffles 255 s (100 s before; COSMOS 66 s against 14 s), injections 51 s (21 s).
+
+**Injected objects against known TNOs** (`merge_dev/figures/`). Known-TNO four-night links fit with a median χ²/dof of 0.58 at median S/N 17. Injected links fit with 0.21 at S/N 9. Every link of either kind is under the cut of 4. The difference is not noise: see "Known TNOs against distance" below, where the known objects' own scatter over 20 days matches the injected noise.
+
+**Harder injection set** (`survey_merge.py run --step inj600h`, `fakes600_hard.json`, `score_inj600h.json`). The same objects with what the injections skipped put back:
+- Positional noise doubled.
+- Detections dropped that Rubin's association (1″ assumed) would have joined to a multi-night diaObject, which the one-night filter then removes. 505 of 31,879 are an object's own detections on different nights within 1″ of each other, nearly all at 1000–2000 AU near their stationary points. 5 lie within 1″ of a real multi-night diaObject.
+
+Four-night recovery among objects still eligible:
+
+| Distance | 180 AU | 250 AU | 500 AU | 1000 AU | 2000 AU |
+|---|---|---|---|---|---|
+| Eligible before → after | 156 → 156 | 181 → 181 | 171 → 171 | 167 → 163 | 178 → 155 |
+| 6-night window | 141 (90.4%) | 163 (90.1%) | 154 (90.1%) | 144 (88.3%) | 144 (92.9%) |
+| Wider window | 153 (98.1%) | 178 (98.3%) | 171 (100%) | 162 (99.4%) | 155 (100%) |
+
+One mixed link in each run (0.1%). The brightness rule kept every recovered link. Three objects each at 180 and 250 AU are lost to the doubled noise against the fixed 0.14″. The association rule makes 23 of 178 eligible objects at 2000 AU (13%) and 4 of 167 at 1000 AU unfindable before linking. Criterion 1 does not see that loss, because it counts only eligible objects. It comes from the one-night filter, not the linker.
+
+**Real astrometric scatter, from repeat sources** (development plus retired validation sky). The sources are real multi-night diaObjects that are not solar-system objects and have at least 5 detections. Each detection's offset is taken from its object's mean position, per axis, corrected for the mean's own error and clipped at 5″. 3.2 M detections:
+
+| S/N | 5–6 | 6–8 | 8–12 | 12–20 | 20–40 | 40–100 |
+|---|---|---|---|---|---|---|
+| Measured rms per axis | 0.198″ | 0.143″ | 0.091″ | 0.068″ | 0.057″ | 0.051″ |
+| Injected (visit median 0.66″ / S/N) | about 0.12″ | 0.09″ | 0.066″ | 0.041″ | 0.022″ | 0.01″ |
+
+This scatter is about 1.4–1.6 times the injected noise at S/N 5–12, with a floor near 0.05″ at high S/N. Movers scatter less than these sources (next section), so this is an upper bound. The doubled noise of the harder set is above it at the faint end. At S/N 5–6, real errors (0.2″) exceed the fit's fixed 0.14″. The sample includes variables and some mis-associations, so it is an upper estimate. The `raErr` and `decErr` reported on these rows are far smaller than the scatter and are not usable as given.
+
+**Known TNOs are not a clean noise yardstick.** Their χ²/dof rises with semi-major axis (Spearman 0.48, p = 0.02) but not with arc length (0.04). Their fits use the 25–180 AU settings, and the brightest have the worst fits: 2008 OG19, at S/N 84, has χ²/dof 2.33. Both point to model error and the error floor, not noise. No known object beyond 180 AU is in the export, so the 180–2000 AU linker has no real-object test. Injection realism carries that test.
+
+**Known TNOs against distance, extended to 180–2000 AU** ([`known_trends.py`](../scripts/rubin/known_trends.py), `merge_dev/known_trends.json`, `figures/known_trends.png`). 59 known TNOs with at least 3 nights. Each object's best 20-day window is fitted with the linker's model (no prior, no cuts), giving its distance (29–61 AU) and its scatter about the fit.
+- **Astrometry.** The scatter over 20 days, corrected for the 5 fitted parameters, is 1.13 times the injected noise (0.66″ / S/N) at the same S/N (median; middle half 0.81–1.67). It shows no trend with distance (Spearman 0.01). Injected noise is therefore about right for movers, and the doubled noise of the harder set is conservative. The higher χ² of known links in the linker (median 0.58 against 0.21) comes from their longer arcs and the 25–180 AU settings, not from noise. Curvature from solar gravity falls as 1/distance², so it is negligible beyond 180 AU.
+- **Motion.** Sky motion × distance is 790, 1,640 and 2,690 ″·AU/day at the 10th, 50th and 90th percentiles. Extended as 1/distance, the median is 9.1″/day at 180 AU, 1.6 at 1000 AU and 0.8 at 2000 AU.
+- **Rubin joining nights.** Each known TNO was moved outward by scaling its own sky track by its distance over the new distance, keeping its real detection times. No eligible object (0 of 26) loses eligibility to the 1″ association out to 1000 AU. At 2000 AU, 6 of 26 do (23%). Injections gave 4 of 167 at 1000 AU and 23 of 178 (13%) at 2000 AU.
+- **Brightness.** Magnitude scatter beyond the errors (rotation, colour) is 0.05–0.09 (median by H half), below the rule's 0.15, with no trend in H. r − i is 0.10, 0.34 and 0.47 at the 10th, 50th and 90th percentiles (37 objects with both bands, no g detections), against the rule's 0.30 and the injections' spread of 0.1.
+- **Size.** At r = 24.5, opposition and albedo 0.3, Rubin single visits reach 1,000 km bodies to about 180 AU, Pluto-sized to 280 AU, Earth-sized to 645 AU and Neptune-sized to 1,270 AU. Beyond about 500 AU the targets are planets, not TNOs. Their colours (methane absorption in i and z for an ice giant) can be far from the TNO colours the brightness rule assumes. The colour tests below explore that possibility.
+
+**Audit rerun, 18 December 2026 (development only).** The fast Metal run in
+`data/rubin/survey_link/merge_win_audit_dev/` reproduced the links and shuffle identities in all 772 comparable
+patch files (175 each for positives, negatives, standard and harder injections, 72 for known TNOs). The standard
+set recovered all 853 eligible objects of 3,000 injected. The harder set recovered **819 of 826** with one mixed
+link. The previous summary incorrectly reported 824 of 828. The five development criteria passed. This does
+not change the failed survey_2 validation. The development runner now rejects unsupported CPU modes before
+loading data and propagates linker errors. `same` checks both file lists, links, shuffle counts and detection IDs.
+
+**Planet-like colours.** [The revised simulation](../scripts/rubin/planet_injections.py) replayed the same
+3,000 objects and reproduced all 31,879 original TNO detections. It applies each colour model to every retained
+visit opportunity before the S/N 5 threshold, scales noise with that model's S/N and repeats association filtering.
+Shared detections use paired noise. The older experiment could only remove TNO detections. It missed 2,625
+ice-giant, 803 neutral and 5,029 red detections before association. Its saved results remain available for comparison.
+Spectra use 0.05 mag scatter per band. Ice-giant offsets from r in g, i and z are −0.20, +1.13 and +2.16 mag,
+uncertain by roughly 0.5 mag. These are exploratory assumptions.
+
+| Model | Detections after association | Eligible of 3,000 | Clean recoveries | Mixed links | Kept by current rule | Kept per band |
+|---|---:|---:|---:|---:|---:|---:|
+| TNO, harder | 31,369 | 826 | 819 | 1 | 819 | 819 |
+| Red | 35,147 | 970 | 964 | 1 | 961 | 964 |
+| Neutral | 28,195 | 703 | 695 | 0 | 695 | 695 |
+| Ice giant | 12,917 | 78 | 77 | 1 | 13 | 77 |
+
+Ice-giant eligibility rose from 64 to 78. Only 2.6% of simulated ice giants qualified on this sky with these
+magnitudes and cadence. The single eligible miss was at 500 AU. The high conditional recovery therefore
+does not imply broad survey sensitivity.
+
+**Brightness scan** ([code](../scripts/rubin/brightness_scan.py), `merge_win_audit_dev/brightness_scan.json`).
+Each rule uses the same wider-window variant, with one best clean four-night link per eligible recovered object.
+Previously the scan counted repeated links, used a six-night three-night-minimum known sample and inferred
+four-night negatives from the three-night search. Both negative controls now use their own search.
+τ is the allowed scatter about TNO colours. At infinity only within-band scatter matters.
+
+| τ (mag) | 0 (current) | 0.5 | 1 | 2 | ∞ (per band) |
+|---|---:|---:|---:|---:|---:|
+| Shuffle links per run, 4+ nights | 0 | 0.05 | 0.05 | 0.05 | 0.05 |
+| Shuffle links per run, 3+ nights | 165.4 | 220 | 228.75 | 231.75 | 229.25 |
+| Negatives kept, 4+ / 3+ nights | 0 / 98 | 0 / 98 | 0 / 98 | 0 / 98 | 0 / 98 |
+| Real links, 4+ / 3+ nights | 0 / 169 | 1 / 253 | 1 / 263 | 1 / 266 | 0 / 265 |
+| Standard / harder TNOs | 853 / 819 | 853 / 819 | 853 / 819 | 853 / 819 | 853 / 819 |
+| Ice giants (77) | 13 | 77 | 77 | 77 | 77 |
+| Neutral / red | 695 / 961 | 695 / 964 | 695 / 964 | 695 / 964 | 695 / 964 |
+| Known TNOs (26) | 25 | 25 | 25 | 25 | 25 |
+
+The per-band rule kept all recovered planet models. It admitted one four-night shuffle link in 20 runs,
+or 0.061 per 1,000 deg², and no four-night negative links. A link with no repeated band passes automatically.
+
+- **The one real four-night link is most likely chance.** It sits in COSMOS (RA 148.5°, Dec +2.55°) at a fitted 243 AU, with χ² 14.4 and 13 merged members. Its two r magnitudes are 0.83 mag apart, and one detection has reliability 0.13. The current rule rejects it (p 0.0003), τ = 0.5–2 keep it just above P_MIN, and the per-band rule rejects it (p 0.0004). It is on development sky, so it is a lead only.
+
+**Wider-window dry run, complete** (`merge_win_dev/verdict_dry_run.json`). All five criteria pass on development sky: recovery 100% at every distance with no mixed links, brightness rule 100% injected and 96.2% known, 0 chance links (shuffles and negatives), known TNOs 26 of 26 (24 of 26 with the six-night window), every patch complete. Real links: 1 four-night (the COSMOS link above, rejected by the brightness rule) and 304 three-night. This is a development dry run, not a validation. Run time: pos 255 s, injections 51 s, and the known step 3,397 s on COSMOS patch 1768 alone (181 s with the six-night window). The COSMOS run shared the machine with other jobs for part of that time.
+
+**GPU chi-square for seed thinning** ([`rubin_chi_gpu.py`](../scripts/rubin/rubin_chi_gpu.py), [`rubin_chi_metal.metal`](../scripts/rubin/rubin_chi_metal.metal), [`chi_parity.py`](../scripts/rubin/chi_parity.py)). A 4-minute profile of COSMOS's known step: 56% in the NumPy χ² that thins seed combinations, 18% in 521,000 seed fits, 16% in neighbour-search packing and pair setup. The thinning now runs on Metal in float32, in a stable form (relative to the first point, shifted by g0 × parallax, explicit residuals). A row is decided on the GPU only if its χ² is more than 1% + 0.05 from the cut and c/pp > 1e-5. Every other row is rechecked by the float64 NumPy code, so the keep/drop decisions are the same. Measured float32 error on 140 million COSMOS rows: at most 0.31% of χ², with no row below c/pp 1e-5. Checks:
+- `test_rubin_chi_gpu.py`: χ² within a third of the margin, identical decisions, identical links with sigma per detection.
+- Real patches, wider window: identical links and shuffle results on the six slowest pos patches (382, 383, 451, 1665, 1767, 1768), whose times were unchanged (20–85 s; 0.2–2.7 million rows each).
+- COSMOS 1768 known step: identical links, **796 s instead of 3,397 s** (8.7 billion rows, 2.7% rechecked on the CPU).
+
+**Fit screen on the GPU** (18 December). On COSMOS, 93% of seed fits failed (858,000 of 927,000 in 3 minutes), almost all on the distance band or velocity cut. The same Metal kernel now also returns each seed's distance (g), its variance, its velocity and the velocity covariance trace. A seed is skipped only when a cut of the exact fit fails by more than 2% of the quantities compared. Every other seed gets the exact float64 fit. Measured on 806,000 COSMOS seeds: 91% skipped, and none of the skipped seeds checked fits exactly. The largest float32 errors were 0.08% (g, relative to g plus its 2.5σ pad), 0.4% (velocity) and 0.58% (χ²), so the χ² margin was raised from 1% to 2%. Batches under 20,000 rows (thinning) or 2,000 seeds (fit screen) stay in NumPy, because a GPU call has a fixed cost. Either path gives the same decisions.
+
+**Full development dry run with the GPU** (`merge_win_gpu_dev`, compared with `survey_merge same`). Every patch of every step gives the same links and shuffle counts as the NumPy run `merge_win_dev`, including the harder set and the three planet colour sets. The verdict passes all five criteria, as before.
+
+| Step | NumPy (s) | GPU (s) |
+|---|---|---|
+| pos (20 shuffles) | 286 | 256 |
+| neg | 1 | 1 |
+| inj600 | 51 | 50 |
+| known | 3,557 | 828 |
+| harder set, ice giant, neutral, red | 52, 30, 47, 51 | 48, 27, 42, 45 |
+
+COSMOS patch 1768 alone: 3,397 s → 780 s. A new 4-minute profile of it: the neighbour search takes 85 s, about half of which is Python building the night grid on every call, plus 35 s of sorting. Then come survey_merge's link de-duplication loop (26 s), the seed loop (20 s) and the remaining exact fits (32 s, mostly seeds the screen can't rule out). Caching each night's grid is the next easy gain. A C++ port of the rest would speed up deep patches by perhaps 3–5× (an estimate from the profile, not measured), but deep-field run time is set by the number of night combinations.
+
+**Ordered neighbour search on the GPU** (18 December, [`rubin_chi_gpu.gpu_balls`](../scripts/rubin/rubin_chi_gpu.py)). The night grids were already cached (0.1 s of 150 s on COSMOS). The cost was the result: 311 million queries found 1.5 billion nearby detections in 150 s. The CPU then checked each against the exact radius in float64 and sorted them all (51 s of the 150 s). A new two-pass kernel counts each query's matches, then writes them already in order. A point within 0.02″ of the radius in float32 comes back flagged, and only those are cut in float64. The results equal `rubin_link_gpu.gpu_balls` (test with points placed exactly on the radius). A full rerun of every development step (`merge_win_gpu_dev`) gave the same links and shuffle counts as the NumPy run on every patch, and the verdict still passes. Known step: 525 s (828 s before this change, 3,557 s with NumPy); COSMOS alone 474 s (780 s, 3,397 s). Other steps: pos 278 s, inj600 57 s, neg 3 s, slightly slower than before only because the golden recording and check shared the machine. The five-criteria run now takes about 14 minutes (19 before, 65 with NumPy).
+
+**Seed pre-check for small batches, and reuse within a window** (18 December, [`rubin_link_snr.py`](../scripts/rubin/rubin_link_snr.py), [`rubin_chi_gpu.py`](../scripts/rubin/rubin_chi_gpu.py)). A new profile of COSMOS's known step (150 s) showed 400,000 exact seed fits (34 s) and the outer-night pair search (22 s) on top. Ordinary shuffle patches spent most of their time in Python overhead across about 140,000 small pair searches.
+- **Fit pre-check in float64.** The GPU fit screen only ran on batches of at least 2,000 seeds, and most batches are smaller. Those now get the same pre-check in NumPy float64 (`fit_quantities64`, `surely_unfit(cpu=True)`), with a margin of 1 part in 10⁶ instead of 2%. Every seed that could pass still gets the exact fit.
+- **Reuse within a window.** Every subset of nights that starts at the window's first night was searched separately, so the same outer-night pair and the same middle night were searched again for every subset that shared them. `link` now works through the subsets grouped by their outer nights, and `seeds_w` keeps that pair's candidates and each middle night's matches for the group. The seeds are then entered in the original subset order, so ties resolve as before.
+- **Checks.** The 10 GPU tests pass. `test_ordered_balls_equal_gpu_balls` took 4 minutes, because its "exactly on the radius" queries used far-off points whose radius covered a whole night. Those queries now use nearby points, and the tests take 3 s. `golden check` gave the same result for every stage call and patch, in 73 s (128 s before). The full rerun of every development step (`merge_win_gpu_dev`) gave the same links and shuffle counts as the NumPy run on every patch, and the verdict still passes all five criteria.
+
+| Step | NumPy (s) | GPU, ordered search (s) | Now (s) |
+|---|---|---|---|
+| pos (20 shuffles) | 286 | 278 | 178 |
+| neg | 1 | 3 | 3 |
+| inj600 | 51 | 57 | 48 |
+| known | 3,557 | 525 | 200 |
+| COSMOS 1768, known | 3,397 | 474 | 163 |
+| harder set, ice giant, neutral, red | 52, 30, 47, 51 | 51, 30, 47, 48 | 44, 22, 39, 41 |
+
+The five-criteria run (pos, neg, inj600, known, verdict) now takes about 7 minutes (14 with the ordered search alone, 65 with NumPy). The negative step's 3 s is mostly fixed start-up cost.
+
+**Golden reference set for checking new versions** ([`golden.py`](../scripts/rubin/golden.py), `data/rubin/survey_link/golden/`, read-only with a checksum manifest). The set contains 17 fast cases and one slow case (COSMOS known TNOs). It spans typical, busy and deep-drilling patches across the positive, negative, injection, known-object and original ice-giant runs. For each it holds the patch's exact input rows, the reference output of the NumPy run `merge_win_dev`, and (except COSMOS) sampled calls of each stage with their outputs: night merge, neighbour search, χ² thinning, seed fits, late-night choice, and the seeds whose fit passes. Recording reruns each patch and stops if it differs from the reference.
+- **Use:** after a change meant to keep results identical (a speed-up), run `golden check --stages` (8 s; names the stage that changed), then `golden check` (stages plus 16 whole patches, 73 s), then `--slow` to add COSMOS (about 3 min more). The first check, on the current code with the GPU thinning, fit screen and ordered search, gave the same result for every recorded stage call and every patch. Times were measured while another run shared the GPU. The set is 117 MB.
+- **Limits:** it covers 17 patches and samples of stage calls. Before a version goes into a frozen plan, still run the full dry run and `survey_merge same` once. A change meant to alter results (brightness rule, window) will differ by design, and still needs the dry run and verdict. If such a change is adopted, record a new golden set: `record` refuses to overwrite the existing one.
+
+Not decided: whether to adopt the wider window, how to keep slow 2000 AU objects through the one-night filter, the near-band merge, the brightness rule's colour allowance (per band looks best so far), and the new Rubin nights for validation and evaluation.
 
 ### Whole-survey linking development, 17 December 2026 (exploratory)
 

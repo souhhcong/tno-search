@@ -28,7 +28,7 @@ PRODUCTS = {"image": "ooi", "dqmask": "ood", "wtmap": "oow"}
 
 
 def detections(entry):
-    from scripts import fink_fields as ff
+    from scripts.rubin import fink_fields as ff
     from scripts.rubin.rubin_backsearch import Detection
 
     rows = {str(x["r:diaSourceId"]): x for x in ff.load(entry["field"])}

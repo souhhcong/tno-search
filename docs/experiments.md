@@ -10,7 +10,7 @@ For v18 use `V10_DEVICE=metal .venv/bin/python -B scripts/decam_multi_season/v18
 
 The [development register](../scripts/decam_multi_season/development.json) also lists retired tiles from [Evaluation 2](evaluation.md). Record a used tile there before diagnosing a failure or tuning on it. Retain the original result. Never return a development tile to the independent pool.
 
-For an exact optimization compare the previous and new code on identical development inputs spanning affected regimes. Record hardware, timing, map and score differences, candidates and final decisions in [speed](speed.md). Exact parity permits a timing claim without another holdout. Any change in scientific outputs follows the detector protocol. Keep the production approval gate.
+For an exact optimization of the v17 night search, use the [speed-parity set](speed.md#speed-parity-set). `parity_set.py check --quick` checks three rounds while you iterate. A full `check` covers all 15 rounds and must pass before a speed claim. It runs only the new code against saved reference fingerprints, so no fresh sky or v10 run is needed. After a deliberate change to scientific outputs, record a new reference only once the change has passed the detector protocol. For other code, compare the previous and new code on identical development inputs spanning affected regimes. Record hardware, timing, map and score differences, candidates and final decisions in [speed](speed.md). Exact parity permits a timing claim without another holdout. Any change in scientific outputs follows the detector protocol. Keep the production approval gate.
 
 ## Test a finished change
 

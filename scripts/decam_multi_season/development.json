@@ -1,5 +1,11 @@
 {
   "e1_t-04+02": "Original five-season tuning tile",
   "s1_t+00+02": "Evaluation 2 single-season parity diagnosis",
-  "e1_t+03-02": "Evaluation 2 corrected-layer diagnosis"
+  "e1_t+03-02": "Evaluation 2 corrected-layer diagnosis",
+  "e1_t+04+00": "Evaluation 3 tile, now in the speed-parity set (parity_set.json)",
+  "e1_t+01+02": "Evaluation 3 tile, now in the speed-parity set (parity_set.json)",
+  "c3_t+03-03": "Evaluation 3 tile, now in the speed-parity set (parity_set.json)",
+  "x2_t-03+01": "Evaluation 3 tile, now in the speed-parity set (parity_set.json)",
+  "x1_t+01+01": "Evaluation 3 tile, now in the speed-parity set (parity_set.json)",
+  "e1_t-02+02": "Validation 5 tile (v18), its saved results used for the v18 loss breakdown, 16 December 2026"
 }

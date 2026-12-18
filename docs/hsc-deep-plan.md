@@ -246,6 +246,59 @@ Read from the papers' arXiv full texts. Computed by `scripts/planet_x2/x2_exclus
 - **Single exposures:** most archive nights are one or two exposures of 60–90 s, so a field's depth is about one exposure's depth in V.
 - **Correction:** the earlier guess of "stacked to ~24" was too deep by about 0.5 mag. The covered area is larger than assumed (89% of the chance with ≥ 3 nights), so the totals barely change.
 
+### Next DECam fields to search for Planet X2 (16 December 2026)
+
+`scripts/planet_x2/next_fields.py` → `data/planet_x2/band_coverage/next_fields.{csv,json,png}`. It uses public exposure records only and reads no images. The band is our model, not the paper's.
+
+**The set:** 82 fields of 3 deg², listed in `next_fields.csv` with the best Planet X2 chance per GB first.
+- **Chance:** together they hold **3.1%** of the chance that Planet X2 is there, findable and missed by earlier searches.
+- **Data:** about **4.5 TB** inside the fields. With the 0.3° margin a search needs for motion, it is about 9.3 TB, more than Drive holds ([fetching with Colab](data.md#new-fields-straight-to-drive-with-colab)).
+- **Names:** ecliptic longitude and latitude, so `f246+01` is λ 246°, β +1°.
+
+**First 10:** 0.37% of the chance in 231 GB.
+
+| # | Field | RA, Dec | β | b | Depth V (without VR) | Nights (seasons) | Exposures a night | GB | Main programmes |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | f246+01 | 244.86, −20.23 | +1.2 | +20.9 | 24.49 (23.15) | 13 (3) | 3 | 19 | 2013B-0536, 2020B-0907, DELVE |
+| 2 | f217−01 | 213.77, −14.98 | −1.4 | +43.3 | 24.40 (23.39) | 24 (6) | 2 | 30 | 2013B-0536, 2024A-155979, 2019A-0272 |
+| 3 | f246−01 | 244.21, −22.26 | −0.9 | +20.0 | 24.14 (22.77) | 12 (3) | 3 | 27 | 2013B-0536, 2020B-0907, 2018A-0059 |
+| 4 | f183−01 | 182.52, −1.82 | −0.7 | +59.4 | 23.97 (23.90) | 25 (5) | 2 | 21 | DECaLS, 2021A-0148, 2016A-0189 |
+| 5 | f345−01 | 347.07, −6.93 | −1.3 | −58.3 | 23.93 (23.93) | 19 (3) | 2 | 20 | 2019B-1010, DECaLS, 2025A-729671 |
+| 6 | f157−02 | 158.32, +7.32 | −1.7 | +51.7 | 23.61 (23.61) | 28 (3) | 2 | 21 | DECaLS, 2017A-0298, 2021A-0275 |
+| 7 | f199−02 | 197.21, −8.94 | −1.5 | +53.7 | 23.99 (23.69) | 17 (4) | 2 | 20 | 2013A-0724, 2013B-0536, DECaLS |
+| 8 | f240−05 | 236.85, −24.76 | −4.7 | +23.0 | 24.51 (23.54) | 15 (3) | 4 | 19 | 2013B-0536, 2019A-0060, 2014A-0035 |
+| 9 | f245−03 | 243.03, −23.67 | −2.5 | +19.8 | 24.25 (24.00) | 14 (4) | 3.5 | 29 | 2013B-0536, 2018A-0059, 2025A-593334 |
+| 10 | f225+01 | 222.81, −15.20 | +1.2 | +38.7 | 24.30 (23.56) | 23 (4) | 2 | 25 | 2013B-0536, 2014A-0283, DELVE |
+
+Depth, nights and exposures a night are medians over the field.
+
+**How the fields were chosen:**
+- **VR included:** the depth section above left out the wide VR filter.
+  - VR adds 35,790 exposures in the band, mostly from the 40 s programme 2013B-0536 and from DEEP (2019A-0337).
+  - VR's colour offset to V is assumed equal to r's. It has not been measured.
+  - In the calibrated regime, VR raises the findable share from 13.1% to 18.5%.
+- **Calibrated regime only:** ≥ 9 nights in seasons of ≥ 3 nights, with a median of ≥ 2 exposures a night. Seasons are split at gaps over 120 days.
+  - The calibration tiles had 9–27 nights of 3–4 exposures.
+  - This regime covers 2,362 deg² and holds 23% of Planet X2's chance. Of that, 18.5% is findable and 15.6% is new.
+- **Depth:** the calibrated rule, the median night's stack, over those nights. The per-point code reproduces `decam_stack_depth_points.csv` exactly (`next_fields.py --check`).
+- **Earlier searches removed:**
+  - The Pan-STARRS1/ZTF swath, to V 21.0.
+  - DES's own search, to V 23.76 (r 23.8) wherever DES has ≥ 7 nights. This removes 6.1% of the chance and touches one field.
+- **Galactic plane left out:** |b| < 15°. The detector was tuned and calibrated only at |b| > 40°.
+- **Order:** greedy on new chance per GB. Each field holds ≥ 60% of the best field's chance and overlaps earlier picks by ≤ 10%.
+- **GB:** overlapping exposures in the usable seasons, weighted by overlap, at 62 CCDs × 5.5 MB (image and mask as stored here).
+
+**What this means:**
+- **Each field is a long shot:** 0.030–0.051% each. The chance per field differs by less than 2×, so data volume sets the order.
+- **Whole calibrated sky:** outside the plane it holds 12.8% of the chance and needs about 29 TB.
+- **The 57% above:** most of it lies in fields with one exposure a night, which is outside the calibration, as noted there. Requiring two or more exposures a night leaves 15.6%.
+
+**Before any search:**
+- **The detector is untested on these fields:** they mix programmes, filters and cadences unlike the DES SN fields; VR is a median 34% of each field's exposures. A claim needs the usual validation with ≥ 600 raw-image fakes per tile.
+- **Denser stars:** 12 of the 82 fields lie at |b| 15–25°. That includes 4 of the first 10 (1, 3, 8 and 9), on the Scorpius side at l ≈ 350–360°.
+- **Searches by the data's own teams:** 15 fields include DEEP images, which DEEP searched for TNOs. DEEP has not published its completeness for a slow object at 200–800 AU, so nothing is removed for it.
+- **Approval:** downloads and a production run need approval ([rules](../AGENTS.md)).
+
 ### HSC bright-mode run stopped (16 December 2026, 11:45)
 
 Paused at 11:40, then stopped on the user's request.
@@ -257,3 +310,71 @@ Paused at 11:40, then stopped on the user's request.
 - **Files:** saves are atomic (`.part.npz` → `.npz`), and no partial files were left.
 - **Resuming:** re-run the four `fetch --part i --parts 4` streams, which skip visits already saved, and `run_cells.sh`.
 - **Stand-in test:** `known_test.py` was stopped before finishing its first object, so it has no result.
+
+### DECam short stacking windows for Planet X2 (16 December 2026)
+
+Run `.venv/bin/python -B scripts/planet_x2/x2_cadence.py`. Exploratory metadata forecast only.
+The cached public inventory has 238,731 grizY and VR pointings in and around the band
+(13 September 2012 to 30 December 2025). For 200,000 random X2 orbits (seed 1, the
+band and brightness priors above), propagate from January 2019 with two-body motion
+and Earth's position. Match each exposure midpoint within 0.98° of the pointing.
+Count each orbit once per test. The distance at the reference date selects the window.
+
+| Distance (AU) | Span | Prior mass | ≥7 exposures on ≥3 nights | Two such windows, starts >120 days apart |
+|---|---:|---:|---:|---:|
+| 200–300 | 4 days | 18.0% | 29.4% | 10.9% |
+| 300–400 | 8 days | 13.4% | 35.8% | 15.5% |
+| 400–500 | 16 days | 17.9% | 43.0% | 20.4% |
+| 500–800 | 28 days | 50.7% | 47.6% | 25.5% |
+| All | | 100% | 41.9% | 20.6% |
+
+The last two columns are conditional on distance. Overall, 68.9% have at least
+three nights in a window, 29.9% five and 9.1% seven. Seven exposures irrespective
+of night count cover 53.2%.
+
+For one ≥7-exposure, ≥3-night window, requiring a midpoint within 30° of opposition
+leaves 34.0%. Requiring expected stack S/N ≥8 after an assumed 10% loss leaves 31.4%.
+Excluding |b| <15° leaves 28.3%. Applying the approximate DES and PS1/ZTF cuts
+above leaves 46,248/200,000 (23.1%). Requiring two such qualifying windows with
+midpoints >120 days apart leaves 18,066/200,000 (9.0%). Both percentages use the
+full prior as denominator. Separation alone does not establish an orbit.
+
+These thresholds are planning choices. The stack assumes independent noise and
+fixed colours with the exposure depths above. Chip gaps, masks, source confusion,
+variable seeing, motion mismatch and the search false-alarm threshold need image
+tests. The three-motion approximation has not been validated on these cadences.
+The earlier 15.6% uses a different depth rule and overlaps this sample.
+
+### Plan: first x2_shortstack run on a real field (draft, 16 December 2026)
+
+Not started. Nothing has been fetched or restored for it. Steps 1–2 need no approval. Steps 3 and 5 do.
+
+- **Field:** f217−01 (rank 2), not f246+01 (rank 1).
+  - The Colab worker `px2fetch` is already putting f217−01 on Drive. At 23:00 its 2014, 2015, 2016, 2019 and 2021 chunks were there, and 2022–2025 were still to come.
+  - f217−01 lies at b = +43°, inside the |b| > 40° range the detector was tuned on. f246+01 lies at b = +21°, with denser stars.
+  - f246+01 would be a new fetch: about 48 GB kept on Drive and roughly 4× that streamed from the archive.
+- **1. Pick the window from records only (done 16 December, no pixels read).**
+  - Rules from `x2_cadence.py`: ≥ 7 exposures on ≥ 3 nights within the distance band's span, midpoint within 30° of opposition. Windows were ranked by stack depth from the inventory's `m5V`.
+  - **Chosen window: 22 April – 3 May 2014.** It is the whole Drive chunk `s2014_1`: 186 VR exposures on 8 nights, 17.7 GB, already on Drive. Its midpoint is about 2° from opposition.
+    - 22–26 April: 150 exposures of 40 s from 2013B-0536, 35 a night except 10 on the 26th.
+    - 29 April, 30 April and 3 May: 36 exposures of 300 s from 2014A-0283, 12 a night.
+    - Pointings are dithered across the field. 2.74 deg² of the 0.98° field has ≥ 20 exposures on ≥ 3 nights. A point gets about 25–35 exposures on 6–8 nights. The best point reaches 54.
+  - **Stack depth in V, from the records:** 26.4 for 22 April – 3 May (11 days, used for 400–800 AU), 26.3 for 22–30 April (8 days, 300–400 AU) and 25.9 for 22–26 April (4 days, 200–300 AU). This treats VR like r for colour, which has not been measured.
+  - **Earlier searches of these images:** 2013B-0536 is probably the Sheppard & Trujillo VR survey (not checked). It searched single exposures to r ≳ 24, so it covers only the bright end of X2.
+  - **Runner-up:** no window had more nights. With DEEP (2019A-0337) included, no point inside the field got ≥ 7 DEEP exposures on ≥ 3 nights.
+- **2. Generalise the prototype on retired E1 and synthetic data only.** Scan and map builder done on 16 December, exact against the saved E1 runs ([details](../scripts/x2_shortstack/README.md#general-field-code-for-f21701)). Driver written 17 December: `field_layout.py` (tiles from headers), `field_validate.py` (windows, fakes, shuffled-night controls, scoring). Its E1 smoke test recovered 62 of 150 fakes and 42 of 48 brighter than r 24, as the original E1 code did.
+  - Turn `e1_inputs.py` and `full_tile.py` into a field-agnostic builder (window, CCDs, registration, same-band medians, matched filter, clip).
+  - Lift the Metal kernel's 15 = 5 × 3 exposure layout, or run on the CPU by explicit choice.
+  - Fix the clip, ±5 or ±3.5, now. ±3.5 gained 19 and lost 0 on E1, but that is development data.
+- **3. Restore the window's CCDs to this Mac (approved and done 16 December: all 6,030 files, 16.4 GB).**
+  - Set up the read-only `tnodrive_ro` rclone remote; Google will ask for consent in your browser.
+  - Point `image_cache.py` at it and run `colab_fetch.py import`.
+  - Restore only the chosen window's chunk, a few GB, pinned through the cache.
+- **4. Freeze, then validate on f217−01.** Frozen 17 December as [f217_validation_1](../scripts/x2_shortstack/plans/f217_validation_1.json): tiles t−04−02 and t+03−01 drawn from the 99 with enough coverage; pass if ≥ 80% of fakes are recovered at 400–800 AU with r ≤ 24.5 and at 200–400 AU with r ≤ 24.0. **Passed** 85.5% and 85.3%; 50% completeness near r 25.1 ([results](validation.md#x2_shortstack-validation-1-f21701-t-04-02-and-t03-01-17-december-2026--passed)).
+- **5. Evaluate on fresh fields (17 December). Failed.** f199−02 (April 2015 VR) and f183−01 (March 2016 i/z/VR), with limits scaled by record depth. f199−02 recovered 72.6% (P1) and 70.4% (P2) against 80% needed. f183−01 stopped on a tile with a single z exposure. Not eligible for production ([results](validation.md#x2_shortstack-evaluation-1-f19902-and-f18301-17-december-2026--failed)).
+- **6. v2 built (17 December, exploratory on retired tiles).** It uses an other-nights template and takes depth from image headers. Next: freeze and validate on fresh f217−01 tiles (no download), then evaluate on fresh fields (needs a download approval) ([details](tuning.md#x2_shortstack-v2-on-retired-tiles-17-december-2026--exploratory)).
+  - 4 seeds × 150 raw-image fakes with empirical stars, KBO colours, gravity and light time, drawn from the X2 band.
+  - Night-shuffle and reversed-motion controls, cut at 5 false alarms per deg².
+  - Freeze the pass criteria before the run. Report losses.
+  - Peaks on the unplanted field are leads only.
+- **5. Evaluate before any discovery claim (needs approval).** Use separate fresh fields, for example f183−01 and f199−02, which need fetching. Only an evaluated, passing version may run as production.

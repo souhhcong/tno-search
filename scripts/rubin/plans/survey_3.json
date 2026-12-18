@@ -1,0 +1,94 @@
+{
+  "frozen": "2026-12-18T08:27:43.518873+00:00",
+  "name": "survey_3",
+  "seed": 2026121803,
+  "device": "metal",
+  "splits": [
+    "validation",
+    "evaluation"
+  ],
+  "split_rule": "seeded permutation of 64800 one-degree cells, equal halves",
+  "min_known_per_split": 15,
+  "months": [
+    "2026-12",
+    "2027-01",
+    "2027-02",
+    "2027-03"
+  ],
+  "first_utc": "2026-12-18",
+  "input_lock": "first consecutive complete monthly prefix meeting both minima, before linking",
+  "window_days": 20,
+  "early_nights": "all anchored",
+  "sigma_arcsec": 0.14,
+  "night_merge": true,
+  "brightness": {
+    "rule": "per band",
+    "p_min": 0.001
+  },
+  "distances_au": [
+    180.0,
+    250.0,
+    500.0,
+    1000.0,
+    2000.0
+  ],
+  "injections_per_distance": 600,
+  "shuffles": 20,
+  "primary_min_nights": 4,
+  "steps": [
+    "pos",
+    "neg",
+    "inj600",
+    "known"
+  ],
+  "diagnostics": [
+    "inj600h",
+    "inj600h_v2_icegiant",
+    "inj600h_v2_neutral",
+    "inj600h_v2_red"
+  ],
+  "criteria": {
+    "recovery": "at every distance, at least 90% of injected objects with four nights in one 20-day window are clean four-night links; mixed links are at most 2% of clean plus mixed four-night links",
+    "brightness": "the brightness rule keeps at least 95% of clean injected and 90% of clean known-TNO four-night links",
+    "chance": "mean over the 20 shuffles of four-night links kept by the brightness rule, summed over patches, at most 0.5 per 1,000 deg^2 of searched sky; four-night links of the negative run kept by the brightness rule, at most 0.5 per 1,000 deg^2",
+    "known": "at least 80% of known TNOs with four nights in one 20-day window are clean four-night links",
+    "complete": "every patch of every step has its output file"
+  },
+  "watchdog": {
+    "patch_timeout": null,
+    "stall_seconds": 1800,
+    "reserve_bytes": 21474836480
+  },
+  "hashes": {
+    "scripts/common/orbits.py": "35d91ef2aa4ad541316df8fe49fd274f03efbf54593728b7ff3085b5db382e3f",
+    "scripts/common/rubin_orbit.py": "b8f037e632e618e8c1903425c46bf9231fcad683e29224190a51b3805d66212e",
+    "scripts/rubin/brightness.py": "b3d73c6da2ebecc35180f268c1a966ed733ff2a6fd73f50cee1c56b48b679db8",
+    "scripts/rubin/fink_fields.py": "6c495de64acdba189a36f1dbb03551f7c5b2c689000abd596f11df43bfb56f69",
+    "scripts/rubin/fink_month.py": "dbdd47fa6b7e92da1a40668b0e79d7246d814f438588659167ab1c85d6678377",
+    "scripts/rubin/golden.py": "e81424b40dde4415a50b5ed64c60a288f23717a34b6e862c2f6815b62e84036c",
+    "scripts/rubin/night_merge.py": "a07cdd7fc82bd7c0ab663a4a6136998b949ae7c7af946347e988d268d87e905d",
+    "scripts/rubin/planet_injections.py": "91b442c3a850f7d1775f2dc4e8081a46c05a2ec9691525256317e57836ff9c7f",
+    "scripts/rubin/plans/survey_3.md": "d107e294520b65324971dfce632a59a38520322229e4d625680ed12190bed3d3",
+    "scripts/rubin/rubin_chi_gpu.py": "bab0e612c594877a11fddbd0b52ffb5c02099f57dd46593c5e9a8b13a09e2125",
+    "scripts/rubin/rubin_chi_metal.m": "5dfdfb54dc264ae6b26ddbc84f5625272567ed3093d9cb9077f29ced226237fd",
+    "scripts/rubin/rubin_chi_metal.metal": "220205b9a88fba1ef8aab5933affa4f6d65338f517d51522f705533707f2f74a",
+    "scripts/rubin/rubin_link.py": "88a0b39d51313a4ded4aa01be52cb4c545098e05cd7d1d4f7bac26694ba7379f",
+    "scripts/rubin/rubin_link_gpu.py": "156802ecee08ca0c1295b5ceb68947b6a303a56a55d3666cfce71271915bfbd9",
+    "scripts/rubin/rubin_link_gpu_parity.py": "e98c9a79c4dc05a920ab5665b38ee804c80828a6f736ab51c6f4af7e321d75ca",
+    "scripts/rubin/rubin_link_metal.m": "566eaba86d94df5500d169a2ac719ed32764a0fe229f3721a4e7061fe5b0d932",
+    "scripts/rubin/rubin_link_metal.metal": "172113b31bc91277a39e7f20ab4682358ed2995f4fec1b12cb495e1bcc6b05ab",
+    "scripts/rubin/rubin_link_snr.py": "76bfdcfd41dc4e12da190d1159167d406b69da6f4c8eb8bd5e7c8b9df2a06069",
+    "scripts/rubin/rubin_pilot.py": "b9f9f3c0580dd880868082098e3ab7bc416650269c8e6c36fb02de299b69dd96",
+    "scripts/rubin/survey_3.py": "1fd8656340efefd978da4a808203622930b61d1c0b9e3b3682db157d14cf0fb5",
+    "scripts/rubin/survey_bench.py": "8735bcdad68aecda6fdf5348753a397d2506b217a91c499de6048f3de4e7dd22",
+    "scripts/rubin/survey_link.py": "b0cfd44ce7ed7e57a9d7d6a123cd8044a519951feef2d7be64ce3d4e775ffea9",
+    "scripts/rubin/survey_merge.py": "ed39e09ae5b3d1c61a6f57342ad3736b11d3da4799392feebbd206023cc33a8c",
+    "scripts/rubin/test_rubin_chi_gpu.py": "1a79c3a8e1df528d3330ee77eb0fac58b3937263248310efa164db2c2675e142",
+    "scripts/rubin/test_rubin_link_gpu.py": "dc2361aa6fde59556b2ea6a0c67bf6959bda392602bebf7bbdf98fe82b9d9460",
+    "scripts/rubin/test_rubin_link_snr.py": "aaae732cbb8e2d4c3b55cd5bd8032c73215afd88e3bd0909318b7f2295cfaa9c",
+    "scripts/rubin/test_survey_3.py": "7c386615edd489e80854bbce37fb7180f0f109391ebfef2de9993049da6a32d5",
+    "scripts/rubin/test_survey_3_gpu.py": "441d6d716729f71a3e26d8154a2f7bc8b0bbc5a8bb6a5c4e1cbd6326090ec2c5",
+    "known_bodies_recall.csv": "7fbf2d1b58fecb75a98de43297fff6d03602f50b6f0274c6028b649c4979bc13",
+    "golden_manifest": "45ec88e5295df71290dcd2f9a35e7de127a17c59cee8c0528bb1f73740618e44"
+  }
+}

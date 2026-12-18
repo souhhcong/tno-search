@@ -55,6 +55,22 @@ See the [experiment protocol](../docs/experiments.md) for development tiles, inv
 | Check long paths against real KBOs and full gravity | `decam_multi_season/path_check.py` (orbits), `kbo_images.py` (images), `test_kbo_paths.py` |
 | Compare with KBMOD on the tuning tile | `kbmod_compare/kbmod_bench.py` (local), `kbmod_compare/kbmod_modal.py` (Modal GPU) |
 
+### Faster local v17 night searches
+
+After [image preflight](../docs/data.md), run a named tile from the local v17 plan with
+
+```sh
+V10_DEVICE=metal .venv/bin/python -B scripts/decam_multi_season/multiseason_search_v17.py v17_fast e1_t-04+02
+```
+
+Supply additional field_tile names to run them in sequence. Omitting names selects the full local plan. The runner resumes completed tiles under `data/decam_multi_season/multiseason_v17_fast/`, separate from the original results. It stops on errors. See [timings and limits](../docs/speed.md).
+
+Each tile builds its three layers in one worker process (`v17_build_worker.py`), which exits after the tile; if it fails, the layer is rebuilt in a fresh process. The maps are read with `v17_maps.py` and masked in place, and the clean maps are read again only for cutouts. Each tile keeps one set of lower-resolution Metal maps and map wrappers for its real search and controls. The CPU refines single-season candidates while Metal links seasons. The batch ends before the next tile starts. To see where a tile's time goes, run `v17_profile.py`; for paired timings against earlier code, `v17_paired.py`; for an exact map-build comparison, `v17_map_parity.py` ([timings](../docs/speed.md)).
+
+To check a speed change, run `V10_DEVICE=metal .venv/bin/python -B scripts/decam_multi_season/parity_set.py check --quick` while iterating, and the full `check` before recording a timing claim. It compares the fast path with saved fingerprints of the plain search on 15 fixed rounds ([speed-parity set](../docs/speed.md#speed-parity-set)).
+
+On a tile where no peak can pass the cutoff, `early_stopped` is true, `cutoff` and `controls_above` are null and `cutoff_lower_bound` rules out every real peak. `controls_run` and `control_area_deg2` describe only the controls actually run. Use the original runner for complete control distributions or calibration.
+
 ## The current detector (v17, and v18 on top of it)
 
 All in `decam_multi_season/` unless a folder is given.
@@ -81,6 +97,8 @@ All in `decam_multi_season/` unless a folder is given.
 | HSC-SSP bright-mode search for Planet X2 ([docs/hsc-deep-plan.md](../docs/hsc-deep-plan.md)) | `ssp_bright.py` |
 | Known distant objects on HSC-SSP frames, as stand-ins for Planet X2 | `known_slow.py`, `known_eph.py`, `known_fetch.py`, `known_test.py` |
 | Survey coverage of Planet X2's band, expected depth, share excluded by other searches | `band_map.py`, `band_coverage.py`, `decam_stack_depth.py`, `x2_exclusion.py` |
+| Next DECam fields to search for Planet X2, best chance per GB first (`--check` reproduces the depth map) | `next_fields.py` |
+| Fetch those fields from the archive into Drive with Google Colab (`plan`, `notebook`, `import`; [docs/data.md](../docs/data.md)) | `colab_fetch.py`, `colab_worker.py` |
 | Old MPC tracklets against one-night candidates | `decam_single_season/itf_search.py`, `itf_past.py` |
 
 ## Rubin alerts (`rubin/`; a feasibility question, still open)
@@ -92,7 +110,14 @@ All in `decam_multi_season/` unless a folder is given.
 | Where DECam imaged the sky in 2024–2025 (records only) | `common/decam_recent.py` |
 | Rubin alerts along the ecliptic, linked, and back-searched in DECam records | `fink_fields.py`, `rubin_backsearch.py` |
 | One Rubin link checked in DECam images: region, CCD download, search with fakes, older template, older epochs | `rubin_check.py`, `rubin_epoch.py` (one older night stacked along the predicted motion), `rubin_coverage.py` (does the region hold simulated objects) |
+| Known TNOs predicted from Rubin alone into 2024–25 DECam pixels; prior check on our leads | `known_decam.py` (`--run 1` as frozen, `--run 2` with the prior scaled to the fitted distance; protocols `plans/known_decam.md` and `known_decam_2.md`: Horizons truth, region coverage, blind pixel search), `prior_refit.py` (leads refitted with the velocity prior scaled to the fitted distance, against the searched regions), `known_link.py` (two DECam nights linked by orbit refits; protocol `plans/known_link.md`) |
+| Four historical COSMOS leads | [DECam check](../docs/rubin.md#archival-decam-image-check-of-the-four-bound-leads-18-december-2026). `cosmos_plan.py` selects dates and propagates orbits. `cosmos_archive.py` and `cosmos_fetch.py` handle the approved transfer. With the saved inputs, run `cosmos_measure --dense 315 245 231 185` and `cosmos_score --dense 315 245 231 185` as Rubin modules. `cosmos_inject.py` measures the screen's completeness with 600 fakes per lead (`check`, `run`, `report`; protocol `plans/cosmos_injection.md`). |
+| Retired historical Rubin sky | `retired_348.py` searched 114 patches separately on 18 December. [Results](../docs/rubin.md#historical-rubin-sky-retirement-18-december-2026) are exploratory. |
+| Frozen survey_3 | [Protocol](rubin/plans/survey_3.md) and [plan](rubin/plans/survey_3.json). Run `.venv/bin/python -B -m scripts.rubin.survey_3 verify` to check the method and data lock status. |
 | Whole Fink export linked patch by patch, with injections, shuffles, negatives and known TNOs (frozen plan `rubin/plans/survey_2.json`) | `survey_link.py`, `survey_bench.py` (timing on a synthetic dense patch) |
+| Deep-drilling fields: merge each night's repeat detections before linking (exploratory, not in any plan) | `night_merge.py`, `ddf_bench.py` (synthetic deep patch, merged against unmerged), `survey_merge.py` (survey_link's steps and criteria with merging, on development plus retired validation sky), `rubin_link_snr.py` (the Metal linker with a sigma per detection, `survey_merge --sigma snr`, and anchored night subsets for `survey_merge --window all`), `known_trends.py` (known TNOs against distance, extended to 180–2000 AU), `brightness.py` and `brightness_scan.py` (brightness rule with a colour allowance, scored on shuffles, injections and known TNOs), `rubin_chi_gpu.py` with `rubin_chi_metal.m`/`.metal` (seed-thinning χ² and fit screen on Metal, same links; used by `rubin_link_snr`) `chi_parity.py` (real-patch equivalence and timing), `golden.py` (frozen per-stage inputs and outputs; `golden check` after any change meant to keep results identical) |
+| Rubin development rerun | `survey_merge run --window all --device metal --into merge_win_audit_dev`, then `verdict` with the same window and folder. `planet_injections.py` replays visit opportunities for `--step inj600h_v2_icegiant`, `inj600h_v2_neutral` and `inj600h_v2_red`. `brightness_scan --variant merge_win_audit_dev` scores one link per eligible object. |
+| Approved monthly Fink exports | `fink_month.py` enforces a cumulative 1 GB file budget across the four monthly directories. See the [approved scope](rubin/plans/survey_3_draft.md). |
 | The linker on the Metal GPU, same links as `rubin_link.py` | `rubin_link_gpu.py` (+ `rubin_link_metal.metal`, `rubin_link_metal.m`), `rubin_link_gpu_parity.py` |
 
 ## Traps

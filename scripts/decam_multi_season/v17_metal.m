@@ -4,6 +4,7 @@
 #include <mach/mach.h>
 #include <mach/mach_vm.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 
 typedef struct {
@@ -67,6 +68,55 @@ static id<MTLComputePipelineState> g_prep_crop_anchor = nil;
 static id<MTLComputePipelineState> g_win_h_u8 = nil;
 static id<MTLComputePipelineState> g_win_v_u8 = nil;
 static id<MTLComputePipelineState> g_score_u8_cache[25] = {nil};
+
+/* Optional GPU time per linker stage, for profiling only: V17_STAGE_TIMES=1 commits each stage in its own
+ * command buffer, which changes no result. Order: pyramid, stage 1ab, stage 1b, stage 2/3. */
+static double g_stage_ms[4] = {0, 0, 0, 0};
+static int g_stage_prof = -1;
+
+static double g_anchor_ms[3] = {0, 0, 0}; /* anchor scan: crop, window slabs, scoring */
+
+void v17_stage_times(double out[7]) {
+    for (int i = 0; i < 4; ++i) out[i] = g_stage_ms[i];
+    for (int i = 0; i < 3; ++i) out[4 + i] = g_anchor_ms[i];
+}
+
+static id<MTLCommandBuffer> anchor_split(id<MTLCommandBuffer> cmd, int idx) {
+    if (g_stage_prof <= 0) return cmd;
+    [cmd commit];
+    [cmd waitUntilCompleted];
+    g_anchor_ms[idx] += 1000.0 * (cmd.GPUEndTime - cmd.GPUStartTime);
+    return [g_queue commandBuffer];
+}
+
+static id<MTLCommandBuffer> stage_split(id<MTLCommandBuffer> cmd, int idx) {
+    /* With profiling on, finish the work encoded so far as stage idx and start a new buffer. */
+    if (g_stage_prof <= 0) return cmd;
+    [cmd commit];
+    [cmd waitUntilCompleted];
+    g_stage_ms[idx] += 1000.0 * (cmd.GPUEndTime - cmd.GPUStartTime);
+    return [g_queue commandBuffer];
+}
+
+/* Wrappers of the caller's maps, kept only within one control batch (v17_release_maps ends it). */
+static id<MTLBuffer> g_link_wrap_psi[3] = {nil, nil, nil}, g_link_wrap_phi[3] = {nil, nil, nil};
+static const void *g_link_wrap_ptr[6] = {0, 0, 0, 0, 0, 0};
+static size_t g_link_wrap_bytes[3] = {0, 0, 0};
+static id<MTLBuffer> g_anchor_wrap_psi = nil, g_anchor_wrap_phi = nil;
+static const void *g_anchor_wrap_ptr[2] = {0, 0};
+static size_t g_anchor_wrap_bytes = 0;
+static uint64_t g_anchor_wrap_token = 0;
+
+void v17_release_maps(void) {
+    @autoreleasepool {
+        for (int l = 0; l < 3; ++l) { g_link_wrap_psi[l] = nil; g_link_wrap_phi[l] = nil; g_link_wrap_bytes[l] = 0; }
+        for (int i = 0; i < 6; ++i) g_link_wrap_ptr[i] = 0;
+        g_anchor_wrap_psi = nil; g_anchor_wrap_phi = nil;
+        g_anchor_wrap_ptr[0] = g_anchor_wrap_ptr[1] = 0;
+        g_anchor_wrap_bytes = 0;
+        g_anchor_wrap_token = 0;
+    }
+}
 
 static void copy_parallel(void *dst, const void *src, size_t bytes) {
     if (bytes < (1u << 20)) {
@@ -235,12 +285,25 @@ int v17_link_seeds_4stage(
         memcpy(b_seeds.contents, seeds4, (size_t)cfg->n_seeds * 4 * sizeof(float));
         memcpy(b_nights.contents, nights, (size_t)cfg->n_nights * sizeof(Night4));
 
+        /* The maps are immutable while the pyramid is reused (same live batch, see link_seeds_gpu), so the
+         * wrappers made for its first call stay valid until v17_release_maps or the next rebuild. */
         id<MTLBuffer> b_psi[3], b_phi[3];
         for (int l = 0; l < 3; ++l) {
             size_t bytes = (size_t)ns[l] * hs[l] * ws[l] * sizeof(float);
+            if (can_reuse && g_link_wrap_psi[l] && g_link_wrap_phi[l] && g_link_wrap_ptr[2 * l] == psis[l] &&
+                g_link_wrap_ptr[2 * l + 1] == phis[l] && g_link_wrap_bytes[l] == bytes) {
+                b_psi[l] = g_link_wrap_psi[l];
+                b_phi[l] = g_link_wrap_phi[l];
+                continue;
+            }
             b_psi[l] = wrap_or_copy(&s_psi[l], psis[l], bytes);
             b_phi[l] = wrap_or_copy(&s_phi[l], phis[l], bytes);
             if (!b_psi[l] || !b_phi[l]) return 3;
+            g_link_wrap_psi[l] = b_psi[l];
+            g_link_wrap_phi[l] = b_phi[l];
+            g_link_wrap_ptr[2 * l] = psis[l];
+            g_link_wrap_ptr[2 * l + 1] = phis[l];
+            g_link_wrap_bytes[l] = bytes;
         }
 
         int k1 = (cfg->k1 > 48) ? 48 : cfg->k1;
@@ -251,6 +314,7 @@ int v17_link_seeds_4stage(
         id<MTLBuffer> b_n2 = ensure_buf(&s_n2, (size_t)cfg->n_seeds * sizeof(int32_t), MTLResourceStorageModePrivate);
         if (!b_t1 || !b_n1 || !b_t2 || !b_n2) return 3;
 
+        if (g_stage_prof < 0) g_stage_prof = getenv("V17_STAGE_TIMES") ? 1 : 0;
         id<MTLCommandBuffer> cmd = [g_queue commandBuffer];
         if (!cmd) return 4;
 
@@ -307,6 +371,7 @@ int v17_link_seeds_4stage(
             for (int l = 0; l < 3; ++l) { p_ns[l] = ns[l]; p_hs[l] = hs[l]; p_ws[l] = ws[l]; }
             p_cap = cfg->cap;
             p_valid = 1;
+            cmd = stage_split(cmd, 0);
         }
 
         LinkParams4 cfg_run = *cfg;
@@ -324,6 +389,7 @@ int v17_link_seeds_4stage(
                 threadsPerThreadgroup:MTLSizeMake(128, 1, 1)];
             [enc endEncoding];
         }
+        cmd = stage_split(cmd, 1);
         {
             id<MTLComputeCommandEncoder> enc = [cmd computeCommandEncoder];
             [enc setComputePipelineState:g_link_stage1b_fast];
@@ -339,6 +405,7 @@ int v17_link_seeds_4stage(
                 threadsPerThreadgroup:MTLSizeMake(128, 1, 1)];
             [enc endEncoding];
         }
+        cmd = stage_split(cmd, 2);
         {
             id<MTLComputeCommandEncoder> enc = [cmd computeCommandEncoder];
             [enc setComputePipelineState:g_link_stage23_direct];
@@ -362,6 +429,7 @@ int v17_link_seeds_4stage(
             NSLog(@"v17_link_seeds_4stage error: %@", cmd.error);
             return 5;
         }
+        if (g_stage_prof > 0) g_stage_ms[3] += 1000.0 * (cmd.GPUEndTime - cmd.GPUStartTime);
         memcpy(out_results, b_res.contents, (size_t)cfg->n_seeds * sizeof(LinkResult));
         return 0;
     }
@@ -388,7 +456,8 @@ static id<MTLComputePipelineState> get_score_u8_pipe(uint32_t nights) {
 }
 
 int v17_scan_anchor_u8(
-    const float *psi, const float *phi, int32_t n_n, int32_t h_hi, int32_t w_hi,
+    const float *psi, const float *phi, const uint32_t *perm, uint64_t map_token,
+    int32_t n_n, int32_t h_hi, int32_t w_hi,
     int32_t h_c, int32_t w_c, int32_t ox_s, int32_t oy_s, int32_t step, float cap,
     const uint32_t *shifts, uint32_t tracks, uint32_t width, uint32_t height,
     uint32_t n_slabs, const uint32_t *slabs,
@@ -414,8 +483,24 @@ int v17_scan_anchor_u8(
         static id<MTLBuffer> s_extra[5] = {nil, nil, nil, nil, nil};
         static uint64_t last_group_id = 0;
 
-        id<MTLBuffer> b_psi = wrap_or_copy(&s_psi, psi, in_bytes);
-        id<MTLBuffer> b_phi = wrap_or_copy(&s_phi, phi, in_bytes);
+        /* map_token != 0 names one live control batch whose source maps never change (v17_gpu.py). */
+        id<MTLBuffer> b_psi, b_phi;
+        if (map_token != 0 && map_token == g_anchor_wrap_token && g_anchor_wrap_psi && g_anchor_wrap_phi &&
+            g_anchor_wrap_ptr[0] == psi && g_anchor_wrap_ptr[1] == phi && g_anchor_wrap_bytes == in_bytes) {
+            b_psi = g_anchor_wrap_psi;
+            b_phi = g_anchor_wrap_phi;
+        } else {
+            b_psi = wrap_or_copy(&s_psi, psi, in_bytes);
+            b_phi = wrap_or_copy(&s_phi, phi, in_bytes);
+            g_anchor_wrap_token = 0;
+            g_anchor_wrap_psi = nil;
+            g_anchor_wrap_phi = nil;
+            if (map_token != 0 && b_psi && b_phi) {
+                g_anchor_wrap_psi = b_psi; g_anchor_wrap_phi = b_phi;
+                g_anchor_wrap_ptr[0] = psi; g_anchor_wrap_ptr[1] = phi;
+                g_anchor_wrap_bytes = in_bytes; g_anchor_wrap_token = map_token;
+            }
+        }
         id<MTLBuffer> b_pf = ensure_buf(&s_bpf, crop_elems * 2 * sizeof(float), MTLResourceStorageModePrivate);
         id<MTLBuffer> b_fmax = ensure_buf(&s_bfmax, sizeof(uint32_t), MTLResourceStorageModeShared);
         id<MTLBuffer> b_tmp = ensure_buf(&s_btmp, slab_bytes, MTLResourceStorageModePrivate);
@@ -442,6 +527,7 @@ int v17_scan_anchor_u8(
         }
         memset(b_fmax.contents, 0, sizeof(uint32_t));
 
+        if (g_stage_prof < 0) g_stage_prof = getenv("V17_STAGE_TIMES") ? 1 : 0;
         id<MTLCommandBuffer> cmd = [g_queue commandBuffer];
         if (!cmd) return 4;
 
@@ -455,10 +541,12 @@ int v17_scan_anchor_u8(
             [enc setBuffer:b_fmax offset:0 atIndex:3];
             [enc setBytes:pcfg length:sizeof(pcfg) atIndex:4];
             [enc setBytes:&cap length:sizeof(cap) atIndex:5];
+            [enc setBytes:perm length:(size_t)n_n * sizeof(uint32_t) atIndex:6];
             [enc dispatchThreads:MTLSizeMake((uint32_t)w_c, (uint32_t)h_c, (uint32_t)n_n)
                 threadsPerThreadgroup:MTLSizeMake(16, 16, 1)];
             [enc endEncoding];
         }
+        cmd = anchor_split(cmd, 0);
         {
             id<MTLComputeCommandEncoder> enc = [cmd computeCommandEncoder];
             for (uint32_t k = 0; k < n_slabs; ++k) {
@@ -481,6 +569,7 @@ int v17_scan_anchor_u8(
             }
             [enc endEncoding];
         }
+        cmd = anchor_split(cmd, 1);
         {
             uint32_t scfg[4] = {(uint32_t)w_c, width, (uint32_t)n_n, height};
             id<MTLComputeCommandEncoder> enc = [cmd computeCommandEncoder];
@@ -505,6 +594,7 @@ int v17_scan_anchor_u8(
             NSLog(@"v17_scan_anchor_u8 error: %@", cmd.error);
             return 5;
         }
+        if (g_stage_prof > 0) g_anchor_ms[2] += 1000.0 * (cmd.GPUEndTime - cmd.GPUStartTime);
         copy_parallel(high, b_high.contents, (size_t)pixels * sizeof(float));
         copy_parallel(hi, b_hi.contents, (size_t)pixels * sizeof(int32_t));
         return 0;

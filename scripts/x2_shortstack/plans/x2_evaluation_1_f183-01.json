@@ -1,0 +1,90 @@
+{
+  "name": "x2_evaluation_1_f183-01",
+  "written": "2026-12-17",
+  "status": "evaluation x2_evaluation_1; draft until field_validate.py freeze; no f183-01 pixels read before freezing",
+  "question": "Does the validated x2_shortstack search (code unchanged since the f217-01 validation) reach the depth its records predict on a fresh field?",
+  "field": "f183-01",
+  "chunk": "x2w_20160301",
+  "layout": "data/x2_shortstack/layout_f183-01_x2w_20160301.json",
+  "tiles": {
+    "rule": "Draw 2 tiles without replacement, numpy default_rng(26121702).choice over the names, sorted, of layout tiles whose centre has >=7 exposures on >=3 nights in each window below. Chosen from header coverage only.",
+    "count": 2,
+    "seed": 26121702,
+    "chosen": [
+      "t+03+02",
+      "t-01-01"
+    ],
+    "eligible": 55
+  },
+  "tile_geometry": {
+    "radius_px": 570,
+    "margin_px": 180,
+    "pix_arcsec": 0.526,
+    "ccd_rule": "a CCD is used when any of 21x21 points spread over the tile including margins lies inside its header footprint",
+    "margin_rule": "180 px: the 27-day 500-800 AU window moves tracks up to 156.4 px from the tile centre (field.offsets on header-only rows of both chosen tiles, before any pixel was read); the validation's 120 px would stop the scanner. Other windows need at most 40.3 px."
+  },
+  "windows": [
+    {
+      "band": "200-300 AU",
+      "lo": 200,
+      "hi": 300,
+      "last_night": "2016-03-04"
+    },
+    {
+      "band": "300-400 AU",
+      "lo": 300,
+      "hi": 400,
+      "last_night": "2016-03-04"
+    },
+    {
+      "band": "400-500 AU",
+      "lo": 400,
+      "hi": 500,
+      "last_night": "2016-03-04"
+    },
+    {
+      "band": "500-800 AU",
+      "lo": 500,
+      "hi": 800,
+      "last_night": "2016-03-27"
+    }
+  ],
+  "window_rules": "Exposures of the tile from 2016-03-01 to last_night (the folder holds only bands r, i, z, VR from 2016-03-01 to the last window night). A window is scanned only with >=7 exposures on >=3 nights and its midpoint within 30 deg of opposition. A trial needs >=7 valid samples on >=3 nights. Window chosen from records only: ranked by stack depth among starts where >=50% of the field qualifies in all four windows.",
+  "maps": {
+    "clip": 5.0,
+    "colour": "VR treated as r (field.SCALE)",
+    "builder": "field.project, field.filter_frames, field.clip"
+  },
+  "fakes": {
+    "seeds_per_tile": 4,
+    "per_seed": 150,
+    "seed_rule": "26121800 + 10*tile_index + k for k=1..4 (field_validate.run, unchanged: the same seeds as validation, drawn on a different field and times)",
+    "distance_au": [
+      200,
+      800
+    ],
+    "r_mag": [
+      22.21,
+      26.12
+    ],
+    "orbits": "field.population: q=200 AU, a uniform (d+200)/2..500, i 1-15 deg, prograde, gravity and light time, KBO colours with the 0.11 mag correction, empirical star stamps, injected in native CCD pixels before reprojection; an inclination below the point's ecliptic latitude is redrawn, since no such orbit reaches it",
+    "reference_epoch": "midpoint of the tile's exposures in the window",
+    "r_mag_rule": "P2_r_max - 1.0 to P1_r_max + 2.5, the validation's 23-27 around its limits 24.0 and 24.5, so each criterion holds about as many fakes as in validation"
+  },
+  "controls": {
+    "per_window": "up to 30 distinct non-identity permutations of the window's nights (all if fewer exist), drawn with default_rng(261218), each evaluating the same trials at shuffled times (each exposure keeps its offset from its night's mean time and takes the permuted night's mean time), plus one run with all motions reversed",
+    "cutoff": "per distance band, pooled over both tiles: local maxima (5x5) of all control score maps; allowed false peaks = floor(1.25 per deg2 x control area), so 5 per deg2 over the four bands; cutoff = score of the (allowed+1)-th highest control peak; a peak must exceed it"
+  },
+  "matching": "A fake is recovered in a band when a planted-map peak above that band's cutoff lies within 1.5 arcsec of the fake's position at the window midpoint (linear interpolation of its track in time) and the winning trial's track is within 1.5 arcsec RMS of the fake's track over the window's exposures. Recovered = in any band. All fakes stay in the denominator, including those in gaps or masks.",
+  "pass_criteria": {
+    "P1": "Fakes at 400-800 AU with r <= P1_r_max: recovered fraction >= 0.80, both tiles pooled",
+    "P2": "Fakes at 200-400 AU with r <= P2_r_max: recovered fraction >= 0.80, both tiles pooled",
+    "limits": "plans/x2_evaluation_1_criteria.json (field_evaluate.py criteria, records only)",
+    "pass_": "P1 and P2, each with >= 30 fakes; the evaluation passes only if every field passes",
+    "reported_without_threshold": "recovery by 0.5 mag bin and distance band, per tile; cutoffs; control peak counts; peaks on the unplanted maps above the cutoffs, which are leads only and stay on this Mac",
+    "note": "field_validate.py report prints P1 and P2 at the validation limits 24.5 and 24.0; those are reported only. The verdict is field_evaluate.py verdict."
+  },
+  "device": "metal",
+  "outputs": "data/x2_shortstack/x2_evaluation_1_f183-01/ (local only)",
+  "evaluation": "x2_evaluation_1"
+}

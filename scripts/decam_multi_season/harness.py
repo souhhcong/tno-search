@@ -16,10 +16,16 @@ Rules a plan can use, all at the cutoff for 5 false alarms per square degree:
     not_worse    group, p_at_least, min_ratio (optional)
     clean_sky    max_peaks                   peaks above the cutoff on clean sky, all tiles together
     steady       min_better                  tiles that must improve, and none significantly worse
+    identical    (against compare)           every saved search, clean, controls and fakes, equals the compare version's
+    early_stop   (none)                      replaying the night runner's early stop on the clean-sky controls never
+                                             stops with a bound above the full cutoff or with a clean peak above it
 Groups: all, outside_e1, lt3_seasons, ge3_seasons, and near: the 180-250 AU fakes of the near_seeds rounds.
 
 A plan can name an older version as well: "compare": {"version": ..., "preset": ...}. It searches the same maps
 and shuffles, and a criterion with "against": "compare" is judged against it instead of against v10_baseline.
+"runner": "fast" searches the new version as the v17_fast night runner does: every search goes through one
+ControlBatch per set of masked maps, with indexed shuffles. It needs a v17 preset. The full cutoff is still
+computed, since scoring fakes needs it.
 """
 
 from __future__ import annotations
@@ -55,7 +61,7 @@ from common.orbits import draw_population  # noqa: E402
 from decam_multi_season.v13_multiseason import SeasonLayer, _season_id_from_mjd  # noqa: E402
 from decam_multi_season.v17_bench import PRESETS  # noqa: E402
 from decam_multi_season.v17_clean import mask_static_residuals  # noqa: E402
-from decam_multi_season.v17_search import V17Config, search_v17  # noqa: E402
+from decam_multi_season.v17_search import ControlBatch, V17Config, search_v17  # noqa: E402
 from decam_multi_season.v18_search import V18Config, search_v18  # noqa: E402
 
 BASE = "v10_baseline"
@@ -69,7 +75,10 @@ RULES = {
     "not_worse": {"group", "p_at_least"},
     "clean_sky": {"max_peaks"},
     "steady": {"min_better"},
+    "identical": set(),
+    "early_stop": set(),
 }
+RUNNERS = ("plain", "fast")
 
 
 # --- plan ---------------------------------------------------------------------------------------
@@ -103,6 +112,10 @@ def validate(plan: dict) -> None:
             raise SystemExit("use a version name without path separators")
     if plan["version"] == BASE:
         raise SystemExit("the new version needs its own name")
+    if plan.get("runner", "plain") not in RUNNERS:
+        raise SystemExit(f"runner must be one of {RUNNERS}")
+    if plan.get("runner") == "fast" and not isinstance(CONFIGS[plan["preset"]], V17Config):
+        raise SystemExit("the fast runner needs a v17 preset")
     seen = set()
     centers = set()
     for tile in plan["tiles"]:
@@ -141,8 +154,10 @@ def validate(plan: dict) -> None:
                 raise SystemExit(f"criterion {name!r} needs a probability in (0, 1]")
             if key in ("min_better", "max_peaks") and (type(value) is not int or value < 0):
                 raise SystemExit(f"criterion {name!r} needs a nonnegative integer {key}")
-        if rule.get("against", BASE) not in (BASE, "compare") or ("against" in rule and rule["rule"] in ("clean_sky", "steady")):
+        if rule.get("against", BASE) not in (BASE, "compare") or ("against" in rule and rule["rule"] in ("clean_sky", "steady", "early_stop")):
             raise SystemExit(f"criterion {name!r} cannot be judged against that")
+        if rule["rule"] == "identical" and rule.get("against") != "compare":
+            raise SystemExit(f"criterion {name!r} needs \"against\": \"compare\"")
         if rule.get("against") == "compare" and other is None:
             raise SystemExit(f"criterion {name!r} needs a version to compare with")
         if rule.get("group") == "near" and not all(t["near_seeds"] for t in plan["tiles"]):
@@ -391,10 +406,13 @@ def run_baseline(tile: t5.Tile, part: str, maps: Path, anti: bool = False) -> fl
 
 
 def run_new(tile: t5.Tile, name: str, part: str, layers: list, cfg: V17Config | V18Config, anti: bool = False,
-            order: list | None = None) -> float:
+            order: list | None = None, batch: ControlBatch | None = None) -> float:
     start = time.perf_counter()
     where = dict(order=order, anti_parallax=anti, tile_ra=tile.ra, tile_dec=tile.dec, ref_mjd=t5.REF, box_e=(-300.0, 300.0), box_n=(-300.0, 300.0), d_min=tile.d_min)
-    found = search_v18(layers, cfg, **where) if isinstance(cfg, V18Config) else search_v17(layers, cfg=cfg, device="gpu", **where)
+    if isinstance(cfg, V18Config):
+        found = search_v18(layers, cfg, **where)
+    else:
+        found = search_v17(layers, cfg=cfg, device="gpu", batch=batch, **where)
     sec = time.perf_counter() - start
     t5.save(name, part, found, sec)
     return float(sec)
@@ -443,18 +461,26 @@ def run_tile(plan: dict, key: str, tile: t5.Tile) -> None:
         save_baseline(tile, f"shuffle_{i}", found, maps, sec)
         base_ctrl.append(sec)
 
-    sky, new_ctrl = masked(paths), []
+    fast = plan.get("runner") == "fast"
+
+    def batch_for(n: str, layers: list) -> ControlBatch | None:
+        return ControlBatch(layers) if fast and n == name else None
+
+    sky, new_ctrl, ctrl_secs = masked(paths), [], {}
     drop_maps(paths)
-    for n, cfg in configs.items():
-        sec = run_new(tile, n, "clean", sky, cfg)
-        run_new(tile, n, "anti", sky, cfg, anti=True)
+    perms = t5.layer_perms(sky)
+    for n, cfg in configs.items():  # one version at a time, so a batch is never interleaved with another search
+        batch = batch_for(n, sky)
+        try:
+            sec = run_new(tile, n, "clean", sky, cfg, batch=batch)
+            ctrl = [run_new(tile, n, "anti", sky, cfg, anti=True, batch=batch)]
+            ctrl += [run_new(tile, n, f"shuffle_{i}", sky, cfg, order=order, batch=batch) for i, order in enumerate(perms)]
+        finally:
+            if batch is not None:
+                batch.__exit__(None, None, None)
+        ctrl_secs[n] = sum(ctrl)
         if n == name:
-            new_sec = [sec]
-    for i, order in enumerate(t5.layer_perms(sky)):
-        for n, cfg in configs.items():
-            sec = run_new(tile, n, f"shuffle_{i}", sky, cfg, order=order)
-            if n == name:
-                new_ctrl.append(sec)
+            new_sec, new_ctrl = [sec], ctrl[1:]
     del sky
     gc.collect()
 
@@ -466,7 +492,12 @@ def run_tile(plan: dict, key: str, tile: t5.Tile) -> None:
         sky = masked(paths)
         drop_maps(paths)
         for n, cfg in configs.items():
-            sec = run_new(tile, n, f"fakes_{seed}", sky, cfg)
+            batch = batch_for(n, sky)
+            try:
+                sec = run_new(tile, n, f"fakes_{seed}", sky, cfg, batch=batch)
+            finally:
+                if batch is not None:
+                    batch.__exit__(None, None, None)
             if n == name:
                 new_sec.append(sec)
         del sky
@@ -474,7 +505,8 @@ def run_tile(plan: dict, key: str, tile: t5.Tile) -> None:
 
     (t5.ROOT / "timings.json").write_text(json.dumps(dict(
         build_secs=builds, base_search_secs=base_sec, new_search_secs=new_sec, base_ctrl_total_sec=sum(base_ctrl),
-        new_ctrl_total_sec=sum(new_ctrl), total_tile_sec=time.perf_counter() - start), indent=1))
+        new_ctrl_total_sec=sum(new_ctrl), ctrl_total_sec_with_anti=ctrl_secs,
+        total_tile_sec=time.perf_counter() - start), indent=1))
 
 
 def run(plan: dict) -> None:
@@ -527,6 +559,34 @@ def judge(rule: dict, groups: dict, rows: list[dict], clean: int) -> bool:
     return sum(r["new"] > r["base"] for r in rows) >= rule["min_better"] and not any(r["p_worse"] < 0.05 for r in rows)
 
 
+def saved(name: str, part: str) -> list[dict]:
+    return json.loads((t5.ROOT / "runs" / name / f"{part}.json").read_text())["candidates"]
+
+
+def control_parts() -> list[str]:
+    return ["anti"] + [f"shuffle_{i}" for i in range(t5.SHUFFLES)]
+
+
+def replay_early_stop(name: str) -> dict:
+    """Apply the night runner's stopping rule to this version's saved clean-sky runs, in the order it runs them."""
+    from decam_multi_season.metrics import BOX_AREA_DEG2, far_threshold
+    from decam_multi_season.multiseason_search_v17 import OP_FAR, can_stop
+
+    clean = [float(c["score"]) for c in saved(name, "clean")]
+    runs = [[float(c["score"]) for c in saved(name, p)] for p in control_parts()]
+    covered = json.loads((t5.ROOT / "runs" / BASE / "covered.json").read_text())
+    area = (1 + t5.SHUFFLES) * covered * BOX_AREA_DEG2
+    cutoff = float(far_threshold([s for r in runs for s in r], area, OP_FAR)[0])
+    scores: list[float] = []
+    for i, run in enumerate(runs[:-1]):
+        scores += run
+        bound = can_stop(max(clean, default=0.0), scores, area)
+        if bound is not None:
+            safe = bound <= cutoff and not any(s > cutoff for s in clean)
+            return dict(controls_run=i + 1, bound=round(float(bound), 4), cutoff=round(cutoff, 4), safe=bool(safe))
+    return dict(controls_run=len(runs), bound=None, cutoff=round(cutoff, 4), safe=True)
+
+
 def summarize(plan: dict) -> dict:
     """Score saved runs without modifying them."""
     validate(plan)
@@ -544,8 +604,14 @@ def summarize(plan: dict) -> dict:
                 for n, (fk, _) in scored.items()}
         mag = np.array([float(f["mag_r"]) for f in scored[BASE][0]])
         seasons = np.array([int(f["seasons"]) for f in scored[BASE][0]])
+        extra = {}
+        if other:
+            parts = ["clean", *control_parts(), *(f"fakes_{s}" for s in (*tile.seeds, *tile.near_seeds))]
+            extra["identical_to_compare"] = all(saved(name, p) == saved(other, p) for p in parts)
+        if any(r["rule"] == "early_stop" for r in plan["criteria"].values()):
+            extra["early_stop"] = replay_early_stop(name)
         rows.append(dict(tile=key, seasons=list(t5.LAYERS), cutoff_base=ops[BASE]["threshold"], cutoff_new=ops[name]["threshold"],
-                         clean_base=ops[BASE]["clean_above"], clean_new=ops[name]["clean_above"]) | paired(hits[BASE], hits[name], mag))
+                         clean_base=ops[BASE]["clean_above"], clean_new=ops[name]["clean_above"], **extra) | paired(hits[BASE], hits[name], mag))
         every.append((hits[BASE], hits[name], mag, seasons, np.full(len(mag), tile.field == "e1")))
         for n in names:
             found["main"][n].append(hits[n])
@@ -571,7 +637,14 @@ def summarize(plan: dict) -> dict:
         far = {n: np.concatenate(v) for n, v in found["near"].items()}
         for label, n in ((BASE, BASE), *([("compare", other)] if other else [])):
             sets[label]["near"] = paired(far[n], far[name], far["mag"])
-    checks = {c: bool(judge(rule, sets[rule.get("against", BASE)], rows, peaks["new"])) for c, rule in plan["criteria"].items()}
+    def check(rule: dict) -> bool:
+        if rule["rule"] == "identical":
+            return all(r["identical_to_compare"] for r in rows)
+        if rule["rule"] == "early_stop":
+            return all(r["early_stop"]["safe"] for r in rows)
+        return judge(rule, sets[rule.get("against", BASE)], rows, peaks["new"])
+
+    checks = {c: bool(check(rule)) for c, rule in plan["criteria"].items()}
     extra = dict(against={other: sets["compare"]}) if other else {}
     return dict(version=name, pooled=groups["all"], groups=groups, **extra, near_180_250=near, clean_peaks=peaks, tiles=rows,
                 verdict=dict(checks=checks, passed=bool(checks) and all(checks.values())))
@@ -611,6 +684,11 @@ def report(plan: dict, *, save: bool = False) -> None:
         for label, r in sets.items():
             print(line.format(label, r["fakes"], r["base"], r["new"], r["gained"], r["lost"], str(r["m50_new"]), str(r["dm50"])) + f"   p = {r['p']:.2g}, p_worse = {r['p_worse']:.2g}")
     print(f"180-250 AU: {out['near_180_250']}\nclean peaks: {out['clean_peaks']}")
+    for r in out["tiles"]:
+        if "identical_to_compare" in r:
+            print(f"{r['tile']}: identical to the compare version in every saved search: {r['identical_to_compare']}")
+        if "early_stop" in r:
+            print(f"{r['tile']}: early-stop replay {r['early_stop']}")
     for check_name, ok in out["verdict"]["checks"].items():
         print(f"  {'pass' if ok else 'FAIL'}  {check_name}")
     print("PASSED" if out["verdict"]["passed"] else "FAILED")

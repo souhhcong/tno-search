@@ -257,6 +257,8 @@ def _extract_anchor_and_map(
     device: str = "gpu",
     step: int = 2,
     tol: float = 1.5,
+    anchor_cache=None,
+    map_token: int = 0,
 ):
     v13_gpu.use_gpu(device)
     mjd_s = L.mjd
@@ -282,10 +284,17 @@ def _extract_anchor_and_map(
     if len(offs) > 51000:
         eff_thr = math.sqrt(eff_thr * eff_thr + 2.0 * math.log(len(offs) / 51000.0))
 
-    psi_in = np.ascontiguousarray(L.psi, dtype=np.float32)
-    phi_in = np.ascontiguousarray(L.phi, dtype=np.float32)
+    perm = None
+    if isinstance(L.psi, NightIndexed):
+        if not isinstance(L.phi, NightIndexed) or not np.array_equal(L.psi.order, L.phi.order):
+            raise ValueError("psi and phi must be shuffled alike")
+        psi_in, phi_in, perm = L.psi.source, L.phi.source, L.psi.order
+    else:
+        psi_in, phi_in = L.psi, L.phi
     best, arg = v17_gpu.scan_anchor_gpu(
-        psi_in, phi_in, offs, x0, y0, bw, bh, step=step, cap=CAP, floor=max(eff_thr - 0.1, 0.0),
+        np.ascontiguousarray(psi_in, dtype=np.float32), np.ascontiguousarray(phi_in, dtype=np.float32),
+        offs, x0, y0, bw, bh, step=step, cap=CAP, floor=max(eff_thr - 0.1, 0.0),
+        anchor_cache=anchor_cache, perm=perm, map_token=map_token,
     )
 
     mxf = ndimage.maximum_filter(best, size=3)
@@ -354,6 +363,9 @@ def _extract_1season_candidates(
     best, arg, params, models, x0, y0, step, cx, cy = anchor_info
     if len(L16.mjd) < 5:
         return []
+    if isinstance(L16.psi, NightIndexed):
+        # Shuffled in a batch: copy here, in the worker, so the refinement reads contiguous maps.
+        L16 = replace(L16, psi=L16.psi.copy(), phi=L16.phi.copy())
     if not multi_layer and max_peaks < 4000:
         max_peaks = 4000
     mxf = ndimage.maximum_filter(best, size=5)
@@ -490,18 +502,86 @@ def _extract_1season_candidates(
     return out
 
 
-def shuffle_nights(layers: list[SeasonLayer], order: list | None) -> tuple[SeasonLayer, np.ndarray]:
+class NightIndexed:
+    """maps[order] without the copy, for the Metal anchor scan, which reads night order[k] as night k.
+
+    np.asarray raises instead of silently copying; the CPU refinement asks for the copy with copy().
+    """
+
+    __slots__ = ("source", "order")
+
+    def __init__(self, source: np.ndarray, order) -> None:
+        self.source = source
+        self.order = np.asarray(order, dtype=np.intp)
+
+    @property
+    def shape(self):
+        return self.source.shape
+
+    def copy(self) -> np.ndarray:
+        return self.source[self.order]
+
+    def __array__(self, *args, **kwargs):
+        raise TypeError("NightIndexed would be copied; pass .source and .order, or call copy()")
+
+
+def shuffle_nights(layers: list[SeasonLayer], order: list | None, batch: ControlBatch | None = None) -> tuple[SeasonLayer, np.ndarray]:
     """The 2016 layer, and which map of its layer each night uses, with the maps in the given order.
 
-    order[l][i] is the map that night i of layer l gets. Only the small 2016 maps are copied; the linkers read the
-    others through the index, so a shuffled control gives the same result as with shuffled copies.
+    order[l][i] is the map that night i of layer l gets. Without a batch only the small 2016 maps are copied; in a
+    batch they are wrapped in NightIndexed, which the anchor scan reads through the order and the single-season
+    refinement copies in the worker. The linkers read the others through the index, so a shuffled control gives
+    the same result as with shuffled copies.
     """
     if order is None:
         return layers[0], np.concatenate([np.arange(len(L.mjd), dtype=np.int32) for L in layers])
     if len(order) != len(layers) or any(sorted(p) != list(range(len(L.mjd))) for p, L in zip(order, layers)):
         raise ValueError("order needs one permutation of the nights per layer")
-    first = replace(layers[0], psi=layers[0].psi[order[0]], phi=layers[0].phi[order[0]])
+    if batch is None:
+        first = replace(layers[0], psi=layers[0].psi[order[0]], phi=layers[0].phi[order[0]])
+    else:
+        first = batch.shuffle_anchor(layers[0], order[0])
     return first, np.concatenate([np.asarray(p, dtype=np.int32) for p in order])
+
+
+_BATCH_SERIAL = iter(range(1, 2**62))
+
+
+class ControlBatch:
+    """One search and its controls on the same immutable masked arrays.
+
+    serial is a number never given to another batch in this process. Metal keeps the wrappers of the maps
+    under it, and the linker its pyramid under token, only while the batch is open; __exit__ releases both.
+    """
+
+    def __init__(self, layers):
+        self.maps = tuple((layer.psi, layer.phi) for layer in layers)
+        self.token = object()
+        self.serial = next(_BATCH_SERIAL)
+        self.anchor_cache = {}
+        self.worker = ThreadPoolExecutor(max_workers=1)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.worker.shutdown(wait=True)
+        self.maps = ()
+        self.anchor_cache.clear()
+        self.serial = 0
+        v17_gpu.release_maps()
+
+    def shuffle_anchor(self, layer, order):
+        # Validated by shuffle_nights. The anchor scan passes the order to Metal; the single-season refinement
+        # copies the maps in the worker thread, off the path of the Metal calls.
+        return replace(layer, psi=NightIndexed(layer.psi, order), phi=NightIndexed(layer.phi, order))
+
+    def check(self, layers):
+        if len(layers) != len(self.maps) or any(
+            layer.psi is not psi or layer.phi is not phi
+            for layer, (psi, phi) in zip(layers, self.maps)
+        ):
+            raise ValueError("Control batch requires the same masked maps")
 
 
 def search_v17(
@@ -517,6 +597,7 @@ def search_v17(
     d_min: float = DEFAULT_D_MIN,
     d_max: float = DEFAULT_D_MAX,
     order: list | None = None,
+    batch: ControlBatch | None = None,
 ) -> list[dict]:
     """Unified 1/2/3+ season search with Tier-1 artifact & scoring upgrades. order shuffles the nights (shuffle_nights)."""
     if not layers:
@@ -531,21 +612,31 @@ def search_v17(
             layers, z_thr=cfg.static_z_thr, dilate_px=cfg.static_dilate_px, var_slack=cfg.static_var_slack,
         )
 
-    L16, night_in_layer = shuffle_nights(work_layers, order)  # masking does not depend on the order
+    if batch is not None:
+        batch.check(work_layers)
+    L16, night_in_layer = shuffle_nights(work_layers, order, batch)  # masking does not depend on the order
     anchor_tol = float(cfg.tol_1s_only) if len(work_layers) == 1 else 1.5
     seeds, anchor_info = _extract_anchor_and_map(
         L16, cfg.seed_thr, cfg.max_seeds, anti_parallax, ref_mjd,
         tile_ra, tile_dec, box_e, box_n, d_min, d_max, device=device, tol=anchor_tol,
+        anchor_cache=batch.anchor_cache if batch is not None else None,
+        map_token=batch.serial if batch is not None else 0,
     )
     if not seeds and anchor_info is None:
         return []
 
     cands_1s: list[dict] = []
+    pending = None
     if cfg.use_1s and anchor_info is not None:
-        cands_1s = _extract_1season_candidates(
+        args = (
             L16, anchor_info, anti_parallax, ref_mjd, tile_ra, tile_dec,
-            box_e, box_n, d_min, cfg, multi_layer=(len(work_layers) > 1),
+            box_e, box_n, d_min, cfg, len(work_layers) > 1,
         )
+        if batch is not None and len(work_layers) >= 2 and seeds:
+            # Only CPU refinement goes to the worker. All Metal calls stay serial.
+            pending = batch.worker.submit(_extract_1season_candidates, *args)
+        else:
+            cands_1s = _extract_1season_candidates(*args)
 
     cands_ms: list[dict] = []
     if len(work_layers) >= 2 and seeds:
@@ -593,6 +684,7 @@ def search_v17(
             orig_e, orig_n, pix_hi, cap=CAP,
             min_seas=cfg.min_seas, min_nights_2s=cfg.min_nights_2s,
             pen_2s=cfg.pen_2s, dist_pen_k=cfg.dist_pen_k,
+            pyramid_token=batch.token if batch is not None else None,
         )
 
         mask = (
@@ -622,6 +714,8 @@ def search_v17(
         )
         cands_ms = [c for c in cands_ms if c["score"] >= 6.0]
 
+    if pending is not None:
+        cands_1s = pending.result()
     kept = _dedup_candidates_grid(cands_ms + cands_1s, radius=2.5)
     if kept:
         ras, decs = s2_common.tangent_sky(

@@ -1,0 +1,55 @@
+{
+ "folder": "validate_e1_t-02+04_v17_fast",
+ "version": "v17_fast",
+ "preset": "v17_tier1_v2_d12",
+ "runner": "fast",
+ "compare": {
+  "version": "v17_tier1_v2",
+  "preset": "v17_tier1_v2_d12"
+ },
+ "orbit_mode": "gravity",
+ "d_min": 180.0,
+ "pick_rule": "Of the five-season E1 tiles in data/decam_multi_season/multiseason_v17/tiles.json, the one with the highest coverage that no tuning, validation or evaluation has used, that touches neither the tuning tile t-04+02 nor the open night-search lead t-05+02, and whose images are all on this Mac. Chosen from coverage alone, before any run. One tile, because v17_fast is meant to reproduce v17_tier1_v2 exactly; the question is parity on fresh sky, not a gain, and five seasons exercise the most layers. The v17 night search has covered it, as it has every multi-season tile, and nothing was tuned on it. Using it removes it from the pool planned for the v18 evaluation.",
+ "tiles": [
+  {
+   "field": "e1",
+   "name": "t-02+04",
+   "ra": 7.42341725598147,
+   "dec": -42.342933333333335,
+   "raw_2016": "common/field_runs/e1/tiles/t-02+04/raw",
+   "others": [
+    [
+     "15_17",
+     "decam_single_season/cross_season/t-04+02_0_adjacent.json",
+     "decam_single_season/cross_season/raw"
+    ],
+    [
+     "14_18",
+     "decam_single_season/cross_season/t-04+02_0_reserve.json",
+     "decam_single_season/cross_season/raw"
+    ]
+   ],
+   "seeds": [
+    20286001,
+    20286002,
+    20286003,
+    20286004
+   ],
+   "near_seeds": [
+    20286005,
+    20286006,
+    20286007,
+    20286008
+   ]
+  }
+ ],
+ "criteria": {
+  "identical_to_v17": {
+   "rule": "identical",
+   "against": "compare"
+  },
+  "early_stop_safe": {
+   "rule": "early_stop"
+  }
+ }
+}

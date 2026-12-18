@@ -130,6 +130,47 @@ def layer_extent(layer: str, d_min: float) -> tuple[int, int]:
     return (1550, 1150)
 
 
+_CENTRES: dict[tuple, tuple[float, float]] = {}
+
+
+def ccd_centre(path: Path) -> tuple[float, float]:
+    """CENRA1 and CENDEC1 of a raw CCD's image header, as fits.getheader(path, 1) gives them.
+
+    Reads only the header blocks and parses the two cards with astropy's own Card. Kept per file version
+    for the process, so a night run reads each header once instead of once per tile.
+    """
+    from astropy.io import fits
+
+    st = path.stat()
+    key = (str(path.resolve()), st.st_size, st.st_mtime_ns)
+    if key in _CENTRES:
+        return _CENTRES[key]
+    found: dict[str, float] = {}
+    with path.open("rb") as f:
+        hdu, simple_ok = 0, False
+        while hdu < 2:
+            block = f.read(2880)
+            if len(block) < 2880:
+                break
+            for i in range(0, 2880, 80):
+                card = block[i : i + 80]
+                if hdu == 0 and card.startswith(b"NAXIS   ="):
+                    simple_ok = fits.Card.fromstring(card.decode("ascii")).value == 0
+                elif hdu == 1 and card.startswith((b"CENRA1  =", b"CENDEC1 =")):
+                    c = fits.Card.fromstring(card.decode("ascii"))
+                    found[c.keyword] = c.value
+                elif card.startswith(b"END" + b" " * 77):
+                    hdu += 1
+                    break
+            if hdu == 1 and not simple_ok:
+                break  # a primary array follows; let astropy find the extension
+    if len(found) != 2 or not simple_ok:
+        h = fits.getheader(path, 1)
+        found = {"CENRA1": h["CENRA1"], "CENDEC1": h["CENDEC1"]}
+    _CENTRES[key] = (found["CENRA1"], found["CENDEC1"])
+    return _CENTRES[key]
+
+
 def raw_dir(layer: str, extent: tuple[int, int] | None = None) -> Path:
     """Folder with plan.json and links to every raw CCD of one layer that reaches the map."""
     if layer == "2016":
@@ -139,8 +180,6 @@ def raw_dir(layer: str, extent: tuple[int, int] | None = None) -> Path:
     folder = ROOT / "raw" / sub
     if (folder / "plan.json").is_file():
         return folder
-    from astropy.io import fits
-
     _, plan_file, source = next(o for o in T.others if o[0] == layer)
     plan = json.loads((SEASON_RAW / plan_file).read_text())["plan"]
     folder.mkdir(parents=True, exist_ok=True)
@@ -148,9 +187,9 @@ def raw_dir(layer: str, extent: tuple[int, int] | None = None) -> Path:
     for key, im, mk, _ in plan:
         want = []
         for path in sorted((SEASON_RAW / source).glob(f"{key}_*_img.fits")):
-            h = fits.getheader(path, 1)
-            e = (h["CENRA1"] - RA) * np.cos(np.radians(DEC)) * 3600
-            n = (h["CENDEC1"] - DEC) * 3600
+            ra, dec = ccd_centre(path)
+            e = (ra - RA) * np.cos(np.radians(DEC)) * 3600
+            n = (dec - DEC) * 3600
             # half a CCD is 537" east-west and 269" north-south
             if abs(e) > ext[0] + 537 or abs(n) > ext[1] + 269:
                 continue

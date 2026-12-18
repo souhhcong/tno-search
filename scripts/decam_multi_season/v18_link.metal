@@ -133,7 +133,7 @@ kernel void link_stage1ab(
                 int ix = int(round(fma(g, fma(dq, ns.dtq_x, fma(vp, ns.dtp_x, fma(inv_d, ns.par_x, ns.x0))), ns.ox)));
                 int iy = int(round(fma(g, fma(dq, ns.dtq_y, fma(vp, ns.dtp_y, fma(inv_d, ns.par_y, ns.y0))), ns.oy)));
                 if (uint(ix) < ns.w && uint(iy) < ns.h) {
-                    half2 pf = pf_sm24[ns.base + uint(iy) * ns.w + uint(ix)];
+                    half2 pf = pf_sm24[ns.base + pyramid_index(ix, iy, ns.w, ns.h)];
                     bool ok = (pf.y > 0.0h);
                     p_sum += ok ? float(pf.x) : 0.0f;
                     f_sum += ok ? float(pf.y) : 0.0f;
@@ -175,7 +175,7 @@ kernel void link_stage1ab(
                 int ix = int(round(fma(g, fma(dq, ns.dtq_x, fma(vp, ns.dtp_x, fma(inv_d, ns.par_x, ns.x0))), ns.ox)));
             int iy = int(round(fma(g, fma(dq, ns.dtq_y, fma(vp, ns.dtp_y, fma(inv_d, ns.par_y, ns.y0))), ns.oy)));
             if (uint(ix) < ns.w && uint(iy) < ns.h) {
-                half2 pf = pf_sm24[ns.base + uint(iy) * ns.w + uint(ix)];
+                half2 pf = pf_sm24[ns.base + pyramid_index(ix, iy, ns.w, ns.h)];
                 bool ok = (pf.y > 0.0h);
                 p_sum += ok ? float(pf.x) : 0.0f;
                 f_sum += ok ? float(pf.y) : 0.0f;
@@ -287,7 +287,7 @@ kernel void link_stage1b_fast(
                 int ix = int(round(fma(g, fma(dq, ns.dtq_x, fma(vp, ns.dtp_x, fma(inv_d, ns.par_x, ns.x0))), ns.ox)));
             int iy = int(round(fma(g, fma(dq, ns.dtq_y, fma(vp, ns.dtp_y, fma(inv_d, ns.par_y, ns.y0))), ns.oy)));
             if (uint(ix) < ns.w && uint(iy) < ns.h) {
-                half2 pf = pf_sm[ns.base + uint(iy) * ns.w + uint(ix)];
+                half2 pf = pf_sm[ns.base + pyramid_index(ix, iy, ns.w, ns.h)];
                 bool ok = (pf.y > 0.0h);
                 p_sum += ok ? float(pf.x) : 0.0f;
                 f_sum += ok ? float(pf.y) : 0.0f;

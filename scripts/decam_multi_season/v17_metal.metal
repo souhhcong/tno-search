@@ -11,6 +11,7 @@ kernel void prep_crop_anchor(
     device atomic_uint *fmax_bits [[buffer(3)]],
     constant int *cfg [[buffer(4)]], /* {n_n, h_hi, w_hi, h_s, w_s, h_c, w_c, ox_s, oy_s, step} */
     constant float &cap [[buffer(5)]],
+    constant uint *perm [[buffer(6)]], /* night gid.z reads source map perm[gid.z] */
     uint3 gid [[thread_position_in_grid]]
 ) {
     int n_n = cfg[0], h_hi = cfg[1], w_hi = cfg[2], h_s = cfg[3], w_s = cfg[4];
@@ -22,7 +23,7 @@ kernel void prep_crop_anchor(
         int ys = int(gid.y) + oy_s;
         float p = 0.0f;
         if (xs >= 0 && xs < w_s && ys >= 0 && ys < h_s) {
-            uint idx = (gid.z * uint(h_hi) + uint(ys * step)) * uint(w_hi) + uint(xs * step);
+            uint idx = (perm[gid.z] * uint(h_hi) + uint(ys * step)) * uint(w_hi) + uint(xs * step);
             float a = psi[idx], b = phi[idx];
             bool ok = isfinite(a) && isfinite(b) && (b > 0.0f);
             if (ok) {
@@ -241,6 +242,18 @@ kernel void prep_ds_blur_h_tiled(
     }
 }
 
+// The linker gathers along short arcs in both axes. Pack each full 4x8
+// block into 128 bytes in Morton order. Each eight-row strip still takes
+// exactly 8*w elements. Store its right edge and any bottom rows linearly.
+inline uint pyramid_index(uint x, uint y, uint w, uint h) {
+    if ((y | 7u) >= h) return y * w + x;
+    uint strip = (y & ~7u) * w;
+    uint full = w & ~3u;
+    if (x >= full) return strip + full * 8u + (y & 7u) * (w - full) + (x - full);
+    uint offset = (x & 1u) | ((y & 1u) << 1) | ((x & 2u) << 1) | ((y & 6u) << 2);
+    return strip + (x & ~3u) * 8u + offset;
+}
+
 kernel void blur_v_tiled_half2(
     device const half2 *tmp_sm [[buffer(0)]],
     device half2 *pf_sm [[buffer(1)]],
@@ -270,7 +283,7 @@ kernel void blur_v_tiled_half2(
         float2 acc = sh[c][ltid.x] * G15[0];
         #pragma clang loop unroll(full)
         for (int d = 1; d <= 6; ++d) acc += (sh[c - d][ltid.x] + sh[c + d][ltid.x]) * G15[d];
-        pf_sm[base + y * w_sm + x] = half2(clamp(acc.x, -60000.0f, 60000.0f), clamp(acc.y, 0.0f, 60000.0f));
+        pf_sm[base + pyramid_index(x, y, w_sm, h_sm)] = half2(clamp(acc.x, -60000.0f, 60000.0f), clamp(acc.y, 0.0f, 60000.0f));
     }
 }
 
@@ -289,15 +302,14 @@ kernel void maxpool_2x_3x3(
     for (int dy = -1; dy <= 1; ++dy) {
         int y = cy + dy;
         if (y < 0 || y >= int(h_in)) continue;
-        uint row = base + uint(y) * w_in;
         for (int dx = -1; dx <= 1; ++dx) {
             int x = cx + dx;
             if (x < 0 || x >= int(w_in)) continue;
-            half2 cur = src[row + uint(x)];
+            half2 cur = src[base + pyramid_index(x, y, w_in, h_in)];
             if (cur.y > 0.0h && (!has || cur.x > best.x)) { best = cur; has = true; }
         }
     }
-    dst[(gid.z * h_out + gid.y) * w_out + gid.x] = best;
+    dst[gid.z * h_out * w_out + pyramid_index(gid.x, gid.y, w_out, h_out)] = best;
 }
 
 struct LinkParams4 {
@@ -362,12 +374,15 @@ kernel void link_stage1ab(
     const float v_esc_max = 1.03f * cfg.escape_const * cfg.inv_max * sqrt(cfg.inv_max);
     const int n_vp = int(ceil(2.0f * v_esc_max * inv_dv2)) + 1;
 
-    threadgroup union { uint iv[512]; CoarsePeak cand[1024]; } tg_sh;
+    // The three phases share storage. After the coarse scan only the grid
+    // indices are needed, not a copy of all four floats for every peak.
+    threadgroup union { uint iv[512]; uint keys[1024]; CoarsePeak cand[384]; } tg_sh;
     threadgroup uint tg_wt[4];
     uint warp = tid >> 5u, lane = tid & 31u, hgroup = tid >> 4u, hlane = tid & 15u;
     const int per = clamp(cfg.k0, 1, 8), n_cell = per * 128;
-    CoarsePeak a[8];
-    for (int m = 0; m < 8; ++m) a[m] = {-1e9f, 0, 0, 0};
+    float scores[8];
+    uint keys[8];
+    for (int m = 0; m < 8; ++m) { scores[m] = -1e9f; keys[m] = 0u; }
     threadgroup_barrier(mem_flags::mem_threadgroup);
 
     for (int ip = 0; ip < 5; ++ip) {
@@ -412,7 +427,7 @@ kernel void link_stage1ab(
                 int ix = int(round(fma(dq, ns.dtq_x, fma(vp, ns.dtp_x, fma(inv_d, ns.par_x, ns.x0)))));
                 int iy = int(round(fma(dq, ns.dtq_y, fma(vp, ns.dtp_y, fma(inv_d, ns.par_y, ns.y0)))));
                 if (uint(ix) < ns.w && uint(iy) < ns.h) {
-                    half2 pf = pf_sm24[ns.base + uint(iy) * ns.w + uint(ix)];
+                    half2 pf = pf_sm24[ns.base + pyramid_index(ix, iy, ns.w, ns.h)];
                     bool ok = (pf.y > 0.0h);
                     p_sum += ok ? float(pf.x) : 0.0f;
                     f_sum += ok ? float(pf.y) : 0.0f;
@@ -420,27 +435,37 @@ kernel void link_stage1ab(
                 }
             }
             if (f_sum <= 0.0f || p_sum <= 0.0f) continue;
-            CoarsePeak c = {p_sum * rsqrt(f_sum), vp, dq, dp};
-            if (c.sc <= a[per - 1].sc) continue;
-            int m = per - 1;
-            for (; m > 0 && c.sc > a[m - 1].sc; --m) a[m] = a[m - 1];
-            a[m] = c;
+            float score = p_sum * rsqrt(f_sum);
+            if (score <= scores[7]) continue;
+            // Low bits 1..5 encode ip, leaving key zero for empty slots.
+            // Strict comparisons retain the original order on equal scores.
+            uint key = (tg_sh.iv[u] << 3) | uint(ip + 1);
+            #pragma clang loop unroll(full)
+            for (int m = 7; m >= 0; --m) {
+                if (score > scores[m]) {
+                    bool shift = m > 0 && score > scores[max(m - 1, 0)];
+                    scores[m] = shift ? scores[max(m - 1, 0)] : score;
+                    keys[m] = shift ? keys[max(m - 1, 0)] : key;
+                }
+            }
         }
         threadgroup_barrier(mem_flags::mem_threadgroup);
     }
-
-    for (int m = 0; m < per; ++m) tg_sh.cand[m * 128 + int(tid)] = a[m];
+    #pragma clang loop unroll(full)
+    for (int m = 0; m < 8; ++m) tg_sh.keys[m * 128 + int(tid)] = keys[m];
     threadgroup_barrier(mem_flags::mem_threadgroup);
 
     const float sep_sq = 0.018f * 0.018f;
     const uint min_other_seas = (cfg.min_seas > 2) ? 2u : 1u;
     CoarsePeak my0 = {-1e9f, 0, 0, 0}, my1 = my0, my2 = my0;
     for (int idx = int(tid); idx < n_cell * 4; idx += 128) {
-        CoarsePeak pk = tg_sh.cand[idx >> 2];
-        if (pk.sc <= 0.0f) continue;
-        float vp = pk.vp + ((idx & 1) ? 0.5f : -0.5f) * dv;
-        float dq = pk.dq + ((idx & 2) ? 0.5f : -0.5f) * dv;
-        float dp = pk.dp, vq = uq_i + dq;
+        // Four refinements per retained cell. Its original lane determines
+        // dq. Reconstruct vp and dp from the same grid expressions as above.
+        uint key = tg_sh.keys[idx >> 2];
+        if (!key) continue;
+        float vp = (-v_esc_max + float(key >> 3) * dv2) + ((idx & 1) ? 0.5f : -0.5f) * dv;
+        float dq = (dq0 + float((idx >> 2) & 15) * dv2) + ((idx & 2) ? 0.5f : -0.5f) * dv;
+        float dp = -0.10f + 0.05f * float((key & 7u) - 1u), vq = uq_i + dq;
         float inv_d = (up_i + dp - vp) / cfg.slope_norm;
         if (inv_d < cfg.inv_min || inv_d > cfg.inv_max) continue;
         float v_esc = 1.03f * cfg.escape_const * inv_d * sqrt(inv_d);
@@ -453,7 +478,7 @@ kernel void link_stage1ab(
             int ix = int(round(fma(dq, ns.dtq_x, fma(vp, ns.dtp_x, fma(inv_d, ns.par_x, ns.x0)))));
             int iy = int(round(fma(dq, ns.dtq_y, fma(vp, ns.dtp_y, fma(inv_d, ns.par_y, ns.y0)))));
             if (uint(ix) < ns.w && uint(iy) < ns.h) {
-                half2 pf = pf_sm24[ns.base + uint(iy) * ns.w + uint(ix)];
+                half2 pf = pf_sm24[ns.base + pyramid_index(ix, iy, ns.w, ns.h)];
                 bool ok = (pf.y > 0.0h);
                 p_sum += ok ? float(pf.x) : 0.0f;
                 f_sum += ok ? float(pf.y) : 0.0f;
@@ -563,7 +588,7 @@ kernel void link_stage1b_fast(
             int ix = int(round(fma(dq, ns.dtq_x, fma(vp, ns.dtp_x, fma(inv_d, ns.par_x, ns.x0)))));
             int iy = int(round(fma(dq, ns.dtq_y, fma(vp, ns.dtp_y, fma(inv_d, ns.par_y, ns.y0)))));
             if (uint(ix) < ns.w && uint(iy) < ns.h) {
-                half2 pf = pf_sm[ns.base + uint(iy) * ns.w + uint(ix)];
+                half2 pf = pf_sm[ns.base + pyramid_index(ix, iy, ns.w, ns.h)];
                 bool ok = (pf.y > 0.0h);
                 p_sum += ok ? float(pf.x) : 0.0f;
                 f_sum += ok ? float(pf.y) : 0.0f;

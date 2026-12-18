@@ -1,0 +1,36 @@
+# Rubin survey_3, all sky, 2027-02. Catalogue fields only.
+dates:
+  startdate: '2027-02-01'
+  stopdate: '2027-02-28'
+filters: []
+blocks: []
+catalog_filename: ''
+extra_cond: []
+content:
+- diaSource.diaSourceId
+- diaSource.diaObjectId
+- diaSource.ssObjectId
+- diaSource.visit
+- diaSource.midpointMjdTai
+- diaSource.ra
+- diaSource.dec
+- diaSource.raErr
+- diaSource.decErr
+- diaSource.band
+- diaSource.psfFlux
+- diaSource.psfFluxErr
+- diaSource.snr
+- diaSource.isNegative
+- diaSource.reliability
+- diaSource.extendedness
+- diaSource.trailLength
+- diaSource.isDipole
+- diaSource.glint_trail
+- diaSource.centroid_flag
+- diaSource.psfFlux_flag
+- diaSource.pixelFlags_edge
+- diaSource.pixelFlags_crCenter
+- diaSource.pixelFlags_saturatedCenter
+- diaSource.pixelFlags_streakCenter
+- diaSource.pixelFlags_suspectCenter
+- diaSource.pixelFlags_interpolatedCenter

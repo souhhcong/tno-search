@@ -31,8 +31,14 @@ class Detection:
     night: str
 
 
-def fit(dets: list[Detection], device: str):
-    """Best of four starts. Returns (model, frame, orbit) or None."""
+def fit(dets: list[Detection], device: str, scaled: bool = True):
+    """Best of four starts. Returns (model, frame, orbit) or None.
+
+    rubin_orbit.correct scales its velocity prior to the starting distance. With scaled=True (since 18 December
+    2026) each start is refitted with the prior at its own fitted distance until the distance changes by < 0.1%:
+    a 200 AU start had left the prior ~11x too tight for 40 AU known TNOs (docs/rubin.md, known_decam).
+    scaled=False reproduces the fits searched before then.
+    """
     from scripts.rubin.rubin_link import AS, basis
     from scripts.common.rubin_orbit import Dynamics, Observation, correct
 
@@ -48,11 +54,25 @@ def fit(dets: list[Detection], device: str):
         start[4] = g
         try:
             orbit = correct(model, obs, start)
+            if scaled:
+                orbit = rescale(model, obs, orbit)
         except (ValueError, RuntimeError):
             continue
         if best is None or orbit.residual_chi2 < best.residual_chi2 - 1e-6:
             best = orbit
     return None if best is None else (model, frame, best)
+
+
+def rescale(model, obs, orbit, steps: int = 20):
+    """Refit with the velocity prior scaled to the current fitted distance until it settles."""
+    from scripts.common.rubin_orbit import correct
+
+    for _ in range(steps):
+        new = correct(model, obs, orbit.state.copy())
+        if abs(new.state[4] / orbit.state[4] - 1) < 1e-3:
+            return new
+        orbit = new
+    raise RuntimeError("prior scaling did not converge")
 
 
 def recent_exposures(ra: float, dec: float, reach: float = 6.0):

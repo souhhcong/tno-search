@@ -73,7 +73,7 @@ class Harness(unittest.TestCase):
             h.summarize(self.plan | {"criteria": {}})
 
     def test_fresh_plan_can_check_and_freeze_once(self):
-        plan = self.plan | {"orbit_mode": "gravity"}
+        plan = self.fixture_plan() | {"orbit_mode": "gravity"}
         with (mock.patch.object(h.t5, "BENCH", self.root), mock.patch.object(h.t5, "TILES", {}),
               mock.patch.object(h, "use"), mock.patch.object(h, "image_list", return_value="2:fixture"),
               mock.patch.object(h, "check_disk_reserve", return_value=30_000_000_000)):
@@ -97,6 +97,44 @@ class Harness(unittest.TestCase):
     def test_development_tiles_remain_retired(self):
         with mock.patch.object(h.t5, "BENCH", self.root), mock.patch.object(h.t5, "TILES", {}):
             self.assertIn("development", h.history()["s1_t+00+02"])
+
+    def test_fast_runner_and_parity_rules(self):
+        compare = {"version": "v17_tier1_v2", "preset": "v17_tier1_v2_d12"}
+        good = self.plan | {"version": "v17_fast", "preset": "v17_tier1_v2_d12", "runner": "fast", "compare": compare,
+                            "criteria": {"same": {"rule": "identical", "against": "compare"}, "stop": {"rule": "early_stop"}}}
+        self.load(good)
+        for change in (
+            lambda p: p.update(runner="quick"),
+            lambda p: p.update(preset="v18"),
+            lambda p: p["criteria"].update(same={"rule": "identical"}),
+            lambda p: p["criteria"].update(stop={"rule": "early_stop", "against": "compare"}),
+            lambda p: p.pop("compare"),
+        ):
+            plan = copy.deepcopy(good)
+            change(plan)
+            with self.subTest(change=change), self.assertRaises(SystemExit):
+                self.load(plan)
+
+    def test_early_stop_replay(self):
+        runs = self.root / "runs"
+        for name in ("v17_fast", h.BASE):
+            (runs / name).mkdir(parents=True)
+        (runs / h.BASE / "covered.json").write_text("1.0")
+
+        def write(clean, controls):
+            h.t5.save("v17_fast", "clean", [{"score": s} for s in clean], 0)
+            for part, scores in zip(h.control_parts(), controls):
+                h.t5.save("v17_fast", part, [{"score": s} for s in scores], 0)
+
+        n = h.t5.SHUFFLES + 1
+        with mock.patch.object(h.t5, "ROOT", self.root):
+            write([5.0], [[9.0] * 3] * n)  # weak real peak, strong controls: stops early, safely
+            got = h.replay_early_stop("v17_fast")
+            self.assertTrue(got["safe"])
+            self.assertLess(got["controls_run"], n)
+            write([50.0], [[9.0] * 3] * n)  # a real peak above every control: never stops
+            got = h.replay_early_stop("v17_fast")
+            self.assertEqual((got["controls_run"], got["bound"], got["safe"]), (n, None, True))
 
     def test_empty_group_cannot_pass_parity(self):
         rule = dict(rule="not_worse", group="lt3_seasons", p_at_least=.05)
@@ -158,12 +196,20 @@ class Harness(unittest.TestCase):
             with mock.patch.object(h, "protocol", return_value=edited), self.assertRaisesRegex(SystemExit, "scripts/b.py"):
                 h.check_frozen(self.plan)
 
+    def fixture_plan(self):
+        # Real Evaluation 3 tiles now belong to the speed-parity development set.
+        plan = copy.deepcopy(self.plan)
+        for i, tile in enumerate(plan["tiles"]):
+            tile["name"] = f"t+99+{i:02d}"
+        return plan
+
     def test_used_tiles_are_found(self):
-        for folder, doc in (("validate_old", {"tile": "x1/t+01+01"}), ("evaluate_old", {"tiles": {"x2_t-03+01": {}}})):
+        plan = self.fixture_plan()
+        for folder, doc in (("validate_old", {"tile": "x1/t+99+00"}), ("evaluate_old", {"tiles": {"x1_t+99+01": {}}})):
             (self.root / folder).mkdir()
             (self.root / folder / "freeze.json").write_text(json.dumps(doc))
         with mock.patch.object(h.t5, "BENCH", self.root), mock.patch.object(h.t5, "TILES", {}):
-            self.assertEqual(h.used_before(self.plan), {"x1_t+01+01": ["validate_old"], "x2_t-03+01": ["evaluate_old"]})
+            self.assertEqual(h.used_before(plan), {"x1_t+99+00": ["validate_old"], "x1_t+99+01": ["evaluate_old"]})
 
     def test_reports_from_older_scripts_are_not_overwritten(self):
         folder = self.root / self.plan["folder"]

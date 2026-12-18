@@ -33,7 +33,8 @@ import astropy.units as u
 codepaths.add()
 import band_map as B  # noqa: E402
 
-OFF = dict(g=0.68, r=0.04, i=-0.48, z=-0.57, Y=-0.67)
+OFF = dict(g=0.68, r=0.04, i=-0.48, z=-0.57, Y=-0.67,
+           V=0.04)                # VR: not measured on HSC; assumed equal to r (VR spans g to i, centred on r)
 RADIUS = 0.98                     # deg, a 3 deg^2 disc
 EVAL_PLAN = B.ROOT / "scripts/decam_multi_season/plans/evaluation_3.json"
 MEASURED = {"x1 t+01+01": 24.682, "x1 t+01+02": 24.445, "x2 t-03+01": 24.630, "x2 t-02+01": 24.667,
@@ -46,11 +47,11 @@ def stack(m):
     return 1.25 * np.log10(np.sum(10 ** (0.8 * m))) if len(m) else np.nan
 
 
-def exposures():
-    df = B.decam()
+def exposures(bands="grizY"):
+    df = B.decam(bands)
     df["t"] = df.exposure.clip(1)
     have = df.depth.notna()
-    med90 = {b: float((df.depth - 1.25 * np.log10(df.t / 90))[have & (df.band == b)].median()) for b in "grizY"}
+    med90 = {b: float((df.depth - 1.25 * np.log10(df.t / 90))[have & (df.band == b)].median()) for b in bands}
     df["m5"] = df.depth.where(have, df.band.map(med90) + 1.25 * np.log10(df.t / 90))
     df["m5V"] = df.m5 - df.band.map(OFF)
     df["night"] = df.caldat.astype(str).str[:10]

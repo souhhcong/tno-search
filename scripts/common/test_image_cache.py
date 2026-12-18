@@ -63,7 +63,7 @@ class CacheTest(unittest.TestCase):
             rows = [dict(Path=p.relative_to(self.remote).as_posix(), Size=p.stat().st_size, Hashes=dict(md5=d.digest(p, "md5")))
                     for p in self.remote.rglob("*.tar")]
             return subprocess.CompletedProcess([], 0, json.dumps(rows), "")
-        shutil.copy(self.remote / args[0].removeprefix(ic.REMOTE + "/"), args[1])
+        shutil.copy(self.remote / args[0].removeprefix(ic.READ_REMOTE + "/"), args[1])
         return subprocess.CompletedProcess([], 0, "", "")
 
     def here(self, folder):
@@ -184,8 +184,8 @@ class CacheTest(unittest.TestCase):
 class GuardTest(unittest.TestCase):
     def test_drive_is_read_only(self):
         with mock.patch.object(subprocess, "run", side_effect=AssertionError("ran")):
-            for bad in (("delete", ic.REMOTE), ("copy", "x", ic.REMOTE), ("sync", "x", ic.REMOTE),
-                        ("copyto", "x", ic.REMOTE + "/y"), ("copyto", ic.REMOTE, ic.REMOTE + "/y")):
+            for bad in (("delete", ic.READ_REMOTE), ("copy", "x", ic.READ_REMOTE), ("sync", "x", ic.READ_REMOTE),
+                        ("copyto", "x", ic.READ_REMOTE + "/y"), ("copyto", ic.READ_REMOTE, ic.READ_REMOTE + "/y")):
                 with self.assertRaisesRegex(ic.CacheError, "read-only"):
                     ic.rclone(*bad)
 

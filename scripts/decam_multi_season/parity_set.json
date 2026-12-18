@@ -1,0 +1,14 @@
+{
+ "purpose": "Fixed inputs for exact-parity checks of speed changes to the v17 night search. Used Evaluation 3 tiles only, registered as development tiles. Not for recovery, depth or detector claims.",
+ "n_fakes": 150,
+ "far_range_au": [250.0, 2000.0],
+ "near_range_au": [180.0, 250.0],
+ "tiles": [
+  {"field": "e1", "tile": "t+04+00", "note": "five seasons", "far_seed": 20261701, "near_seed": 20261711},
+  {"field": "e1", "tile": "t+01+02", "note": "E1 2015-17", "far_seed": 20261702, "near_seed": 20261712},
+  {"field": "c3", "tile": "t+03-03", "note": "14-night 2016", "far_seed": 20261703, "near_seed": 20261713},
+  {"field": "x2", "tile": "t-03+01", "note": "external field", "far_seed": 20261704, "near_seed": 20261714},
+  {"field": "x1", "tile": "t+01+01", "note": "external field", "far_seed": 20261705, "near_seed": 20261715}
+ ],
+ "quick": ["e1_t+01+02/clean", "e1_t+01+02/near", "x1_t+01+01/far"]
+}

@@ -68,6 +68,7 @@ def mask_static_residuals(
     z_thr_3: float = 3.0,
     dilate_px: int = 0,
     var_slack: float | None = None,
+    in_place: bool = False,
 ) -> tuple[list[SeasonLayer], dict]:
     """Zero out sky pixels with repeating static artifacts and optionally downweight noisy pixels.
 
@@ -80,9 +81,16 @@ def mask_static_residuals(
     compared against var_slack; where var_drop1 > var_slack, psi and phi are divided
     by (var_drop1 / var_slack). Dropping the single brightest night ensures a moving
     fake never inflates its own pixel variance.
+
+    in_place masks the given maps instead of copies (same values, no second copy); they must be writable
+    C-contiguous float32.
     """
     if not layers:
         return [], {"masked_frac": 0.0, "var_down_frac": 0.0}
+    if in_place and not all(
+        m.dtype == np.float32 and m.flags.c_contiguous and m.flags.writeable for L in layers for m in (L.psi, L.phi)
+    ):
+        raise ValueError("in_place masking needs writable C-contiguous float32 maps")
 
     pix = float(layers[0].pix)
     for L in layers[1:]:
@@ -169,8 +177,11 @@ def mask_static_residuals(
 
     out_layers: list[SeasonLayer] = []
     for L, (x0, y0, w, h) in zip(layers, bounds, strict=True):
-        psi_out = np.ascontiguousarray(L.psi, dtype=np.float32).copy()
-        phi_out = np.ascontiguousarray(L.phi, dtype=np.float32).copy()
+        if in_place:
+            psi_out, phi_out = L.psi, L.phi
+        else:
+            psi_out = np.ascontiguousarray(L.psi, dtype=np.float32).copy()
+            phi_out = np.ascontiguousarray(L.phi, dtype=np.float32).copy()
         if need_apply:
             oy0 = max(0, y0 - gy0)
             oy1 = min(gh, y0 + h - gy0)
@@ -207,10 +218,15 @@ def _mask_static_residuals_py(
     z_thr_3: float = 3.0,
     dilate_px: int = 0,
     var_slack: float | None = None,
+    in_place: bool = False,
 ) -> tuple[list[SeasonLayer], dict]:
     """Pure-NumPy reference implementation for parity testing."""
     if not layers:
         return [], {"masked_frac": 0.0, "var_down_frac": 0.0}
+    if in_place and not all(
+        m.dtype == np.float32 and m.flags.c_contiguous and m.flags.writeable for L in layers for m in (L.psi, L.phi)
+    ):
+        raise ValueError("in_place masking needs writable C-contiguous float32 maps")
 
     pix = float(layers[0].pix)
     bounds = []

@@ -285,5 +285,126 @@ class TestV17Kernel(unittest.TestCase):
             self.assertTrue(got2.used_fallback)
 
 
+class TestV17Fast(unittest.TestCase):
+    def test_bound_requires_fixed_full_area_and_finite_rank(self):
+        from decam_multi_season.multiseason_search_v17 import can_stop
+
+        # At area .6, three peaks above the real score are allowed.
+        self.assertIsNone(can_stop(7., [8., 8., 8., np.nan, np.inf], .6))
+        self.assertIsNone(can_stop(7.000002, [8., 8., 8., 7.], .6))
+        self.assertEqual(can_stop(7.000001, [8., 8., 8., 7.], .6), 7.000001)
+        self.assertIsNone(can_stop(5., [], .01))
+        self.assertEqual(can_stop(7., [7.], .01), 7.000001)
+
+    def test_indexed_schedule_and_results(self):
+        from unittest.mock import patch
+        from decam_multi_season import multiseason_search_v17 as night
+
+        layers = [_make_layer("2016", [1., 2.])]
+        perms = [[[1, 0]] for _ in range(night.t5.SHUFFLES)]
+        for best, expected in [(7., 5), (7.000002, 31)]:
+            def search(maps, cfg, anti=False, order=None, batch=None):
+                self.assertIs(maps, layers)
+                self.assertFalse(cfg.static_mask)
+                if not anti and order is None:
+                    return [{"score": best}]
+                return [{"score": 7.}]
+
+            with patch.object(night, "_covered_fraction", return_value=1.), patch.object(
+                night, "_run_v17", side_effect=search
+            ) as run:
+                real, cutoff, info = night.fast_search({}, layers, perms)
+            self.assertEqual(run.call_count, 1 + expected)
+            self.assertEqual(info["controls_run"], expected)
+            self.assertEqual(info["early_stopped"], expected < 31)
+            self.assertTrue(run.call_args_list[1].kwargs["anti"])
+            for i, call in enumerate(run.call_args_list[2:]):
+                self.assertIs(call.kwargs["order"], perms[i])
+            if expected == 31:
+                self.assertEqual(cutoff, 7.000001)
+                self.assertGreater(real[0]["score"], cutoff)
+                self.assertIsNone(info["cutoff_lower_bound"])
+            else:
+                self.assertIsNone(cutoff)
+                self.assertIsNone(info["controls_above"])
+                self.assertGreaterEqual(info["cutoff_lower_bound"], best)
+
+    def test_batch_reuses_only_the_current_tiles_buffers(self):
+        from dataclasses import replace
+        from decam_multi_season.v17_search import ControlBatch, shuffle_nights
+
+        first = _make_layer("2016", [1., 2., 3.])
+        first.psi[:] = np.arange(3)[:, None, None]
+        first.phi[:] = first.psi + 10
+        layers = [first, _make_layer("15_17", [4., 5.])]
+        with ControlBatch(layers) as batch:
+            batch.check(layers)
+            with self.assertRaises(ValueError):
+                batch.check([replace(first, psi=first.psi.copy()), layers[1]])
+            with self.assertRaises(ValueError):
+                shuffle_nights(layers, [[0, 1, 3], [0, 1]], batch)
+            for order in ([[1, 2, 0], [1, 0]], [[2, 0, 1], [0, 1]]):
+                shuffled, index = shuffle_nights(layers, order, batch)
+                expected, indices = shuffle_nights(layers, order)
+                np.testing.assert_array_equal(shuffled.psi.copy(), expected.psi)
+                np.testing.assert_array_equal(shuffled.phi.copy(), expected.phi)
+                np.testing.assert_array_equal(index, indices)
+                # Nothing copied up front: Metal reads the source maps through the order.
+                self.assertIs(shuffled.psi.source, first.psi)
+                self.assertIs(shuffled.phi.source, first.phi)
+                with self.assertRaises(TypeError):
+                    np.asarray(shuffled.psi)
+            serial = batch.serial
+            self.assertGreater(serial, 0)
+        self.assertEqual(batch.serial, 0)
+        with ControlBatch(layers) as other:
+            self.assertNotEqual(other.serial, serial)
+        with self.assertRaises(ValueError):
+            batch.check(layers)
+
+    def test_linker_rebuilds_after_tile_change_or_error(self):
+        from unittest.mock import patch
+        from decam_multi_season import v17_gpu
+
+        zero = np.zeros(1, dtype=np.float32)
+        maps = [np.ones((1, 4, 4), dtype=np.float32)]
+
+        def link(token):
+            v17_gpu.link_seeds_gpu(
+                zero, zero, zero, zero, np.array([1., 0.]), np.array([0., 1.]),
+                1., 1., 0.0005, 0.005, zero, zero, zero, zero, zero, zero,
+                maps, maps, zero, zero, np.ones(1), pyramid_token=token,
+            )
+
+        a, b = object(), object()
+        with patch.object(v17_gpu, "_load_metal") as load, patch.object(v17_gpu, "_pyramid_owner", None):
+            calls = load.return_value.v17_link_seeds_4stage
+            calls.side_effect = [0, 0, 0, 4, 0, 0, 0]
+            link(a)
+            link(a)
+            link(b)
+            with self.assertRaisesRegex(RuntimeError, "failed with code 4"):
+                link(b)
+            link(b)
+            link(None)
+            link(b)
+            self.assertEqual([call.args[-2] for call in calls.call_args_list], [0, 1, 0, 1, 0, 0, 0])
+
+    def test_prefix_bound_never_excludes_a_detection(self):
+        from decam_multi_season.multiseason_search_v17 import can_stop, far_threshold, OP_FAR
+
+        rng = np.random.default_rng(1729)
+        for _ in range(1000):
+            scores = rng.normal(7., .3, 64).round(3).tolist()
+            area = float(rng.uniform(.01, .87))
+            final = far_threshold(scores, area, OP_FAR)[0]
+            prefix = scores[:rng.integers(0, 65)]
+            for best in (7., final, np.nextafter(final, np.inf)):
+                bound = can_stop(best, prefix, area)
+                if bound is not None:
+                    self.assertLessEqual(best, bound)
+                    self.assertLessEqual(bound, final)
+
+
 if __name__ == "__main__":
     unittest.main()

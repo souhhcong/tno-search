@@ -3,6 +3,7 @@
     V10_DEVICE=metal python -B scripts/decam_multi_season/multiseason_search_v17.py plan
     V10_DEVICE=metal python -B scripts/decam_multi_season/multiseason_search_v17.py test
     V10_DEVICE=metal python -B scripts/decam_multi_season/multiseason_search_v17.py run
+    V10_DEVICE=metal python -B scripts/decam_multi_season/multiseason_search_v17.py v17_fast [e1_t-04+02 ...]
     python -B scripts/decam_multi_season/multiseason_search_v17.py report
 
 Nothing this finds is confirmed without fresh-image follow-up. Results stay in
@@ -16,6 +17,7 @@ from collections import Counter, defaultdict
 from dataclasses import asdict
 import gc
 import json
+import math
 import os
 from pathlib import Path
 import shutil
@@ -43,7 +45,9 @@ from decam_multi_season.validate_v17 import _load_layers_from_paths, _unlink_npz
 from decam_multi_season.v13_multiseason import SeasonLayer  # noqa: E402
 from decam_multi_season.v17_bench import PRESETS  # noqa: E402
 from decam_multi_season.v17_clean import mask_static_residuals  # noqa: E402
-from decam_multi_season.v17_search import V17Config, search_v17  # noqa: E402
+from decam_multi_season.v17_search import ControlBatch, V17Config, search_v17  # noqa: E402
+from decam_multi_season import v17_maps  # noqa: E402
+from decam_multi_season.v17_build_worker import Builder  # noqa: E402
 from image_cache import Cache, images  # noqa: E402
 
 DATA = t5.REPO_ROOT / "data"
@@ -162,7 +166,8 @@ def use(row: dict, seeds: tuple[int, ...] = (), folder: str = "") -> None:
     t5.use("search")
 
 
-def _build_round(seed: int, truth: dict, others: tuple) -> dict[str, Path]:
+def _build_round(seed: int, truth: dict, others: tuple, builder=None) -> dict[str, Path]:
+    """Maps of every layer. builder (v17_build_worker.Builder) keeps one build process for all layers and tiles."""
     check_disk_reserve(20_000_000_000)
     exts = _extents_for(others)
     out_paths: dict[str, Path] = {}
@@ -174,18 +179,21 @@ def _build_round(seed: int, truth: dict, others: tuple) -> dict[str, Path]:
             stage_dmin = 250.0 if layer == "2016" else D_MIN
             code = t5.stage(folder, layer, truth, d_min=stage_dmin, extent=exts[layer])
             max_band = _max_exps_per_band(_raw_for(layer, others) / "plan.json")
-            orig_proc = bp.V10_PROCESS
-            try:
-                bp.V10_PROCESS = (
-                    bp.REPO_ROOT / "scripts" / "common" / "v16_process.py"
-                    if max_band <= 32
-                    else bp.REPO_ROOT / "scripts" / "common" / "v10_process.py"
-                )
-                args = ["--seed", str(seed)]
-                args += ["--fakes-file", str(folder / "fakes_input.json")] if seed else ["--fakes", "0"]
-                _run_process(code, args, folder / "process.log", keep_dq7=False)
-            finally:
-                bp.V10_PROCESS = orig_proc
+            args = ["--seed", str(seed)]
+            args += ["--fakes-file", str(folder / "fakes_input.json")] if seed else ["--fakes", "0"]
+            if builder is not None:
+                builder.build("v16" if max_band <= 32 else "v10", code, args, folder / "process.log")
+            else:
+                orig_proc = bp.V10_PROCESS
+                try:
+                    bp.V10_PROCESS = (
+                        bp.REPO_ROOT / "scripts" / "common" / "v16_process.py"
+                        if max_band <= 32
+                        else bp.REPO_ROOT / "scripts" / "common" / "v10_process.py"
+                    )
+                    _run_process(code, args, folder / "process.log", keep_dq7=False)
+                finally:
+                    bp.V10_PROCESS = orig_proc
             if not out.is_file():
                 raise RuntimeError(f"no maps written for {seed}/{layer}")
         out_paths[layer] = out
@@ -284,11 +292,13 @@ def look(c: dict, layers: list[SeasonLayer], png: Path | None = None) -> dict:
     return out
 
 
-def _run_v17(layers: list[SeasonLayer], cfg: V17Config, anti: bool = False) -> list[dict]:
+def _run_v17(layers: list[SeasonLayer], cfg: V17Config, anti: bool = False, *, order=None, batch=None) -> list[dict]:
     return search_v17(
         layers,
         cfg=cfg,
         anti_parallax=anti,
+        order=order,
+        batch=batch,
         tile_ra=t5.RA,
         tile_dec=t5.DEC,
         ref_mjd=t5.REF,
@@ -327,39 +337,125 @@ def cutoff(row: dict, masked_layers: list[SeasonLayer], perms_all: list[list[np.
     )
 
 
-def search(row: dict) -> dict:
-    use(row)
-    out = t5.ROOT / "result.json"
-    if out.is_file():
-        return json.loads(out.read_text())
-    Cache().make_room(6_000_000_000)
-    start = time.time()
-    with images(str(home(row["field"]) / row["tile"] / "raw"), *{str(DATA / o[2]) for o in t5.T.others}):
+def build_maps(row: dict, *, local_only: bool = True, fixture_seed: int = 0, builder=None) -> dict[str, Path]:
+    sources = [str(home(row["field"]) / row["tile"] / "raw"), *{str(DATA / o[2]) for o in t5.T.others}]
+    cache = Cache()
+    if not local_only:
+        cache.make_room(6_000_000_000)
+    elif any(not (cache.root / f).is_file() for f in cache.files(sources, known=True)):
+        raise FileNotFoundError("Preflight and restore missing inputs before the local search")
+    with images(*sources):
+        if local_only:
+            check_disk_reserve(26_000_000_000 if len(t5.LAYERS) == 3 else 24_000_000_000)
         plans = [p for L in t5.LAYERS for p in json.loads((_raw_for(L, t5.T.others) / "plan.json").read_text())]
-        truth0 = draw_population(
-            n=0, seed=0, field_ra=t5.RA, field_dec=t5.DEC, mjd_ref=t5.REF,
+        truth = draw_population(
+            n=150 if fixture_seed else 0, seed=fixture_seed, orbit_mode="gravity" if fixture_seed else "sun",
+            field_ra=t5.RA, field_dec=t5.DEC, mjd_ref=t5.REF,
             exp_keys=[p[0] for p in plans],
             mjds=np.array([p[1]["mjd_obs"] for p in plans], dtype=float),
             bands=[p[1]["ifilter"][0] for p in plans],
             mag_range=t5.MAG_RANGE, dist_range=(250.0, 2000.0), color_mode="kbo",
         )
-        paths0 = _build_round(0, truth0, t5.T.others)
-    clean_ls = _load_layers_from_paths(paths0)
-    masked_ls, mask_stats = mask_static_residuals(
-        clean_ls, z_thr=CFG.static_z_thr, dilate_px=CFG.static_dilate_px, var_slack=CFG.static_var_slack,
+        paths = _build_round(fixture_seed, truth, t5.T.others, builder)
+        if builder is not None:
+            builder.release()
+        return paths
+
+
+def load_fast(paths: dict[str, Path], mmap: bool = False) -> list[SeasonLayer]:
+    """The clean layers for v17_fast: the same bytes as _load_layers_from_paths, read once with no second copy.
+
+    mmap maps the files read-only instead of reading them.
+    """
+    return v17_maps.load_layers(paths, list(t5.LAYERS), mmap=mmap)
+
+
+def can_stop(best: float, scores: list[float], area: float) -> float | None:
+    """Lower bound on the final cutoff, only when it already excludes every real peak."""
+    # The full control area is fixed. Once rank k+1 exists, adding more
+    # finite scores can only raise that score (including in the case of ties).
+    k = int(np.floor(OP_FAR * area + 1e-12))
+    if sum(math.isfinite(x) and x >= best - 1e-6 for x in scores) <= k:
+        return None
+    bound = far_threshold(scores, area, OP_FAR)[0]
+    return bound if best <= bound else None
+
+
+def fast_search(row: dict, masked_layers: list[SeasonLayer], perms_all: list) -> tuple[list[dict], float | None, dict]:
+    """Return unfiltered candidates and either the full cutoff or proof of no detections."""
+    with ControlBatch(masked_layers) as batch:
+        return _fast_search(row, masked_layers, perms_all, batch)
+
+
+def _fast_search(row, masked_layers, perms_all, batch):
+    if len(perms_all) != t5.SHUFFLES:
+        raise ValueError("incomplete shuffle schedule")
+    cfg = V17Config(**(asdict(CFG) | {"static_mask": False}))
+    cands = _run_v17(masked_layers, cfg, batch=batch)
+    best = max((float(c["score"]) for c in cands), default=0.0)
+    covered = _covered_fraction(row, masked_layers[0])
+    area = (1 + len(perms_all)) * covered * BOX_AREA_DEG2
+    scores, runs = [], []
+    bound = None
+    for order in [None, *perms_all]:
+        noise = _run_v17(masked_layers, cfg, anti=order is None, order=order, batch=batch)
+        run = [float(c["score"]) for c in noise]
+        scores.extend(run)
+        runs.append([round(x, 3) for x in sorted(run, reverse=True)[:12]])
+        if len(runs) < 1 + len(perms_all):
+            bound = can_stop(best, scores, area)
+            if bound is not None:
+                break
+    info = dict(
+        covered=round(covered, 6),
+        controls=runs,
+        controls_run=len(runs),
+        nights={L.name: len(L.mjd) for L in masked_layers},
+        early_stopped=bound is not None,
+        cutoff_lower_bound=bound,
+        control_area_deg2=round(len(runs) * covered * BOX_AREA_DEG2, 3),
     )
+    if bound is not None:
+        return cands, None, dict(info, controls_above=None)
+    thr, _, above = far_threshold(scores, area, OP_FAR)
+    return cands, thr, dict(info, controls_above=int(above))
+
+
+def search(row: dict, *, fast=False, builder=None) -> dict:
+    output = HOME.with_name("multiseason_v17_fast") if fast else HOME
+    use(row, folder=str(output / f"{row['field']}_{row['tile']}"))
+    out = t5.ROOT / "result.json"
+    if out.is_file():
+        return json.loads(out.read_text())
+    start = time.time()
+    paths0 = build_maps(row, local_only=fast, builder=builder if fast else None)
+    how = dict(z_thr=CFG.static_z_thr, dilate_px=CFG.static_dilate_px, var_slack=CFG.static_var_slack)
+    if fast:
+        # Mask the loaded maps themselves. The clean maps are read again only for cutouts, after the search.
+        masked_ls, mask_stats = mask_static_residuals(load_fast(paths0), **how, in_place=True)
+        clean_ls = masked_ls  # the nights and their dates, which masking leaves as they were
+    else:
+        clean_ls = _load_layers_from_paths(paths0)
+        masked_ls, mask_stats = mask_static_residuals(clean_ls, **how)
     perms_all = t5.layer_perms(clean_ls)
-    thr, info = cutoff(row, masked_ls, perms_all)
-    run_cfg = V17Config(**(asdict(CFG) | {"static_mask": False}))
-    cands = _run_v17(masked_ls, run_cfg, anti=False)
+    if fast:
+        cands, thr, info = fast_search(row, masked_ls, perms_all)
+    else:
+        thr, info = cutoff(row, masked_ls, perms_all)
+        run_cfg = V17Config(**(asdict(CFG) | {"static_mask": False}))
+        cands = _run_v17(masked_ls, run_cfg, anti=False)
     mjd = np.concatenate([L.mjd for L in clean_ls])
+    passed = merge([c for c in cands if thr is not None and c["score"] > thr], mjd)
+    if fast:
+        masked_ls = clean_ls = None  # free the masked maps before reading the clean ones for cutouts
+        clean_ls = load_fast(paths0) if passed else []
     found = [
-        look(c, clean_ls, HOME / "cutouts" / f"{row['field']}_{row['tile']}_{i}.png")
-        for i, c in enumerate(merge([c for c in cands if c["score"] > thr], mjd))
+        look(c, clean_ls, output / "cutouts" / f"{row['field']}_{row['tile']}_{i}.png")
+        for i, c in enumerate(passed)
     ]
     res = dict(
         row,
-        cutoff=round(thr, 3),
+        cutoff=None if thr is None else round(thr, 3),
         mask_stats=mask_stats,
         **info,
         best=round(max((c["score"] for c in cands), default=0.0), 3),
@@ -369,7 +465,7 @@ def search(row: dict) -> dict:
     part = out.with_suffix(".part")
     part.write_text(json.dumps(res, indent=1) + "\n")
     part.replace(out)
-    _unlink_npz(paths0)
+    (v17_maps.unlink_maps if fast else _unlink_npz)(paths0)
     shutil.rmtree(t5.ROOT / "raw", ignore_errors=True)
     del clean_ls, masked_ls
     gc.collect()
@@ -467,8 +563,25 @@ def test() -> None:
     print(f"steady: {sum(c['steady'] for c, _ in real)} of {len(real)} fakes")
 
 
+def run_fast(only: list[str]) -> None:
+    rows = json.loads((HOME / "tiles.json").read_text())
+    selected = {f"{r['field']}_{r['tile']}": r for r in rows}
+    if set(only) - selected.keys():
+        raise SystemExit("Unknown tile in v17 plan")
+    with Builder() as builder:
+        for name in only or selected:
+            r = search(selected[name], fast=True, builder=builder)
+            print(name, r["controls_run"], "controls,", len(r["found"]), "detections,", r["seconds"], "s", flush=True)
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("action", choices=("plan", "test", "run", "report"))
+    ap.add_argument("action", choices=("plan", "test", "run", "report", "v17_fast"))
+    ap.add_argument("tiles", nargs="*")
     a = ap.parse_args()
+    if a.action == "v17_fast":
+        run_fast(a.tiles)
+        sys.exit(0)
+    if a.tiles:
+        ap.error("tile selection requires v17_fast")
     dict(plan=plan, test=test, run=run, report=report)[a.action]()

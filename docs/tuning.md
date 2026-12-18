@@ -222,3 +222,128 @@ All runs below use `e1_kbo` (`600` KBO-colour fakes in raw images, `30` night sh
 - `v13_d180` grew from `v13_multiseason`, which beats the single-season baseline by about 0.38 mag on the tuning tile (five seasons) and 0.33 mag on X2 (three seasons).
 - `v14_klip_paco` looked better on the fields it was built on, then failed on X2 and C1: 157 against 160 of 300 fakes at the matched 5-false-alarm cutoff. Seeding with Python's `hash()` made its early comparisons unreproducible.
 - With 150–200 fakes, a small gain cannot be told from luck. Hence the minimum of 600.
+
+## x2_shortstack v2 on retired tiles (17 December 2026) — exploratory
+
+v2 changes only the template in `field.filter_frames` (`template="other_nights"`). Each night's template is the median of the band's exposures from the other nights, and a pixel needs at least 3 of them. The static mask comes from the same template. v1 (`band_median`) took one median over all the band's exposures, its own night included.
+
+**Why**
+- **Self-subtraction:** a slow object sits at nearly one place through a night. If that night holds about 40% or more of the band's frames on a tile, v1 copies the object into its template. A bright one is then masked as a static star (`test_field_maps.py`).
+- **A lone exposure in a band** was its own template under v1, so its noise came out as zero and the scan stopped (f183−01). In v2 a band with a single night simply has no template, and its frames are left out.
+
+**What was ruled out first**
+- **Template noise** does not limit v1's depth. The noise after subtraction is 0.04–0.13 mag lower than the frame's own (f217−01 t−04−02).
+- **The 300 s f217−01 frames** really are only about 0.3 mag deeper than the 40 s ones. Their zero points are 1.4 mag higher where 2.2 mag would be expected, so about 0.8 mag of transparency was lost. This is not a bug.
+- **A shared-noise weight**, err² + k·err_template² with k the frames that night, normalised the scores (cutoffs back to about 5). But it recovered fewer fakes: 362 against 397 on f199−02. It was dropped.
+
+**Results on the six retired tiles.** Same fakes; each version's cutoffs come from its own shuffled-night controls at 5 false alarms/deg². Outputs are in `data/x2_shortstack/dev_*_other_nights/`, and the shared-noise trial is in `*_sharednoise/`.
+
+| Tiles | v1 found | v2 found | Found only by v2 / only by v1 | Cutoffs v1 → v2 |
+|---|---|---|---|---|
+| f217−01 t−04−02, t+03−01 | 554/1200 | 565/1200 | 18 / 7 | 5.4–6.2 → 6.3–6.7 |
+| f199−02 t+03−02, t−03+04 | 373/1200 | 397/1200 | 33 / 9 | 5.2–5.7 → 6.6–7.1 |
+| f183−01 t+03+02, t−01−01 | stopped | 233/1200 | — | — 7.0–8.2 |
+
+- **The gain is modest,** 1–2% of all fakes, and mostly at r 24–25. It does not fix f199−02's shortfall, which comes from coverage and depth ([evaluation 1](validation.md#x2_shortstack-evaluation-1-f19902-and-f18301-17-december-2026--failed)).
+- **The cutoffs are higher** because a night's samples share their template's noise. The controls set the cutoff, so the comparison above is at matched false-alarm rates.
+- **v1 is unchanged:** `band_median` rebuilds the E1 maps identically. The final v2 code reproduces the f199−02 run above exactly.
+- **v2's map step was slower at first, and now it's faster than v1 was.** v2 takes one median per night instead of one per band, and `np.ma.median` took about 85% of the step. `field.stack_median` replaced it on 17 December: it sorts the finite values with invalid pixels pushed to the end and takes the same two middle values. Equivalence was checked on the 30 saved map inputs from the six retired tiles (5 per tile): all 60 v1 and v2 outputs had the same SHA-256 hashes before and after. The E1 parity check still rebuilds all maps identically, and `test_field_maps.py` compares the two medians bit for bit.
+
+  | Total time over the 30 inputs | v1 | v2 |
+  |---|---|---|
+  | Before | 53.6 s | 101.2 s |
+  | After | 33.3 s | 40.6 s |
+
+  By field, v2 on f217−01 went from 53.2 s to 17.4 s, f199−02 from 33.5 s to 15.1 s, and f183−01 from 14.5 s to 8.2 s. A production run builds maps once per tile, not five times. Scanning is unchanged.
+
+  The map step later moved to Metal with identical maps, and map building now takes 16–24 s per tile ([speed](speed.md#x2_shortstack-maps-on-metal-17-december-2026)).
+
+**Header depth.** `field_layout.py` now stores each exposure's 5σ depth from its image headers (`m5_r`), and `field_evaluate.py` scales limits on it instead of the inventory's m5V. The 40 s VR frames reach r 24.66 on f217−01, 23.97 on f199−02 and 23.40 on f183−01. The inventory gives all three 23.84.
+
+## x2_shortstack on retired E1 (16 December 2026)
+
+Exploratory CPU test only. [Reproduction and inputs](../scripts/x2_shortstack/README.md#retired-decam-pilot).
+The 2016 E1 t-04+02 S14 background lies outside the X2 band. We projected
+in-band, near-opposition angular offsets onto that background, preserving its
+WCS orientation, pixels and times. The 15 exposures (i,z,z per night) span
+26.052 days from 21 October to 16 November UTC. The search covered 211²
+midpoint pixels at 0.526 arcsec per pixel, about 0.00095 square degrees.
+
+Four seeds 26121701–04 each placed 150 sources on the same patch, with
+r uniform from 23 to 26, distance uniform 500–800 AU, q=200 AU, a uniform
+from (d+200)/2 to 500 AU and inclinations 1–15 degrees. The sample stresses
+depth and does not represent the X2 brightness distribution. The injections
+use native masked images, empirical stars, KBO colours with the 0.11 mag
+correction, assumed gain 4, CTIO positions, gravity and light time. The
+search uses short linear heliocentric arcs. Match a local peak within 1.5
+arcsec at midpoint and 1.5 arcsec track RMS. Each arm must beat its maximum
+over 30 shared distinct night shuffles and one sign-reversed trajectory control
+on the unplanted data. This zero-control test has too little sky to calibrate
+five false alarms per square degree.
+
+| Run | One direction | Three directions | Control maxima | Median CPU scan times |
+|---|---:|---:|---:|---:|
+| Original, trial_r6l7uv51 | 0/600 | 0/600 | 185.19 both | 0.169 / 0.482 s |
+| Clipped, clipped_044dz84g | 316/600 | 323/600 | 6.855 both | 0.170 / 0.486 s |
+
+A z exposure had a single-map residual of 509 in nominal S/N units. After the
+original failure we tested a separate ±5 cap on individual exposure scores.
+This reused development data and controls. On the uncluttered-by-fakes real
+ordering the clipped maximum was 4.68 for both arms. Three directions gained
+eight matches and lost one. In successive one-magnitude bins the one/three
+counts were 204/204 of 205, 107/114 of 195 and 5/5 of 200. Across planted
+rounds there were 404/458 total peaks respectively, including repeats or
+unmatched peaks. Dense injections and reused noise limit interpretation.
+
+Each scan tested 175 or 525 trajectories at every midpoint. A constructed
+escape-speed disk sampled at 0.2 arcsec divided by half-span per velocity
+axis at the same distances contains 265,471 trials. That is a count only.
+It ignores degeneracy and pruning. We did not benchmark v17 or v18. Timings
+are median kernel-wrapper wall times across 31 controls, excluding map making
+and template generation. No production, survey depth or completeness claim.
+Local reports are under data/x2_shortstack/<run>/report.json.
+
+## x2_shortstack full-tile recovery (16 December 2026)
+
+[Timing](speed.md#x2-short-stack-metal-benchmark-on-e1-16-december-2026) ·
+[Implementation](../scripts/x2_shortstack/README.md#full-tile-metal-benchmark).
+Same exploratory E1 projection, dates, four seeds, r and distance ranges,
+clipped statistic and 1.5″ midpoint and track RMS rules as the small pilot.
+Positions were redrawn over the full tile using all four CCDs per exposure.
+The background is real. X2 angular offsets use a synthetic direction at
+opposition since E1 lies outside the band. This tests a single 26.05-day window.
+
+Both CPU and Metal recovered 261/600 (67, 66, 64, 64). By r magnitude the
+counts were 174/197 at 23–24, 87/202 at 24–25 and 0/201 at 25–26.
+The cutoff was 7.0185537, the largest score in 30 shared night shuffles
+and one reversed-motion control. The clean ordering had no peaks above
+that cutoff. The four planted maps had 80, 80, 83 and 78 peaks including
+duplicates or unmatched peaks. The cutoff does not establish survey purity.
+
+Post-run diagnostic with `coverage.py data/x2_shortstack/metal_l1m_1yqg`:
+90 exact injected tracks had fewer than seven valid interpolated samples.
+80 were missed. Ten were matched by nearby qualifying templates. Of 23
+misses in the brightest bin, 22 fell below seven on the exact track. All
+600 stay in the denominator. This is development data, not an independent
+validation or a measurement of archive-wide completeness.
+
+### E1 score cap pilot, 16 December 2026
+
+[Reproduction](../scripts/x2_shortstack/README.md#exploratory-per-exposure-clipping-test).
+On the same 600 full-tile injections, 79 of 80 misses with fewer than
+seven valid samples on the exact track had fewer than three usable nights.
+Instead of relaxing coverage, tested a ±3.5 single-exposure score cap
+against ±5. Same 525 trajectories, masks, paired seeds, motion matching
+and Metal backend. This change can reuse the existing clip operation.
+
+| Rule | ±5 | ±3.5 | Gained / lost | Extra permutation peaks, ±5 / ±3.5 |
+|---|---:|---:|---:|---:|
+| Above maximum of 31 controls | 261 | 280 | 19 / 0 | 0 / 3 |
+| Four peaks over 31 controls (target 5/deg²) | 279 | 285 | 7 / 1 | 22 / 15 |
+
+The latter cuts were 6.30419 and 5.93397. No unplanted real-order peak
+passed either. At these fixed cuts the other 89 permutations gave 8.9 and
+6.1 peaks per nominal square degree. These orderings reuse the same sky.
+The tighter clip is a tuning proposal only. Local results in
+data/x2_shortstack/cap35_sy32yehk/comparison.json and
+data/x2_shortstack/capcontrols_oglpm155/audit.json.

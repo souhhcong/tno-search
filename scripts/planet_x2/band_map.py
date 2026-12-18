@@ -81,12 +81,12 @@ def grid(n=400_000):
     return ra, dec, 41252.96 / n
 
 
-def decam():
+def decam(bands="grizY"):
     parts = [pd.read_csv(OUT / "decam_2012_2023.csv"), pd.read_csv(ROOT / "data/common/decam_recent/exposures.csv")]
     df = pd.concat([p[[c for c in p.columns if not c.startswith("file:")]] for p in parts], ignore_index=True)
     df = df[df.ra_center.notna() & df.dec_center.notna()].copy()
     df["band"] = df.ifilter.fillna("?").astype(str).str[0]
-    df = df[df.band.isin(list("grizY"))]
+    df = df[df.band.isin(list(bands))]          # "V" is the wide VR filter
     df["key"] = df.archive_filename.map(lambda s: Path(s).name.split("_ooi_")[0])
     df = df.sort_values("archive_filename").drop_duplicates("key", keep="last")
     df = df[pd.to_datetime(df.release_date.str[:10], errors="coerce") <= TODAY]
