@@ -2,6 +2,25 @@
 
 **16 December 2026.** No confirmation. The completed HSC-SSP test rejected three of four X detections. X3 `t-05+03` remains open and E1 `t-05+02` awaits independent testing.
 
+## Fresh field C2 with `v17_fast`, 19 December 2026 — 19 detections (about 13 expected); the three strongest rejected on fresh images
+
+End to end on a field no detector version had touched: `scripts/decam_multi_season/fresh_field.py fetch c2` downloaded the 2015 and 2017 CCDs of the 56 exposures chosen earlier on seeing alone (3,388 CCDs, 18.1 GB in 40 min at 12 connections). One 2015 exposure, `c4d_151105_021918`, failed its MD5 check three times and was left out (damaged in the archive). `multiseason_search_v17.py plan --fields c2` then planned **118 three-season tiles** (2.63 deg², 97 covered 60% or more), and `v17_fast` searched all of them in **72.6 min** (median 32 s per tile, no failures). 100 tiles stopped early because no peak could pass their cutoff.
+
+- **19 detections on 16 tiles** above each tile's `far_5` cutoff, against about **13 false alarms expected** (5 per deg² × 2.63 deg²). Seeing 19 or more when 13.1 are expected happens about 8% of the time by chance, so this is not a significant excess.
+- All are `3s+`; 16 are `steady`. Margins over the cutoff are small: the largest are 0.36 (`t+04+00`, 196 AU) and 0.35 (`t-04+00`, 240 AU). Distances run 181–553 AU.
+- The two cutouts looked at by eye (`t+04+00`, `t-04+02`) show faint, noise-level stacks with no artefact.
+- **Known objects:** a SkyBoT cone of 1.15° around the field centre at the reference epoch (only the centre and date were sent) holds 6 known asteroids and no KBO or Centaur. The nearest is 216″ from any detection.
+- **The three strongest rejected on fresh images** (`decam_multi_season/fresh_c2.py`; rule frozen before any pixels were fetched, as `fresh_v18.py`). Each was tested on 24 nights the search never used, 8 per season in 2015–2017, with the sharpest 1 r, 1 i and 2 z per night:
+
+| Lead | Search score | Fresh score (without best night) | Simulated objects of its brightness, median | Empty paths as high | Verdict |
+|---|---|---|---|---|---|
+| `t+04+00` #0, 196 AU | 8.01 | 0.81 (0.34) | 9.19 | 89% | rejected |
+| `t-04+00` #0, 240 AU | 8.14 | 1.27 (1.26) | 7.58 | 79% | rejected |
+| `t-04+00` #1, 181 AU | 8.04 | 3.27 (2.69) | 6.32 | 2.6% | rejected |
+
+  Every simulated object of the leads' brightness scored 3.5 or more, so a real object should have passed. `t-04+00` #1 is the only one above most empty paths, at 0.31 of its search flux. The other 16 detections were not tested. Results are in `data/decam_multi_season/multiseason_v17_fast/fresh_c2/`.
+- None is confirmed. Results, cutouts and `c2_report.json` (positions) stay in `data/decam_multi_season/multiseason_v17_fast/` on this Mac.
+
 ## Night search with `v18`, 15 December 2026 — 2 detections (about 4 expected); `t-04+02` rejected on fresh images
 
 `scripts/decam_multi_season/multiseason_search_v18.py run` searched the **30 five-season E1 tiles** (0.71 deg², E2 sealed) in **112 minutes** with no failures. Three-season tiles were left out, because there the line-of-sight speed changes the path by only about 0.24″. Each tile had its own cutoff from 31 noise searches. The script reproduced the earlier tuning-tile result exactly before the run. Results and cutouts are in `data/decam_multi_season/multiseason_v18/` on this Mac.

@@ -191,7 +191,55 @@ def select_pipe_fillers(jobs, workers, max_hdu=18, budget_mb=130.0):
     return picked
 
 
+# Large plans go first through Modal workers (modal_ccds.py): whole files or only the wanted CCDs from the
+# archive, about 50 MB/s to this Mac. Whatever they leave missing comes the direct way below.
+ROUTE = os.getenv("ARCHIVE_ROUTE", "modal")  # "direct" skips the worker
+MODAL_MIN_BYTES = float(os.getenv("ARCHIVE_MODAL_MIN_GB", "1")) * 1e9
+
+
+def modal_jobs(plan, raw):
+    """[key, kind, md5, size, want] for every file with a wanted CCD still missing under raw."""
+    jobs = []
+    for key, im, mk, want in plan:
+        for kind, meta in (("img", im), ("dqm", mk)):
+            need = [[int(i), e] for i, e in want if not (Path(raw) / f"{key}_{e}_{kind}.fits").exists()]
+            if need and meta and meta.get("md5sum"):
+                jobs.append([key, kind, meta["md5sum"], meta.get("filesize"), need])
+    return jobs
+
+
+def modal_fetch(plan, raw):
+    """Run modal_ccds.py on what is missing. Returns its summary, or None when it was skipped or failed."""
+    import subprocess
+    import tempfile
+
+    script = Path(__file__).with_name("modal_ccds.py")
+    jobs = modal_jobs(plan, raw)
+    # whole files when more than 20 of 60 CCDs are wanted or the file is under 64 MB, else only the wanted CCDs (modal_ccds.mode_of)
+    asked = sum((j[3] or 0) * (1 if len(j[4]) > 20 or (j[3] or 0) <= 64e6 else len(j[4]) / 60) for j in jobs)
+    if ROUTE != "modal" or asked < MODAL_MIN_BYTES:
+        return None
+    with tempfile.NamedTemporaryFile("w", suffix=".json", dir=raw, delete=False) as f:
+        json.dump(jobs, f)
+    print(f"Modal route: {len(jobs)} files, {sum(len(j[4]) for j in jobs)} CCDs, about {asked / 1e9:.1f} GB from the archive", flush=True)
+    try:
+        r = subprocess.run(["uv", "run", "--quiet", "--no-project", "--with", "modal==1.6.3", "python", "-B", str(script), f.name, str(raw)],
+                           stdout=subprocess.PIPE, text=True)
+        lines = r.stdout.strip().splitlines()
+        for line in lines[-30:]:
+            if not line.startswith("MAC "):
+                print(line, flush=True)
+        try:
+            return json.loads(lines[-1])
+        except (IndexError, ValueError):
+            print("Modal route failed; the direct route takes over", flush=True)
+            return None
+    finally:
+        Path(f.name).unlink(missing_ok=True)
+
+
 def fetch(plan, on_done=None, priority=None):
+    modal_fetch(plan, RAW)
     field = Field.__new__(Field)
     field.root, field.raw = ROOT, RAW
     with ArchivePool(per_host=PER_HOST) as pool:

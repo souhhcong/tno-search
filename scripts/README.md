@@ -50,6 +50,9 @@ See the [experiment protocol](../docs/experiments.md) for development tiles, inv
 | Tune `v18` on E1 with gravity and light time | `decam_multi_season/v18_bench.py` |
 | Validate or evaluate a version | `decam_multi_season/harness.py` with a plan from `decam_multi_season/plans/` |
 | Search real sky | `decam_multi_season/multiseason_search_v17.py`; `multiseason_search_v18.py` for the five-season tiles |
+| Add a fresh overnight field to the v17 search: fetch its 2015/2017 CCDs, then `multiseason_search_v17.py plan --fields FIELD` | `decam_multi_season/fresh_field.py` |
+| Fetch CCDs through Modal workers (used by `cross_archive.fetch` for plans over 1 GB; [docs/data.md](../docs/data.md)) | `common/modal_ccds.py` |
+| Test the three strongest c2 leads on unused 2015–2017 nights | `decam_multi_season/fresh_c2.py` |
 | Follow up detections on unused images | `decam_multi_season/fresh_images.py`, `unused_images.py`; `fresh_v18.py` for the v18 lead (local images only) |
 | Check unused 2016 nights on the tuning tile | `decam_multi_season/more16_fetch.py`, `more16_check.py` |
 | Check long paths against real KBOs and full gravity | `decam_multi_season/path_check.py` (orbits), `kbo_images.py` (images), `test_kbo_paths.py` |

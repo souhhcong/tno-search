@@ -15,6 +15,20 @@ The project minimum is 20 GB free. The cache targets 24 GB to leave room for pro
 - An undeclared project process blocks eviction. Use `image_cache.py pin PATH --pid N` to identify its inputs. Omit PATH only when it uses no images.
 - Keep `data/common/drive_manifest/`. Use `image_cache.py check` to compare Drive bundles with their manifests.
 
+## CCDs to this Mac through Modal workers (19 December 2026)
+
+`common/cross_archive.fetch` sends a plan asking at least 1 GB of the archive through `common/modal_ccds.py` first (`ARCHIVE_ROUTE=direct` turns it off, `ARCHIVE_MODAL_MIN_GB` sets the size). Whatever it leaves missing comes the direct way, as before. It runs in its own environment: `uv run --no-project --with modal==1.6.3`.
+
+- **Workers:** pools of 8 Modal workers in US West probe the archive. Up to 4 with a median connect time of 20 ms or less are kept. Screening stops once the best is 10 ms or less, or after 4 pools. Each worker keeps 8 requests open, since the archive refuses more than about 9 from one address. All of them take files from one shared queue.
+- **Per file:** when more than 20 of a file's 60 CCDs are wanted, the worker reads the whole file, checks the archive's MD5 and cuts the CCDs with `fits_stream.extract_stream`. Otherwise it asks for only those CCDs (`?hdus=`) and checks each one's data against its DATASUM, as `colab_worker.stream_ccds` does. One worker is used when every file is whole, and one per 20 per-CCD files, up to 4.
+- **To the Mac:** each file's CCDs go into one bundle on a temporary Volume, 2 bundles per commit. The Mac pulls 4 bundles at a time while the workers continue, checks every CCD's MD5 and writes the stored format. A file failing its MD5 or a DATASUM twice is reported and left to the direct route.
+- **Same bytes:** 240 c2 CCDs fetched whole and 958 lead CCDs fetched per CCD matched the direct route's files byte for byte.
+- **Measured on the c2 lead follow-up (about 23% of each file wanted):** whole files gave 83 MB/s from the archive but only 15.4 MB/s of kept CCDs to the Mac (7.2 GB in 469 s, 37.4 GB from the archive). Per CCD with 3 workers gave 27.0 MB/s to the Mac, startup included (2.6 GB in 97 s, 42.5 MB/s from the archive, no retries). The direct route had kept 3.6 MB/s on the same plan. For a whole field (c2, 99% of CCDs wanted) whole files are the right mode. The overnight whole-file benchmark ran at 38–46 MB/s end to end, capped by the Mac's Wi-Fi.
+- **Masks come whole:** a file under 64 MB comes whole, whatever is wanted. A per-CCD request waits about 22–25 s (median; up to 45 s) while the archive prepares it, and a mask request kept only about 1.7 MB. With masks whole on the same 60 files, the workers' part fell from 61 s to 48–50 s (54–57 MB/s from the archive). Masks took 0.4 s to first byte and about 1 s in all; per-CCD images about 22 s to first byte and 25–30 s in all for 80 MB. The Mac still received 25–27 MB/s overall.
+- **Where the time went** (`phases` in the summary; 60 files, 2.6 GB, 98 s): workers ready at 16 s, first bundle on the Mac at 35 s (the first per-CCD replies), archive done at 67 s, last CCD written at 98 s. Over its window the Mac pulled 41 MB/s, 4 bundles at once at about 11 MB/s each.
+- **The Mac's Wi-Fi was the cap that morning:** pulling 80 MB files from a Modal Volume with no archive involved gave 38 MB/s at 2, 4 or 8 at once and 33 MB/s at 12. The link was at MCS 3, 576 Mbit/s, signal −69 dBm, against 816 Mbit/s the night before. So the route already fills the link, and a small plan pays about 35 s of fixed start (16 s of workers, about 20 s for the first per-CCD reply).
+- **Damaged copy:** `c4d_151103_053401` (image) failed its MD5 twice on the worker. The direct route then fetched its 6 wanted CCDs, and all 6 match their DATASUM.
+
 ## New fields straight to Drive with Colab
 
 For the [proposed Planet X2 fields](hsc-deep-plan.md#next-decam-fields-to-search-for-planet-x2-16-december-2026), images go from the NOIRLab archive to Drive through Google Colab, not through this Mac.

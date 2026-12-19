@@ -61,7 +61,10 @@ MIN_COVER = 0.35
 X2_ADJ = t5.TILES["x2_d180"].others
 E1_15_17 = ("15_17", "decam_single_season/cross_season/t-04+02_0_adjacent.json", "decam_single_season/cross_season/raw")
 E1_14_18 = ("14_18", "decam_single_season/cross_season/t-04+02_0_reserve.json", "decam_single_season/cross_season/raw")
-OTHERS = dict(x1=ev.X1, x2=X2_ADJ, x3=ev.X3, c3=ev.C3)
+# c2: a fresh field, 2015/2017 CCDs for the whole field from fresh_field.py
+C2 = (("15_17", "decam_single_season/overnight/seasons/wide_c2_field/adjacent.json", "decam_single_season/overnight/seasons/c2/raw"),)
+OTHERS = dict(x1=ev.X1, x2=X2_ADJ, x3=ev.X3, c3=ev.C3, c2=C2)
+FIELDS = ("e1", "x1", "x2", "x3", "c3")  # the first night search; c2 is added with plan --fields c2
 
 
 def home(field: str) -> Path:
@@ -89,14 +92,18 @@ def _max_exps_per_band(plan_path: Path) -> int:
     return max(Counter(p[1]["ifilter"][0] for p in plan).values())
 
 
-def plan() -> None:
-    """Coverage from image headers alone. Tiles with missing local 2016 images are left out."""
+def plan(fields: tuple[str, ...] = FIELDS) -> None:
+    """Coverage from image headers alone. Tiles with missing local 2016 images are left out.
+
+    Only the named fields are planned; the rows of other fields already in tiles.json are kept."""
     from astropy.io import fits
 
     g = np.linspace(-295, 295, 30)
     x, y = np.meshgrid(g, g)
     rows = []
-    for field in ("e1", "x1", "x2", "x3", "c3"):
+    for field in fields:
+        if field == "e2":
+            raise SystemExit("field E2 is sealed")
         seasons = defaultdict(list)
         source = DATA / (OTHERS[field][0][2] if field != "e1" else "decam_single_season/cross_season/raw")
         for p in source.glob("c4d_*_img.fits"):
@@ -132,10 +139,13 @@ def plan() -> None:
                     coverage=round(float(both.mean()), 2),
                 )
             )
+    old = HOME / "tiles.json"
+    if old.is_file():
+        rows += [r for r in json.loads(old.read_text()) if r["field"] not in fields]
     rows.sort(key=lambda r: (-(r["coverage"] >= 0.6), -r["seasons"], -r["coverage"], r["field"], r["tile"]))
     HOME.mkdir(parents=True, exist_ok=True)
     (HOME / "tiles.json").write_text(json.dumps(rows, indent=1) + "\n")
-    for field in ("e1", "x1", "x2", "x3", "c3"):
+    for field in fields:
         mine = [r for r in rows if r["field"] == field]
         print(
             f"{field}: {len(mine)} tiles, {sum(r['coverage'] >= 0.6 for r in mine)} covered 60% or more, "
@@ -578,7 +588,11 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("action", choices=("plan", "test", "run", "report", "v17_fast"))
     ap.add_argument("tiles", nargs="*")
+    ap.add_argument("--fields", nargs="+", default=FIELDS, help="plan only these fields, keeping the other rows")
     a = ap.parse_args()
+    if a.action == "plan":
+        plan(tuple(a.fields))
+        sys.exit(0)
     if a.action == "v17_fast":
         run_fast(a.tiles)
         sys.exit(0)
