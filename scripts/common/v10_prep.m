@@ -194,6 +194,19 @@ int frame_open(size_t pixels,float **data){
 }
 void frame_close(int slot){if(slot>=0 && slot<32)giveback(pool+slot);}
 
+// Frees the buffers of idle slots and returns how many slots held some. A
+// long-lived build worker calls it between tiles, so it does not keep
+// gigabytes while the search runs. Later calls allocate fresh buffers.
+int pool_release(void){
+    int n=0;
+    pthread_mutex_lock(&lock);
+    for(int i=0;i<32;i++)if(!pool[i].busy && pool[i].a){
+        pool[i].a=nil;pool[i].b=nil;pool[i].c=nil;pool[i].list=nil;pool[i].counter=nil;n++;
+    }
+    pthread_mutex_unlock(&lock);
+    return n;
+}
+
 static int medians(id<MTLBuffer> src,unsigned w,unsigned h,float *out){
     NSUInteger size=(w/128)*(h/128)*sizeof(float);
     id<MTLBuffer> dst=[gpu newBufferWithLength:size options:MTLResourceStorageModeShared];

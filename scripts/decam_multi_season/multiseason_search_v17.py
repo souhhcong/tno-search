@@ -578,7 +578,7 @@ def run_fast(only: list[str]) -> None:
     selected = {f"{r['field']}_{r['tile']}": r for r in rows}
     if set(only) - selected.keys():
         raise SystemExit("Unknown tile in v17 plan")
-    with Builder() as builder:
+    with Builder(keep=True) as builder:  # CCD caches kept across tiles, GPU pool freed after each build
         for name in only or selected:
             r = search(selected[name], fast=True, builder=builder)
             print(name, r["controls_run"], "controls,", len(r["found"]), "detections,", r["seconds"], "s", flush=True)

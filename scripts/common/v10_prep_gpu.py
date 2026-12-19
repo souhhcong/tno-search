@@ -293,6 +293,10 @@ class Backend:
     def frame(self, shape):
         return Frame(self.lib, shape)
 
+    def release(self):
+        """Free the pooled GPU buffers that no frame holds. Returns the number of slots freed."""
+        return self.lib.pool_release()
+
     def homogenize(self, data, sigma):
         """Blurred image over blurred coverage, or None outside blur support."""
         h, w = data.shape

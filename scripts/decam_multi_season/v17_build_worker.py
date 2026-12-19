@@ -43,8 +43,8 @@ class Builder:
     """Parent side: one child process, started on first use, closed with the batch of tiles."""
 
     def __init__(self, keep: bool = False):
-        """keep: one process for every tile, reusing headers, WCS and CCD backgrounds, but holding its Metal
-        buffers (several GB) while the search runs. Otherwise release() ends it after each tile's maps."""
+        """keep: one process for every tile, reusing headers, WCS and CCD backgrounds; it frees its Metal buffer
+        pool after each job. Otherwise release() ends it after each tile's maps."""
         self.child = None
         self.keep = keep
         self.lock = threading.Lock()
@@ -149,6 +149,8 @@ def serve() -> None:
             sys.stdout.flush()
             sys.stderr.flush()
         gc.collect()
+        if ok:  # keep the CPU caches (headers, WCS, CCD backgrounds), free the GPU buffer pool
+            next(iter(preps.values())).backend.release()
         print(json.dumps({"ok": ok}), file=reply, flush=True)
         if not ok:
             raise SystemExit(1)

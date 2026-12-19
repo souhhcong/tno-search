@@ -1,5 +1,32 @@
 # Speed-ups
 
+## Profile of a fresh-field tile, c2 `t+01+02` (19 December 2026)
+
+`v17_profile.py c2_t+01+02` (registered as a development tile first) on a typical c2 tile: three seasons, it stopped early after 7 controls. In the night run it took 33.3 s; this cold, single-tile profile took 43.0 s. The report is `bench/v17_profile/c2_t+01+02_0_fast_c2_082918.json` under `data/decam_multi_season`.
+
+| Stage | Seconds |
+|---|---:|
+| Maps, all (one build worker) | 29.8 |
+| ↳ 2015/2017 layer (`15_17`, 2,500″ × 1,900″ for 180 AU) | 22.5 |
+| ↳ 2016 layer | 3.5 |
+| Search: the real search and 7 controls, 1.2–3.0 s each | 12.4 |
+| ↳ linker on Metal (stage 1ab 4.1 s of GPU time) | 6.3 |
+| ↳ anchor scan on Metal (scoring 3.6 s) | 3.7 |
+| ↳ single-season refinement (CPU thread, overlaps) | 2.3 |
+| Loading, masking, the rest | under 1 |
+
+- **The 2015/2017 layer is half of the tile.** Within it, CPU time summed over threads: Rice decoding 21.3 s, placing pixels on the map 16.4 s, coadds 16.3 s, differences 6.4 s, headers 5.3 s, background 5.0 s, saving 3.9 s.
+- **Each of those CCDs is decoded about 20 times per field.** The layer reaches 1,250″ × 950″ around each tile, while tiles are about 590″ apart. On c2 a tile reads a median of 550 CCDs, so the 118 tiles decode 65,593 times for 3,328 distinct CCDs.
+- **Memory:** the tile's maps take 2.5 GB, peak memory was 3.8 GB in the search process and 4.3 GB in the build worker, and swap grew 3.0 GB on this 16 GB Mac.
+
+**One build worker per night run.** Each tile has its own projection centre, so finished maps cannot be shared between tiles without changing them. What can be shared exactly is per CCD: headers, WCS, background grid and sky level, which `v10_process.Preparation` already caches, so a later tile decodes only its window of each CCD. The worker used to be restarted after every tile because its Metal buffer pool (`v10_prep.m`, 32 slots) had no release. Now `pool_release()` (`Backend.release()`) frees idle slots after each build job, and `run_fast` keeps one worker for the whole run.
+
+- **Memory:** after one c2 tile the idle worker's physical footprint is 254 MB with the release, 2,864 MB without.
+- **Maps unchanged:** `v17_map_parity.py c2_t+01+02 c2_t+00+02` (the second tile reuses the first's CCD caches) is byte-identical in every npz member, run three times, with and without the release.
+- **Same tile, cache full** (`v17_profile.py c2_t+01+02 c2_t+01+02 --keep-worker`): the 2015/2017 layer took 13.3 s instead of 17.4 s; summed CPU time fell from 101.5 to 73.4 s. Windowed decoding still costs 12.2 s, placement 15.8 s.
+- **Ten c2 tiles in night-run order, back to back on the same machine load** (another session's job used one core throughout): 485.4 s with the kept worker, 537.3 s with a worker per tile, 10% less, faster on all 10 tiles (1.5–14.9 s each). Every result field except the timing is identical to the night run's. The night run itself took 443.2 s for these tiles on a quieter machine.
+- **What is left** is per tile by nature: resampling every CCD onto the tile grid (`place_grid` in `v10_interpolate.c`, CPU after a GPU blur) and the night coadds (`v10_combine.c`, CPU). Moving those two C loops to Metal is the next lever.
+
 ## x2_shortstack maps on Metal (17 December 2026)
 
 Building maps took longer than scanning them. A profile of the two f217−01 validation tiles showed the time was CPU computation, not disk reads. Per CCD, finding stars took about 215 ms: two whole-CCD medians took 103 ms and a 21-pixel max filter 86 ms. Rice decompression took 93 ms. Resampling took 15 ms for each of the 5 fake sets, and its median took 7 ms.
@@ -152,7 +179,7 @@ Where the time goes now, per five-season tile: map build about 21 s (decoding, r
 
 Tried and not kept:
 
-- **One build worker for all tiles** (`Builder(keep=True)`): 5% faster over two tiles, but the idle worker held 9.1 GB of freed malloc blocks and 5.5 GB of v10 Metal pools. `MallocLargeCache=0` fixes the first; the v10 pools have no release call, so the default worker lasts one tile.
+- **One build worker for all tiles** (`Builder(keep=True)`): 5% faster over two tiles, but the idle worker held 9.1 GB of freed malloc blocks and 5.5 GB of v10 Metal pools. `MallocLargeCache=0` fixed the first; on 19 December a pool release made it the default (see the c2 section).
 - **Refinement reading shuffled nights through an index**: slower than copying the 2016 maps in the worker.
 - **Memory-mapped clean maps for cutouts**: cutouts took 3.5–4.0 s instead of 0.1 s on the injected fixture.
 - **Parallelizing the linker's top-k merge**: removing it did not change per-call GPU time.
