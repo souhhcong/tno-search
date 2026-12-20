@@ -115,7 +115,7 @@ def refit(cands: list[dict], layers: list[SeasonLayer], cfg: V18Config, nights: 
     def part(a: int, b: int) -> None:
         o, k = np.empty((b - a, 10)), np.empty((b - a, 2), dtype=np.int32)
         lib.refit_v18(b - a, np.ascontiguousarray(start[a:b]), n, dt, ee, en, eu, season, layer, night, pp, fp, h, w, oe, on, pix, lim,
-                      v.min_nights_2s, dirs, back, np.ascontiguousarray(design), cfg.w_step, cfg.reach, 7.2,
+                      v.min_nights_2s, dirs, back, np.ascontiguousarray(design), cfg.w_step, cfg.reach, 6.0,
                       float(v.bg_slack_base), float(v.bg_slack_slope), float(v.mad_slack), o, k)
         out[a:b], counts[a:b] = o, k
 

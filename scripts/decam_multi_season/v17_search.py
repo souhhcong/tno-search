@@ -710,7 +710,7 @@ def search_v17(
         cands_ms = _dedup_candidates_grid(raw_ms, radius=2.5)
         cands_ms = refine_and_vet_v17(
             cands_ms, work_layers, dt_all, par_e, par_n, box_e, box_n, cfg, inv_min=inv_min,
-            min_score=6.0 if cfg.use_redesc else 7.2, night_in_layer=night_in_layer,
+            min_score=6.0, night_in_layer=night_in_layer,
         )
         cands_ms = [c for c in cands_ms if c["score"] >= 6.0]
 

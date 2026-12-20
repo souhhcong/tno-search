@@ -61,7 +61,8 @@ class ParitySet(unittest.TestCase):
         seeds = [s for t in spec["tiles"] for s in (t["far_seed"], t["near_seed"])]
         self.assertEqual(len(seeds), len(set(seeds)))
         self.assertTrue(all(type(s) is int and s > 0 for s in seeds))
-        register = json.loads(Path(p.__file__).with_name("development.json").read_text())
+        import dev_tiles
+        register = dev_tiles.load()
         self.assertTrue(all(f"{t['field']}_{t['tile']}" in register for t in spec["tiles"]))
         self.assertNotIn("e2", {t["field"] for t in spec["tiles"]})
 

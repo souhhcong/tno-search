@@ -1,0 +1,10 @@
+{
+ "version": "v27_three",
+ "date": "2026-12-19",
+ "decision": "The user chose to use v27_three despite its failed evaluation, as an explicit exception to the rule that only an evaluated, passing version is eligible for production.",
+ "failed_criterion": "speed: median per-tile v23/three clean-round time 4.95x, frozen threshold 5x (plans/v32_three_evaluation.json, bench/evaluate_v27_three/report.json)",
+ "passed": ["main_no_loss: 2,519 vs 2,464 fakes at 250-2,000 AU", "near_bounded_loss: 2,290 vs 2,341 (97.8%) at 180-250 AU", "clean_sky"],
+ "history": ["validation 1 failed near_no_loss (plans/v27_three_validation.json)", "the user accepted up to a 5% loss at 180-250 AU before validation 2", "validation 2 passed (plans/v31_three_validation.json)", "evaluation failed speed only"],
+ "known_cost": "about 2.2% fewer 180-250 AU objects than v17/v23 (p_worse 6e-5 in the evaluation)",
+ "condition": "Each production run still needs the user's approval."
+}

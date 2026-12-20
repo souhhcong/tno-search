@@ -1,0 +1,54 @@
+{
+ "folder": "v22_paired_c2",
+ "purpose": "Does building maps with the v22 field-wide strip builder lose fakes compared with per-tile v20 maps, with the same fakes, detector (v17_tier1_v2_d12, the C2 night-search preset), shuffles and control area?",
+ "status": "exploratory: every C2 tile is a retired development tile; a pass only makes v22 maps eligible for a fresh-sky validation as a map-builder change",
+ "pick_rule": "One tile, chosen before any fake was injected, as the worst case for v22: t+02-06 is a field corner whose 2016 and 2015/2017 windows each span several strips and whose search box held blank strip rows before the field-wide band-night rule (the most of any C2 tile in the map-only benchmark c2_20261219_104218.json). After that rule its box coverage matches the per-tile maps in every night (diag_edge). Seams, per-strip normalization and the edge are all inside its box.",
+ "groups": {
+  "edge": [
+   "t+02-06"
+  ]
+ },
+ "seeds": {
+  "t+02-06": {
+   "main": [
+    20290101,
+    20290102,
+    20290103,
+    20290104
+   ],
+   "near": []
+  }
+ },
+ "noise_seeds": {
+  "main": [
+   20290001,
+   20290002,
+   20290003,
+   20290004
+  ],
+  "near": []
+ },
+ "fakes_per_round": 150,
+ "dist_au": {
+  "main": [
+   250.0,
+   2000.0
+  ],
+  "near": [
+   180.0,
+   250.0
+  ]
+ },
+ "orbit_mode": "gravity",
+ "color_mode": "kbo",
+ "preset": "v17_tier1_v2_d12",
+ "op_far_per_deg2": 5.0,
+ "match_arcsec": 2.0,
+ "light_time": true,
+ "shuffles": 30,
+ "criteria": {
+  "main_no_loss": "the 600 fakes at 250-2000 AU: v22 finds at least 98% as many as the per-tile maps, and the one-sided paired binomial test of v22 finding fewer has p >= 0.05",
+  "clean_sky": "v22 has at most one more real-sky detection above its cutoff than the per-tile maps"
+ },
+ "verdict": "v22 maps pass only if both criteria pass. Depth and season-count results are reported without criteria. One tile cannot show how interior tiles behave."
+}

@@ -32,6 +32,23 @@ class Status(unittest.TestCase):
         self.assertEqual(status.outcome({"criteria": {"a": True}, "pass": True}), (True, []))
         self.assertEqual(status.outcome({}), (None, []))
 
+    def test_field_validation(self):
+        folder = self.root / "scripts/common"
+        folder.mkdir()
+        self.code.rename(folder / "a.py")
+        self.assertEqual(status.changed_files({"code": {"common/a.py": self.sha}}, self.root), ([], 1))
+        counts = dict(base=12, new=10, fakes=30)
+        report = dict(criteria={"near": False}, passed=False, paired=dict(main=counts, near=counts))
+        self.assertEqual(status.outcome(report), (False, ["near"]))
+        self.assertIn("near 12 -> 10 of 30", status.fakes(report))
+        base = "decam_multi_season/bench/validate_field"
+        self.put(f"{base}/freeze.json", {"tiles": {"t1": dict(main=[1], near=[2], context="t2")}})
+        for seed in (0, 1, 2):
+            self.put(f"{base}/t1/tile_{seed}.json", {})
+            self.assertEqual(status.tests(self.root)[0]["tiles"], (0, 1))
+            self.put(f"{base}/t1/field_{seed}.json", {})
+        self.assertEqual(status.tests(self.root)[0]["tiles"], (1, 1))
+
     def test_unfinished_test_is_not_a_result(self):
         self.put("decam_multi_season/bench/evaluate_new/freeze.json", {"tiles": {"t1": {}, "t2": {}}, "code_hashes": {"scripts/a.py": self.sha}})
         self.put("decam_multi_season/bench/evaluate_new/t1/report.json", {})
@@ -39,6 +56,23 @@ class Status(unittest.TestCase):
         self.assertFalse(row["done"])
         self.assertEqual(row["tiles"], (1, 2))
         self.assertEqual((row["changed"], row["frozen"]), ([], 1))
+
+    def test_holdout_git_provenance(self):
+        import io
+        from contextlib import redirect_stdout
+
+        self.put("decam_multi_season/bench/holdout_v40/freeze.json", {
+            "tiles": {"t1": {}},
+            "git": {"head": "abcdef1234567890", "dirty": False},
+        })
+        (row,) = status.tests(self.root)
+        self.assertEqual(row["name"], "holdout_v40")
+        self.assertEqual(row["git"]["head"], "abcdef1234567890")
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            status.show_test(row)
+        self.assertIn("git abcdef1234", buf.getvalue())
+        self.assertNotIn("dirty", buf.getvalue())
 
     def test_edited_and_missing_code_is_reported(self):
         freeze = {"sha256": {"scripts/a.py": self.sha, "scripts/gone.py": self.sha}, "images": {"2016": "0" * 64}}

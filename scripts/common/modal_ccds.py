@@ -10,7 +10,10 @@ JOBS.json is a list of [key, kind, md5, size, [[hdu, extname], ...]] (kind is im
 to RAW_DIR/{key}_{extname}_{kind}.fits as the stored format: the archive's primary header and data followed by
 the CCD's own compressed HDU, the same bytes the direct route writes.
 
-Two ways to get a file, chosen per file:
+For a header request use [key, "hdr", image_md5, null, []]. The worker returns RAW_DIR/{key}_hdr.json.
+Match the returned exposure number to the local catalogue before selecting CCDs.
+
+Two ways to get a CCD, chosen per file:
 - whole: when more than a third of its CCDs are wanted, or the file is under 64 MB (masks are about 7 MB). The whole file is read and checked against the
   archive's MD5, and the wanted CCDs are cut with this project's fits_stream.extract_stream.
 - hdus: otherwise (images with few CCDs wanted). Only the wanted CCDs are asked for (?hdus=); the reply carries no whole-file checksum, so
@@ -63,11 +66,14 @@ EXTRACTOR = Path(__file__).with_name("fits_stream.py")
 def validate(jobs):
     seen = set()
     for key, kind, md5, size, want in jobs:
-        if not re.fullmatch(r"c4d_\d{6}_\d{6}", key) or kind not in ("img", "dqm") or (key, kind) in seen:
+        if not re.fullmatch(r"c4d_\d{6}_\d{6}", key) or kind not in ("img", "dqm", "hdr") or (key, kind) in seen:
             raise ValueError(f"bad or repeated job {key} {kind}")
         if not re.fullmatch("[a-f0-9]{32}", md5) or (size is not None and (type(size) is not int or size <= 0)):
             raise ValueError(f"bad checksum or size for {key} {kind}")
-        if not want or any(type(i) is not int or i < 1 or not re.fullmatch(r"[NS]\d{1,2}", e) for i, e in want):
+        if kind == "hdr":
+            if want != [] or size is not None:
+                raise ValueError(f"bad header job {key}")
+        elif not want or any(type(i) is not int or i < 1 or not re.fullmatch(r"[NS]\d{1,2}", e) for i, e in want):
             raise ValueError(f"bad CCD list for {key} {kind}")
         if len({e for _, e in want}) != len(want) or len({i for i, _ in want}) != len(want):
             raise ValueError(f"repeated CCD in {key} {kind}")
@@ -80,6 +86,8 @@ def job_id(job):
 
 
 def mode_of(job):
+    if job[1] == "hdr":
+        return "header"
     small = job[3] is not None and job[3] <= WHOLE_BELOW
     return "hdus" if len(job[4]) <= HDUS_UP_TO and not small else "whole"
 
@@ -90,7 +98,7 @@ def order(jobs):
 
 
 def workers_for(jobs):
-    n = sum(mode_of(j) == "hdus" for j in jobs)
+    n = sum(mode_of(j) != "whole" for j in jobs)
     return 1 if n == 0 else max(1, min(WORKERS_MAX, math.ceil(n / HDUS_JOBS_PER_WORKER)))
 
 
@@ -211,15 +219,31 @@ def cut_hdus(job, chunks, ns, folder):
     return (*bundle_up(job, folder, files), reader.bytes_read)
 
 
+def header_bundle(job, response, folder):
+    data = response.read(1_000_001)
+    if len(data) > 1_000_000:
+        raise ValueError("oversized DECam header")
+    headers = json.loads(data)
+    if not isinstance(headers, list) or len(headers) < 2 or not headers[0].get("EXPNUM"):
+        raise ValueError("invalid DECam header")
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{job[0]}_hdr.json"
+    path.write_bytes(data)
+    return (*bundle_up(job, folder, [path]), len(data))
+
+
 def fetch_one(job, ip, context, ns, times=None):
     """times, if given, receives [mode, seconds to the reply's headers, seconds in all]."""
     key, kind, md5, size, want = job
     t0 = time.monotonic()
     folder = PARTS / job_id(job)
     shutil.rmtree(folder, ignore_errors=True)  # left by a failed attempt
-    hdus = mode_of(job) == "hdus"
+    mode = mode_of(job)
+    hdus = mode == "hdus"
     path = f"/api/retrieve/{md5}/" + ("?hdus=" + ",".join(str(i) for i in sorted(i for i, _ in want)) if hdus else "")
-    with socket.create_connection((ip, 443), timeout=90 if hdus else 60) as raw:
+    if mode == "header":
+        path = f"/api/header/{md5}/?format=json"
+    with socket.create_connection((ip, 443), timeout=90 if mode != "whole" else 60) as raw:
         with context.wrap_socket(raw, server_hostname=HOST) as conn:
             conn.sendall(f"GET {path} HTTP/1.1\r\nHost: {HOST}\r\nUser-Agent: DECam-download/1.0\r\nConnection: close\r\n\r\n".encode())
             with http.client.HTTPResponse(conn) as r:
@@ -227,7 +251,9 @@ def fetch_one(job, ip, context, ns, times=None):
                 if r.status != 200:
                     raise http.client.HTTPException(f"{key} {kind}: HTTP {r.status}")
                 wait_s = time.monotonic() - t0
-                if hdus:
+                if mode == "header":
+                    out = header_bundle(job, r, folder)
+                elif hdus:
                     out = cut_hdus(job, chunks_from(r), ns, folder)
                 else:
                     if size is not None and r.getheader("Content-Length") not in (None, str(size)):
@@ -305,7 +331,7 @@ def worker(index, q, volume, extractor_src):
 def campaign(index, token, work, volume, ip, context, q, ns):
     start = time.monotonic()
     lock = threading.Lock()
-    state = dict(batch=0, items=[], total=0, done=0, failed=[], commit_s=0.0, modes={"whole": 0, "hdus": 0})
+    state = dict(batch=0, items=[], total=0, done=0, failed=[], commit_s=0.0, modes={"whole": 0, "hdus": 0, "header": 0})
 
     def take():
         try:
@@ -440,7 +466,7 @@ class Retriever:
             self.done.add(jid)
             self.bytes += n
             self.pulls.append((t0, t1, time.monotonic(), n))
-        print(f"MAC {jid} ccds={len(idx)} bytes={n}", flush=True)
+            print(f"MAC {jid} ccds={len(idx)} bytes={n}", flush=True)
 
     def finish(self, expected):
         self.finished = time.monotonic()
@@ -561,7 +587,7 @@ def phases(start, retriever, results, end):
 def timing(times):
     """Per mode: requests, median and slowest wait for the reply, median time in all, MB per request."""
     out = {}
-    for mode in ("hdus", "whole"):
+    for mode in ("hdus", "whole", "header"):
         t = [x for x in times if x[0] == mode]
         if t:
             out[mode] = dict(n=len(t), wait_median=round(statistics.median(x[1] for x in t), 1), wait_max=round(max(x[1] for x in t), 1),

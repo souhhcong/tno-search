@@ -63,7 +63,8 @@ E1_15_17 = ("15_17", "decam_single_season/cross_season/t-04+02_0_adjacent.json",
 E1_14_18 = ("14_18", "decam_single_season/cross_season/t-04+02_0_reserve.json", "decam_single_season/cross_season/raw")
 # c2: a fresh field, 2015/2017 CCDs for the whole field from fresh_field.py
 C2 = (("15_17", "decam_single_season/overnight/seasons/wide_c2_field/adjacent.json", "decam_single_season/overnight/seasons/c2/raw"),)
-OTHERS = dict(x1=ev.X1, x2=X2_ADJ, x3=ev.X3, c3=ev.C3, c2=C2)
+C1 = (("15_17", "decam_single_season/overnight/seasons/wide_c1_field/adjacent.json", "decam_single_season/overnight/seasons/c1/raw"),)
+OTHERS = dict(x1=ev.X1, x2=X2_ADJ, x3=ev.X3, c3=ev.C3, c2=C2, c1=C1)
 FIELDS = ("e1", "x1", "x2", "x3", "c3")  # the first night search; c2 is added with plan --fields c2
 
 
@@ -249,8 +250,114 @@ def merge(cands: list[dict], mjd: np.ndarray) -> list[dict]:
     return [k for k, _ in kept]
 
 
+def stamp_physics(
+    stamps_psi: list[np.ndarray],
+    stamps_phi: list[np.ndarray],
+    night_snrs: list[float | None],
+) -> dict[str, float]:
+    """Compute edge/mask proximity, dipole/negative-lobe, and PSF-fit metrics on 49x49 per-night stamps."""
+    dy, dx = np.mgrid[-24:25, -24:25]
+    r = np.hypot(dy, dx)
+    inner = r <= 15.0
+    bg_mask_all = (r >= 8.0) & (r <= 14.0)
+
+    seen_mask_fracs: list[float] = []
+    pos_weights: list[float] = []
+    pos_fracs: list[float] = []
+    strong_fracs: list[float] = []
+
+    night_bg: list[tuple[int, float]] = []
+    sum_psi = np.zeros_like(r, dtype=np.float64)
+    sum_phi = np.zeros_like(r, dtype=np.float64)
+
+    for idx, (a, b, snr) in enumerate(zip(stamps_psi, stamps_phi, night_snrs)):
+        sum_psi += np.where(b > 0, a, 0.0)
+        sum_phi += np.where(b > 0, b, 0.0)
+        if snr is None:
+            continue
+        mf = float(np.mean(b[inner] <= 0))
+        seen_mask_fracs.append(mf)
+        if snr > 0.0:
+            pos_weights.append(snr * snr)
+            pos_fracs.append(mf)
+        if snr >= 2.0:
+            strong_fracs.append(mf)
+        bg_ok = bg_mask_all & (b > 0)
+        if np.any(bg_ok):
+            bg_i = float(np.median(np.abs(a[bg_ok] / np.sqrt(b[bg_ok]))))
+        else:
+            bg_i = 0.0
+        night_bg.append((idx, bg_i))
+
+    if pos_weights:
+        edge_mask_frac = float(np.average(pos_fracs, weights=pos_weights))
+    elif seen_mask_fracs:
+        edge_mask_frac = float(np.mean(seen_mask_fracs))
+    else:
+        edge_mask_frac = 0.0
+    edge_mask_max = float(max(strong_fracs)) if strong_fracs else 0.0
+
+    # Drop a single outlier bright-star-crossing night (e.g., 2012_VV113) only if the remaining
+    # clean nights still show a >= 5-sigma central peak, so 1-night halo artifacts stay rejected.
+    if len(night_bg) >= 4:
+        worst_idx, worst_bg = max(night_bg, key=lambda pair: pair[1])
+        other_bgs = [bg_i for i, bg_i in night_bg if i != worst_idx]
+        other_med = float(np.median(other_bgs))
+        if worst_bg > 3.0 and worst_bg > 3.0 * other_med:
+            wa, wb = stamps_psi[worst_idx], stamps_phi[worst_idx]
+            drop_psi = sum_psi - np.where(wb > 0, wa, 0.0)
+            drop_phi = sum_phi - np.where(wb > 0, wb, 0.0)
+            drop_valid = drop_phi > 0
+            drop_peak_mask = (r <= 2.0) & drop_valid
+            if np.any(drop_peak_mask):
+                drop_z = np.where(drop_valid, drop_psi / np.sqrt(np.maximum(drop_phi, 1e-30)), 0.0)
+                if float(np.max(drop_z[drop_peak_mask])) >= 5.0:
+                    sum_psi, sum_phi = drop_psi, drop_phi
+
+    valid = sum_phi > 0
+    z = np.where(valid, sum_psi / np.sqrt(np.maximum(sum_phi, 1e-30)), 0.0)
+
+    peak_mask = (r <= 2.0) & valid
+    z_peak = float(np.max(z[peak_mask])) if np.any(peak_mask) else 0.0
+    ring_dip = (r >= 2.5) & (r <= 8.0) & valid
+    stamp_min_z = float(np.min(z[ring_dip])) if np.any(ring_dip) else 0.0
+    dipole_ratio = float(max(0.0, -stamp_min_z / max(z_peak, 1e-6)))
+
+    fit_mask = (r <= 8.0) & valid
+    if np.any(fit_mask):
+        zf = z[fit_mask]
+        rf = r[fit_mask]
+        best_rchi2 = float("inf")
+        best_sigma = 0.0
+        for sigma in (0.9, 1.6, 2.2, 2.8, 3.6, 6.0):
+            g = np.exp(-0.5 * (rf / sigma) ** 2)
+            denom = float(np.dot(g, g))
+            amp = max(0.0, float(np.dot(zf, g)) / denom) if denom > 0 else 0.0
+            var = 1.0 + (0.12 * amp * g) ** 2
+            rchi2 = float(np.mean(((zf - amp * g) ** 2) / var))
+            if rchi2 < best_rchi2:
+                best_rchi2 = rchi2
+                best_sigma = sigma
+    else:
+        best_rchi2 = 0.0
+        best_sigma = 0.0
+
+    bg_mask = (r >= 8.0) & (r <= 14.0) & valid
+    psf_bg_med = float(np.median(z[bg_mask])) if np.any(bg_mask) else 0.0
+
+    return {
+        "edge_mask_frac": round(edge_mask_frac, 4),
+        "edge_mask_max": round(edge_mask_max, 4),
+        "dipole_ratio": round(dipole_ratio, 4),
+        "stamp_min_z": round(stamp_min_z, 3),
+        "psf_rchi2": round(best_rchi2, 4),
+        "psf_sigma": round(best_sigma, 2),
+        "psf_bg_med": round(psf_bg_med, 3),
+    }
+
+
 def look(c: dict, layers: list[SeasonLayer], png: Path | None = None) -> dict:
-    """Signal on every night along the path, plus cutouts. Describes a detection, never changes the search."""
+    """Signal on every night along the path, stamp physics, plus cutouts. Describes a detection, never changes the search."""
     from decam_multi_season.v13_multiseason import _en_to_xy
     from scipy.ndimage import map_coordinates
 
@@ -267,6 +374,18 @@ def look(c: dict, layers: list[SeasonLayer], png: Path | None = None) -> dict:
     total = lambda rs: sum(r["psi"] for r in rs) / np.sqrt(sum(r["phi"] for r in rs)) if rs else 0.0  # noqa: E731
     best = max(seen, key=lambda r: r["psi"] / np.sqrt(r["phi"]), default=None)
     by = {s: [r for r in seen if r["season"] == s] for s in sorted({r["season"] for r in seen})}
+
+    dy, dx = np.mgrid[-24:25, -24:25]
+    stamps_psi: list[np.ndarray] = []
+    stamps_phi: list[np.ndarray] = []
+    night_snrs: list[float | None] = []
+    for r in rows:
+        at = [r["y"] - dy, r["x"] + dx]
+        a, b = (map_coordinates(m[r["k"]], at, order=1, cval=0.0) for m in (r["L"].psi, r["L"].phi))
+        stamps_psi.append(a)
+        stamps_phi.append(b)
+        night_snrs.append(float(r["psi"] / np.sqrt(r["phi"])) if r["phi"] > 0 else None)
+
     out = dict(
         c,
         nights_seen=len(seen),
@@ -276,6 +395,7 @@ def look(c: dict, layers: list[SeasonLayer], png: Path | None = None) -> dict:
         season_nights={s: len(r) for s, r in by.items()},
         nightly=[[round(r["mjd"], 3), round(r["psi"] / np.sqrt(r["phi"]), 2) if r["phi"] > 0 else None] for r in rows],
         flux=sum(r["psi"] for r in seen) / max(sum(r["phi"] for r in seen), 1e-30),
+        **stamp_physics(stamps_psi, stamps_phi, night_snrs),
     )
     out["steady"] = bool(
         out["without_best_night"] >= 0.8 * out["path_score"]
@@ -287,10 +407,7 @@ def look(c: dict, layers: list[SeasonLayer], png: Path | None = None) -> dict:
         w = 150
         canvas = Image.new("RGB", (7 * w, (w + 16) * ((len(rows) + 6) // 7)), "#102139")
         draw = ImageDraw.Draw(canvas)
-        dy, dx = np.mgrid[-24:25, -24:25]
-        for i, r in enumerate(rows):
-            at = [r["y"] - dy, r["x"] + dx]
-            a, b = (map_coordinates(m[r["k"]], at, order=1, cval=0.0) for m in (r["L"].psi, r["L"].phi))
+        for i, (r, a, b) in enumerate(zip(rows, stamps_psi, stamps_phi)):
             rgb = np.repeat(np.clip(110 + 30 * a / np.sqrt(np.maximum(b, 1e-30)), 0, 255).astype("uint8")[:, :, None], 3, axis=2)
             rgb[b <= 0] = [29, 62, 97]
             left, top = i % 7 * w, i // 7 * (w + 16)
@@ -337,7 +454,7 @@ def cutoff(row: dict, masked_layers: list[SeasonLayer], perms_all: list[list[np.
         ctrl += s
         runs.append(s)
     area = (1 + t5.SHUFFLES) * covered * BOX_AREA_DEG2
-    thr, _far, n_ctrl = far_threshold(ctrl, area, OP_FAR)
+    thr, _far, n_ctrl = far_threshold(ctrl, area, OP_FAR, floor=6.0)
     return float(thr), dict(
         covered=round(covered, 6),
         control_area_deg2=round(area, 3),
@@ -387,7 +504,7 @@ def can_stop(best: float, scores: list[float], area: float) -> float | None:
     k = int(np.floor(OP_FAR * area + 1e-12))
     if sum(math.isfinite(x) and x >= best - 1e-6 for x in scores) <= k:
         return None
-    bound = far_threshold(scores, area, OP_FAR)[0]
+    bound = far_threshold(scores, area, OP_FAR, floor=6.0)[0]
     return bound if best <= bound else None
 
 
@@ -427,12 +544,13 @@ def _fast_search(row, masked_layers, perms_all, batch):
     )
     if bound is not None:
         return cands, None, dict(info, controls_above=None)
-    thr, _, above = far_threshold(scores, area, OP_FAR)
+    thr, _, above = far_threshold(scores, area, OP_FAR, floor=6.0)
     return cands, thr, dict(info, controls_above=int(above))
 
 
-def search(row: dict, *, fast=False, builder=None) -> dict:
-    output = HOME.with_name("multiseason_v17_fast") if fast else HOME
+def search(row: dict, *, fast=False, builder=None, output: Path | None = None) -> dict:
+    """output overrides the result folder, for runners that patch the search (multiseason_search_v27.py)."""
+    output = output or (HOME.with_name("multiseason_v17_fast") if fast else HOME)
     use(row, folder=str(output / f"{row['field']}_{row['tile']}"))
     out = t5.ROOT / "result.json"
     if out.is_file():
@@ -573,14 +691,14 @@ def test() -> None:
     print(f"steady: {sum(c['steady'] for c, _ in real)} of {len(real)} fakes")
 
 
-def run_fast(only: list[str]) -> None:
+def run_fast(only: list[str], output: Path | None = None, builder_class=None) -> None:
     rows = json.loads((HOME / "tiles.json").read_text())
     selected = {f"{r['field']}_{r['tile']}": r for r in rows}
     if set(only) - selected.keys():
         raise SystemExit("Unknown tile in v17 plan")
-    with Builder(keep=True) as builder:  # CCD caches kept across tiles, GPU pool freed after each build
+    with (builder_class or Builder)(keep=True) as builder:  # CCD caches kept across tiles, GPU pool freed after each build
         for name in only or selected:
-            r = search(selected[name], fast=True, builder=builder)
+            r = search(selected[name], fast=True, builder=builder, output=output)
             print(name, r["controls_run"], "controls,", len(r["found"]), "detections,", r["seconds"], "s", flush=True)
 
 

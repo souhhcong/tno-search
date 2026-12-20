@@ -13,6 +13,8 @@ The [runner](../scripts/rubin/survey_3.py) will lock the first qualifying prefix
 before any validation. The [four monthly exports](../scripts/rubin/plans/survey_3_draft.md) were approved on 18 December 2026.
 No survey_3 validation or evaluation has run. Survey_2 remains failed.
 
+The frozen `scripts/rubin/plans/survey_3.md` and `survey_3.json` are preserved with their original two-split layout to keep their checksums intact. Any future Rubin holdout protocol can merge validation and evaluation into a single frozen holdout, since no tuning or selection happens between splits.
+
 ## Historical Rubin sky retirement, 18 December 2026
 
 After the survey_3 method freeze, the user retired the remaining survey_2 Rubin sky (348.2 deg²,
@@ -155,6 +157,35 @@ of consistent alerts over many nights, as AG401 did. Each lead has at most one n
 level. Regions were a few arcsec² within the season and 1,000–5,000 arcsec² in the next one. This is the same
 machinery that contained the truth for all 2,198 known-TNO exposures. This test is independent of DECam and
 reaches the same verdict: **the four COSMOS leads are chance links, not distant objects.**
+
+**Recovery of all links, 18 December 2026.** `cosmos_forward.py --links` and `--known`, outputs
+`links_forward.json` and `known_forward.json` locally. Exploratory. The rule was fixed before running: pass if the
+joint refit holds alerts from two or more new nights. The pool is all positive alerts. The restructured script
+reproduces `cosmos_forward.json` exactly.
+
+- **Links:** none of the 76 bound non-COSMOS links passes, 61 positive and 15 negative. The positive links
+  found 398 alerts in their regions, against 378 in shifted regions. Their single-night consistent alerts never
+  combined into two nights.
+- **Sensitivity:** known TNOs were cut to three alerts like a link, on the first, middle and last night of their
+  earliest 20-day window with three or more nights. 31 of 77 pass. Every failure has alerts of its own on fewer
+  than two other nights (0 nights for 20, 1 night for 26). The median known TNO has alerts on only 4 nights in the
+  whole export. No known TNO missed its region or was rejected by the refit, so recovery is complete whenever
+  the data exist.
+
+| Covering nights | Known TNOs passing | Positive links | Negative links |
+|---|---:|---:|---:|
+| 0–2 | 0 of 19 | 0 | 0 |
+| 3–5 | 21 of 43 | 1 | 0 |
+| 6–14 | 7 of 12 | 15 | 15 |
+| 15+ | 3 of 3 (and AG401, 17 nights) | 45 | 0 |
+
+- **Reading:** 45 positive links sit in heavily revisited patches (382, 512, 850, 851; 50–80 covering nights),
+  where recovery works, and none reappears. The sensitivity there rests on few known objects. The negative links
+  are all in 6–14 night patches, so they do not match the positive ones as a chance control. An earlier estimate
+  from the brightness model (35 expected passes) is not used. That model predicted 3–5 detectable nights for known
+  TNOs that had 0–1.
+- **Next:** a draft plan to make recovery the decision rule on new Rubin nights is in
+  [`recover_1_draft.md`](../scripts/rubin/plans/recover_1_draft.md). Not frozen.
 
 ### Archival DECam image check of the four bound leads, 18 December 2026
 

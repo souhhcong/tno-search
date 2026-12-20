@@ -1,0 +1,12 @@
+{
+ "folder":"validate_v33_field",
+ "purpose":"Validation only. Compare the v22 blocked field builder with v20 independent tiles with identical v27_three Metal search and post-processing. Benchmark complete retired C2 separately.",
+ "pick_rule":"Two previously unused 3-season search boxes with complete local CCDs, E1 (86% coverage) and X3 (69%), distinct fields with no overlap between targets. The nearest previously used tile centres are one grid interval away. Injection centres have a 20 arcsec interior margin. Adjacent sky, raw exposures and wide-layer margins can overlap prior work. Each test uses a two-window mosaic with a second tile offset west and south, to test projection and strip joins. Only the target is scored. This is not an entire fresh field or a five-season test.",
+ "tiles":{
+  "e1_t-01-01":{"context":"t-03-02","main":[20330111,20330112,20330113,20330114],"near":[20330115,20330116,20330117,20330118]},
+  "x3_t-02-03":{"context":"t-04-04","main":[20330211,20330212,20330213,20330214],"near":[20330215,20330216,20330217,20330218]}
+ },
+ "fakes_per_round":150,"orbit_mode":"gravity","color_mode":"kbo","dist_au":{"main":[250,2000],"near":[180,250]},
+ "method":"Paired raw CCD injections with empirical star shapes, matched seeds and noise, 2 arcsec light-time matches. Each arm calibrates on reversed parallax and the same 30 shuffled orders at 5 false alarms per square degree with the same effective area. Require matched achieved control counts. Report all losses and gains.",
+ "criteria":"In EACH band pooled across the two tiles, require at least 98% as many recovered as v20 and one-sided paired p_worse >= 0.05. In EACH tile require clean field peaks <= reference + 1. All must pass. Do not transfer the previous near-loss exception to a new map change. No production or evaluation."
+}

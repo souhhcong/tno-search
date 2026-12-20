@@ -56,6 +56,7 @@ import decam_multi_season.prepare as bp  # noqa: E402
 import decam_multi_season.tile5 as t5  # noqa: E402
 from decam_multi_season.controls import make_derangements, run_detector, run_detector_shuffles_batch  # noqa: E402
 from decam_multi_season.fields import check_disk_reserve  # noqa: E402
+from decam_multi_season import dev_tiles  # noqa: E402
 from decam_multi_season.metrics import _en_from_radec, _make_wcs, fit_m50  # noqa: E402
 from common.orbits import draw_population  # noqa: E402
 from decam_multi_season.v13_multiseason import SeasonLayer, _season_id_from_mjd  # noqa: E402
@@ -189,7 +190,7 @@ def use(key: str, tile: t5.Tile) -> None:
 
 def history() -> dict[str, set[str]]:
     """Known development tiles and freezes, independent of night-search results."""
-    register = json.loads(Path(__file__).with_name("development.json").read_text())
+    register = dev_tiles.load()
     seen = {name: {"development"} for name in register}
     for tile in t5.TILES.values():
         seen.setdefault(f"{tile.field}_{tile.name}", set()).add(tile.folder)
@@ -203,18 +204,26 @@ def history() -> dict[str, set[str]]:
 
 def used_before(plan: dict) -> dict[str, list[str]]:
     seen = history()
-    return {k: sorted(other) for k in tiles(plan)
-            if (other := {s for s in seen.get(k, ()) if s.split("/")[0] != plan["folder"]})}
+    reg = dev_tiles.load()
+    out = {}
+    for k in tiles(plan):
+        other = {s for s in seen.get(k, ()) if s.split("/")[0] != plan["folder"]}
+        if dev_tiles.is_retired(k, reg):
+            other.add("development")
+        if other:
+            out[k] = sorted(other)
+    return out
 
 
 def inventory() -> None:
     """Screen coverage metadata only. Verify independence before freezing."""
     seen = history()
+    reg = dev_tiles.load()
     path = t5.BENCH.parent / "multiseason_v17" / "tiles.json"
     print("Potential multi-season tiles at >=60% coverage (verify independence and local files)")
     for row in json.loads(path.read_text()):
         key = f"{row['field']}_{row['tile']}"
-        if row["field"].lower() != "e2" and key not in seen and row["seasons"] > 1 and row["coverage"] >= .6:
+        if row["field"].lower() != "e2" and key not in seen and not dev_tiles.is_retired(key, reg) and row["seasons"] > 1 and row["coverage"] >= .6:
             print(f"{key}  {row['seasons']} seasons  {row['coverage']:.0%}")
 
 

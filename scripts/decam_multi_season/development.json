@@ -1,4 +1,5 @@
 {
+  "c2": "All C2 tiles retired (timing, parity, and field-wide strip benchmark, 19 December 2026)",
   "e1_t-04+02": "Original five-season tuning tile",
   "s1_t+00+02": "Evaluation 2 single-season parity diagnosis",
   "e1_t+03-02": "Evaluation 2 corrected-layer diagnosis",
@@ -8,6 +9,9 @@
   "x2_t-03+01": "Evaluation 3 tile, now in the speed-parity set (parity_set.json)",
   "x1_t+01+01": "Evaluation 3 tile, now in the speed-parity set (parity_set.json)",
   "e1_t-02+02": "Validation 5 tile (v18), its saved results used for the v18 loss breakdown, 16 December 2026",
-  "c2_t+01+02": "Fresh-field timing profile, 19 December 2026; searched by v17_fast the same night (result kept)",
-  "c2_t+00+02": "Kept-worker map parity next to c2_t+01+02, 19 December 2026; searched by v17_fast the same night (result kept)"
+  "e1_t-03+02": "Validation of v27_three (failed near_no_loss), then used to diagnose and fix the near band, 19 December 2026",
+  "e1_t-01+02": "Validation of v27_three (failed near_no_loss), then used to diagnose and fix the near band, 19 December 2026",
+  "x3_t-03-04": "Validation of v27_three (failed near_no_loss), then used to diagnose and fix the near band, 19 December 2026",
+  "e1_t-01-01": "Retired after v33 validation for exploratory grid perturbation tests",
+  "x3_t-02-03": "Retired after v33 validation for exploratory grid perturbation tests"
 }

@@ -4,6 +4,7 @@ import io
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 import numpy as np
@@ -155,6 +156,20 @@ class TestModalCcds(unittest.TestCase):
             return "ok"
         self.assertEqual(mc.retrying(network, wait_s=0)(["c4d_150101_000000", "img"]), "ok")
 
+    def test_headers_use_the_same_bundle_transport(self):
+        job = ["c4d_150101_000000", "hdr", "a"*32, None, []]
+        self.assertEqual(mc.mode_of(mc.validate([job])[0]), "header")
+        with self.assertRaises(ValueError):
+            mc.validate([[*job[:4], [[1, "N1"]]]])
+        with tempfile.TemporaryDirectory() as d:
+            folder = Path(d)
+            data = b'[{"EXPNUM":123},{"EXTNAME":"N1"}]'
+            bundle, index, size = mc.header_bundle(job, io.BytesIO(data), folder / "worker")
+            self.assertEqual(mc.unpack(bundle, index, folder), size)
+            self.assertEqual((folder / "c4d_150101_000000_hdr.json").read_bytes(), data)
+            with self.assertRaises(ValueError):
+                mc.header_bundle(job, io.BytesIO(b"[]"), folder / "worker")
+
     def test_validate(self):
         good = [["c4d_150101_000000", "img", "a" * 32, 10, [[1, "N1"]]]]
         self.assertEqual(mc.validate(good), good)
@@ -172,6 +187,52 @@ class TestModalCcds(unittest.TestCase):
             plan = [["c4d_150101_000000", dict(md5sum="a" * 32, filesize=10), dict(md5sum="b" * 32, filesize=5), [[1, "N1"], [2, "N2"]]]]
             self.assertEqual(ca.modal_jobs(plan, d), [["c4d_150101_000000", "img", "a" * 32, 10, [[2, "N2"]]],
                                                       ["c4d_150101_000000", "dqm", "b" * 32, 5, [[1, "N1"], [2, "N2"]]]])
+
+
+class TestArchiveRouting(unittest.TestCase):
+    def setUp(self):
+        import cross_archive as ca
+        self.ca = ca
+        self.plan = [["c4d_150101_000000", {"md5sum": "a"*32}, {"md5sum": "b"*32}, [[1, "S1"]]]]
+        self.raw = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(mock.patch.object(ca, "RAW", self.raw))
+        self.direct = self.enterContext(mock.patch.object(ca, "_fetch_direct"))
+        self.worker = self.enterContext(mock.patch.object(ca.subprocess, "run"))
+
+    def test_scope_overrides_small_batch_and_skips_cached_files(self):
+        import json
+        key = self.plan[0][0]
+        (self.raw / f"{key}_S1_img.fits").touch()
+
+        def run(cmd, check):
+            self.assertTrue(check)
+            self.assertEqual(Path(cmd[-3]).name, "modal_ccds.py")
+            self.assertEqual(json.loads(Path(cmd[-2]).read_text()), [[key, "dqm", "b"*32, None, [[1, "S1"]]]])
+            (self.raw / f"{key}_S1_dqm.fits").write_bytes(b"mask")
+
+        self.worker.side_effect = run
+        done = mock.Mock()
+        self.ca.fetch(self.plan, total_bytes=1_000_000_001, on_done=done)
+        self.ca.fetch(self.plan, total_bytes=1_000_000_001)
+        done.assert_called_once()
+        self.worker.assert_called_once()
+        self.direct.assert_not_called()
+
+    def test_boundary_and_incomplete_worker(self):
+        self.ca.fetch(self.plan, total_bytes=1_000_000_000)
+        self.direct.assert_called_once()
+        self.worker.assert_not_called()
+        self.direct.reset_mock()
+        with self.assertRaisesRegex(RuntimeError, "incomplete"):
+            self.ca.fetch(self.plan, total_bytes=1_000_000_001)
+        self.direct.assert_not_called()
+
+    def test_missing_file_sizes_and_worker_failure(self):
+        plan = [[f"c4d_150101_{i:06}", *self.plan[0][1:]] for i in range(200)]
+        self.worker.side_effect = OSError("worker unavailable")
+        with self.assertRaisesRegex(OSError, "worker unavailable"):
+            self.ca.fetch(plan)
+        self.direct.assert_not_called()
 
 
 if __name__ == "__main__":

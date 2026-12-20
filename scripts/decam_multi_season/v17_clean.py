@@ -57,8 +57,131 @@ def _load_v17_clean_kernel() -> ct.CDLL:
         u8p, ct.c_void_p,
     ]
     lib.mask_static_apply_layer.restype = None
+    lib.mask_broad_patch_plane.argtypes = [
+        ct.c_int, ct.c_int,
+        f32p, f32p,
+        ct.c_float, ct.c_int, ct.c_double, ct.c_int, ct.c_int, ct.c_int,
+        ct.POINTER(ct.c_int64), ct.POINTER(ct.c_int64), ct.POINTER(ct.c_double),
+    ]
+    lib.mask_broad_patch_plane.restype = None
     _CLEAN_LIB = lib
     return lib
+
+
+def _box_sum_u8(arr_u8: np.ndarray, win: int) -> np.ndarray:
+    """Exact 2D box sum over a win x win window (odd win) via zero-padded integral image."""
+    r = win // 2
+    cs = np.pad(arr_u8, ((r + 1, r), (r + 1, r)), mode="constant").astype(np.int32)
+    np.cumsum(cs, axis=0, out=cs)
+    np.cumsum(cs, axis=1, out=cs)
+    h, w = arr_u8.shape
+    return cs[win:win + h, win:win + w] - cs[:h, win:win + w] - cs[win:win + h, :w] + cs[:h, :w]
+
+
+def _mask_broad_patches_layers_c(
+    lib: ct.CDLL,
+    psis: list[np.ndarray],
+    phis: list[np.ndarray],
+    z_thr: float,
+    win: int,
+    frac_thr: float,
+    min_hi: int,
+    dilate_px: int,
+    min_ok: int = 100,
+) -> tuple[float, float]:
+    """C-accelerated per-night broad artifact patch removal before cross-layer static accumulation."""
+    planes = [(psi[k], phi[k]) for psi, phi in zip(psis, phis, strict=True) for k in range(psi.shape[0])]
+    if not planes:
+        return 0.0, 0.0
+
+    def _one(pf: tuple[np.ndarray, np.ndarray]) -> tuple[int, int, float]:
+        p, f = pf
+        h, w = p.shape
+        out_bad = ct.c_int64(0)
+        out_ok = ct.c_int64(0)
+        out_hi = ct.c_double(0.0)
+        lib.mask_broad_patch_plane(
+            int(h), int(w), p, f,
+            float(z_thr), int(win), float(frac_thr), int(min_hi), int(dilate_px), int(min_ok),
+            ct.byref(out_bad), ct.byref(out_ok), ct.byref(out_hi),
+        )
+        return (int(out_bad.value), int(out_ok.value), float(out_hi.value))
+
+    use_threads = len(planes) > 1 and any(p.shape[0] * p.shape[1] >= 64_000 for p, _ in planes)
+    if use_threads:
+        n_workers = min(8, os.cpu_count() or 1, len(planes))
+        with ThreadPoolExecutor(max_workers=n_workers) as ex:
+            results = list(ex.map(_one, planes))
+    else:
+        results = [_one(pf) for pf in planes]
+
+    tot_bad = sum(b for b, _, _ in results)
+    tot_ok = sum(o for _, o, _ in results)
+    max_hi = max((h for _, _, h in results), default=0.0)
+    return float(tot_bad / max(tot_ok, 1)), float(max_hi)
+
+
+def _mask_broad_patches_layers(
+    psis: list[np.ndarray],
+    phis: list[np.ndarray],
+    z_thr: float,
+    win: int,
+    frac_thr: float,
+    min_hi: int,
+    dilate_px: int,
+    min_ok: int = 100,
+) -> tuple[float, float]:
+    """Zero broad single-night artifact patches in-place before cross-layer static accumulation.
+
+    Returns (patch_masked_frac, max_night_hi_frac) where max_night_hi_frac is the worst
+    single-night |Z| > z_thr fraction remaining after broad-patch removal.
+    """
+    win = int(win)
+    if win > 0:
+        win |= 1
+    planes = [(psi[k], phi[k]) for psi, phi in zip(psis, phis, strict=True) for k in range(psi.shape[0])]
+    if not planes:
+        return 0.0, 0.0
+    z_thr_f = np.float32(z_thr)
+    one_f = np.float32(1.0)
+
+    def _one(pf: tuple[np.ndarray, np.ndarray]) -> tuple[int, int, float]:
+        p, f = pf
+        h, w = p.shape
+        ok = np.isfinite(p) & np.isfinite(f) & (f > 0.0)
+        n_ok = int(ok.sum())
+        if n_ok == 0:
+            return (0, 0, 0.0)
+        hi = ok & (np.abs(p) > z_thr_f * np.sqrt(np.where(ok, f, one_f)))
+        n_hi = int(hi.sum())
+        if win <= 0 or h < win or w < win or n_hi < min_hi:
+            return (0, n_ok, float(n_hi / n_ok))
+        s_hi = _box_sum_u8(hi.view(np.uint8), win)
+        s_ok = _box_sum_u8(ok.view(np.uint8), win)
+        bad = ok & (s_ok >= min_ok) & (s_hi >= min_hi) & (s_hi > frac_thr * s_ok)
+        if not bad.any():
+            return (0, n_ok, float(n_hi / n_ok))
+        if dilate_px > 0:
+            bad = ndimage.binary_dilation(bad, iterations=int(dilate_px)) & ok
+        p[bad] = 0.0
+        f[bad] = 0.0
+        n_bad = int(bad.sum())
+        rem_ok = n_ok - n_bad
+        rem_hi = int((hi & ~bad).sum())
+        post_hi_frac = float(rem_hi / rem_ok) if rem_ok > 0 else 0.0
+        return (n_bad, n_ok, post_hi_frac)
+
+    use_threads = len(planes) > 1 and any(p.shape[0] * p.shape[1] >= 250_000 for p, _ in planes)
+    if use_threads:
+        with ThreadPoolExecutor(max_workers=min(4, len(planes))) as ex:
+            results = list(ex.map(_one, planes))
+    else:
+        results = [_one(pf) for pf in planes]
+
+    tot_bad = sum(b for b, _, _ in results)
+    tot_ok = sum(o for _, o, _ in results)
+    max_hi = max((h for _, _, h in results), default=0.0)
+    return float(tot_bad / max(tot_ok, 1)), float(max_hi)
 
 
 def mask_static_residuals(
@@ -69,10 +192,21 @@ def mask_static_residuals(
     dilate_px: int = 0,
     var_slack: float | None = None,
     in_place: bool = False,
+    patch_win: int = 33,
+    patch_frac: float = 0.20,
+    patch_min_hi: int = 80,
+    patch_dilate: int = 4,
 ) -> tuple[list[SeasonLayer], dict]:
     """Zero out sky pixels with repeating static artifacts and optionally downweight noisy pixels.
 
-    A sky pixel is hard-masked if:
+    First, each night is pre-scanned independently for broad artifact patches (halos,
+    scattered light, unsubtracted clouds) where > patch_frac of valid pixels in a
+    patch_win x patch_win window (and >= patch_min_hi pixels) exceed |Z| > z_thr; those
+    patches are zeroed only on the affected night (dilated by patch_dilate) so a single
+    corrupted night cannot trigger cross-layer static masking on moving sources. Because
+    each night is filtered independently, this step is invariant to night permutations.
+
+    A sky pixel is then hard-masked if:
       - |Z| > z_thr_3 on >= 3 distinct nights across the dataset, OR
       - |Z| > z_thr on >= min_nights nights spanning >= 2 distinct layers.
 
@@ -86,7 +220,13 @@ def mask_static_residuals(
     C-contiguous float32.
     """
     if not layers:
-        return [], {"masked_frac": 0.0, "var_down_frac": 0.0}
+        return [], {
+            "masked_frac": 0.0,
+            "var_down_frac": 0.0,
+            "patch_masked_frac": 0.0,
+            "anchor_masked_frac": 0.0,
+            "max_night_hi_frac": 0.0,
+        }
     if in_place and not all(
         m.dtype == np.float32 and m.flags.c_contiguous and m.flags.writeable for L in layers for m in (L.psi, L.phi)
     ):
@@ -137,9 +277,25 @@ def mask_static_residuals(
             for fut in futs:
                 fut.result()
 
-    for L, (x0, y0, w, h) in zip(layers, bounds, strict=True):
-        psi32 = np.ascontiguousarray(L.psi, dtype=np.float32)
-        phi32 = np.ascontiguousarray(L.phi, dtype=np.float32)
+    if in_place:
+        work_psis = [L.psi for L in layers]
+        work_phis = [L.phi for L in layers]
+    else:
+        work_psis = [np.ascontiguousarray(L.psi, dtype=np.float32).copy() for L in layers]
+        work_phis = [np.ascontiguousarray(L.phi, dtype=np.float32).copy() for L in layers]
+
+    patch_masked_frac, max_night_hi_frac = _mask_broad_patches_layers_c(
+        lib,
+        work_psis,
+        work_phis,
+        z_thr=z_thr,
+        win=int(patch_win),
+        frac_thr=float(patch_frac),
+        min_hi=int(patch_min_hi),
+        dilate_px=int(patch_dilate),
+    )
+
+    for L, psi32, phi32, (x0, y0, w, h) in zip(layers, work_psis, work_phis, bounds, strict=True):
         oy0 = max(0, y0 - gy0)
         oy1 = min(gh, y0 + h - gy0)
         _run_chunks(
@@ -171,17 +327,19 @@ def mask_static_residuals(
                 dtype=np.float32,
             )
 
+    x0_a, y0_a, w_a, h_a = bounds[0]
+    sx0 = slice(x0_a - gx0, x0_a - gx0 + w_a)
+    sy0 = slice(y0_a - gy0, y0_a - gy0 + h_a)
+    anchor_valid = np.any(np.isfinite(work_phis[0]) & (work_phis[0] > 0.0), axis=0)
+    n_anchor_valid = int(anchor_valid.sum())
+    anchor_masked_frac = float(np.sum(hard_mask[sy0, sx0] & anchor_valid) / n_anchor_valid) if n_anchor_valid > 0 else 0.0
+
     hard_u8 = np.ascontiguousarray(hard_mask, dtype=np.uint8)
     inv_ex_ptr = inv_ex_arr.ctypes.data if inv_ex_arr is not None else None
     need_apply = bool(np.any(hard_mask)) or (inv_ex_arr is not None)
 
     out_layers: list[SeasonLayer] = []
-    for L, (x0, y0, w, h) in zip(layers, bounds, strict=True):
-        if in_place:
-            psi_out, phi_out = L.psi, L.phi
-        else:
-            psi_out = np.ascontiguousarray(L.psi, dtype=np.float32).copy()
-            phi_out = np.ascontiguousarray(L.phi, dtype=np.float32).copy()
+    for L, psi_out, phi_out, (x0, y0, w, h) in zip(layers, work_psis, work_phis, bounds, strict=True):
         if need_apply:
             oy0 = max(0, y0 - gy0)
             oy1 = min(gh, y0 + h - gy0)
@@ -207,6 +365,9 @@ def mask_static_residuals(
     stats = {
         "masked_frac": round(float(np.mean(hard_mask)), 6),
         "var_down_frac": round(var_down_frac, 6),
+        "patch_masked_frac": round(float(patch_masked_frac), 6),
+        "anchor_masked_frac": round(anchor_masked_frac, 6),
+        "max_night_hi_frac": round(float(max_night_hi_frac), 6),
     }
     return out_layers, stats
 
@@ -219,10 +380,20 @@ def _mask_static_residuals_py(
     dilate_px: int = 0,
     var_slack: float | None = None,
     in_place: bool = False,
+    patch_win: int = 33,
+    patch_frac: float = 0.20,
+    patch_min_hi: int = 80,
+    patch_dilate: int = 4,
 ) -> tuple[list[SeasonLayer], dict]:
     """Pure-NumPy reference implementation for parity testing."""
     if not layers:
-        return [], {"masked_frac": 0.0, "var_down_frac": 0.0}
+        return [], {
+            "masked_frac": 0.0,
+            "var_down_frac": 0.0,
+            "patch_masked_frac": 0.0,
+            "anchor_masked_frac": 0.0,
+            "max_night_hi_frac": 0.0,
+        }
     if in_place and not all(
         m.dtype == np.float32 and m.flags.c_contiguous and m.flags.writeable for L in layers for m in (L.psi, L.phi)
     ):
@@ -250,13 +421,30 @@ def _mask_static_residuals_py(
     sum_z2 = np.zeros((gh, gw), dtype=np.float32)
     max_z2 = np.zeros((gh, gw), dtype=np.float32)
 
-    for L, (x0, y0, w, h) in zip(layers, bounds, strict=True):
+    if in_place:
+        work_psis = [L.psi for L in layers]
+        work_phis = [L.phi for L in layers]
+    else:
+        work_psis = [np.ascontiguousarray(L.psi, dtype=np.float32).copy() for L in layers]
+        work_phis = [np.ascontiguousarray(L.phi, dtype=np.float32).copy() for L in layers]
+
+    patch_masked_frac, max_night_hi_frac = _mask_broad_patches_layers(
+        work_psis,
+        work_phis,
+        z_thr=z_thr,
+        win=int(patch_win),
+        frac_thr=float(patch_frac),
+        min_hi=int(patch_min_hi),
+        dilate_px=int(patch_dilate),
+    )
+
+    for L, psi_w, phi_w, (x0, y0, w, h) in zip(layers, work_psis, work_phis, bounds, strict=True):
         sx = slice(x0 - gx0, x0 - gx0 + w)
         sy = slice(y0 - gy0, y0 - gy0 + h)
         layer_hit = np.zeros((h, w), dtype=bool)
         for k in range(len(L.mjd)):
-            pk = L.psi[k]
-            fk = L.phi[k]
+            pk = psi_w[k]
+            fk = phi_w[k]
             ok = np.isfinite(pk) & np.isfinite(fk) & (fk > 0.0)
             z = np.zeros((h, w), dtype=np.float32)
             z[ok] = pk[ok] / np.sqrt(fk[ok])
@@ -287,13 +475,18 @@ def _mask_static_residuals_py(
         excess = np.maximum(var_drop1 / float(var_slack), 1.0).astype(np.float32)
         var_down_frac = float(np.mean(excess > 1.0))
 
+    x0_a, y0_a, w_a, h_a = bounds[0]
+    sx0 = slice(x0_a - gx0, x0_a - gx0 + w_a)
+    sy0 = slice(y0_a - gy0, y0_a - gy0 + h_a)
+    anchor_valid = np.any(np.isfinite(work_phis[0]) & (work_phis[0] > 0.0), axis=0)
+    n_anchor_valid = int(anchor_valid.sum())
+    anchor_masked_frac = float(np.sum(hard_mask[sy0, sx0] & anchor_valid) / n_anchor_valid) if n_anchor_valid > 0 else 0.0
+
     out_layers: list[SeasonLayer] = []
-    for L, (x0, y0, w, h) in zip(layers, bounds, strict=True):
+    for L, psi_out, phi_out, (x0, y0, w, h) in zip(layers, work_psis, work_phis, bounds, strict=True):
         sx = slice(x0 - gx0, x0 - gx0 + w)
         sy = slice(y0 - gy0, y0 - gy0 + h)
         m_local = hard_mask[sy, sx]
-        psi_out = L.psi.copy()
-        phi_out = L.phi.copy()
         if np.any(m_local):
             psi_out[:, m_local] = 0.0
             phi_out[:, m_local] = 0.0
@@ -319,5 +512,8 @@ def _mask_static_residuals_py(
     stats = {
         "masked_frac": round(float(np.mean(hard_mask)), 6),
         "var_down_frac": round(var_down_frac, 6),
+        "patch_masked_frac": round(float(patch_masked_frac), 6),
+        "anchor_masked_frac": round(anchor_masked_frac, 6),
+        "max_night_hi_frac": round(float(max_night_hi_frac), 6),
     }
     return out_layers, stats

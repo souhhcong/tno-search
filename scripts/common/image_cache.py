@@ -323,7 +323,7 @@ class Cache:
         self.log(action="restore", bundle=name, bytes=info["bytes"])
         return info["bytes"]
 
-    def _from_archive(self, folder: str, files: set[str]) -> None:
+    def _from_archive(self, folder: str, files: set[str], *, total_bytes=0) -> None:
         import cross_archive as ca
 
         plan = [[k, im, mk, [w for w in want if any(f"{folder}/{k}_{w[1]}_{s}.fits" in files for s in ("img", "dqm"))]]
@@ -331,7 +331,7 @@ class Cache:
         old, ca.RAW, ca.ROOT = (ca.RAW, ca.ROOT), self.root / folder, self.home
         try:
             ca.RAW.mkdir(parents=True, exist_ok=True)
-            ca.fetch([r for r in plan if r[3]])
+            ca.fetch([r for r in plan if r[3]], total_bytes=total_bytes)
         finally:
             ca.RAW, ca.ROOT = old
         self.log(action="archive", folder=folder, files=len(files))
@@ -373,7 +373,7 @@ class Cache:
                                 job.cancel()
                             raise
                     for folder in sorted({f.rpartition("/")[0] for f in rest}):
-                        self._from_archive(folder, {f for f in rest if f.startswith(folder + "/")})
+                        self._from_archive(folder, {f for f in rest if f.startswith(folder + "/")}, total_bytes=far)
                     lost = [f for f in files if not (self.root / f).exists()]
                     if lost:
                         raise CacheError(f"{len(lost)} images could not be fetched, first {lost[0]}")

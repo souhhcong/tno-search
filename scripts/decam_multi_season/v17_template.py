@@ -42,11 +42,18 @@ class Template:
 def stage_template(entry: Path) -> Path:
     """Specialize only the staged worker copy, preserving the original driver for retries."""
     source = entry.read_text()
-    block = '''    cube = np.stack([x["img"] for x in bx])
+    block_8 = '''        cube = np.stack([x["img"] for x in bx])
+        tmpl = prep.template(cube) if prep else np.nanmedian(cube, axis=0)
+        del cube'''
+    block_4 = '''    cube = np.stack([x["img"] for x in bx])
     tmpl = prep.template(cube) if prep else np.nanmedian(cube, axis=0)
     del cube'''
-    if source.count(block) != 1:
+    if source.count(block_8) == 1:
+        block, repl = block_8, '        tmpl = prep.template_images([x["img"] for x in bx])'
+    elif source.count(block_4) == 1:
+        block, repl = block_4, '    tmpl = prep.template_images([x["img"] for x in bx])'
+    else:
         raise ValueError("unexpected staged template code")
     fast = entry.with_name("s2_process_fast.py")
-    fast.write_text(source.replace(block, '    tmpl = prep.template_images([x["img"] for x in bx])'))
+    fast.write_text(source.replace(block, repl))
     return fast

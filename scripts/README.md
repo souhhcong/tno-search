@@ -40,7 +40,31 @@ Module names are unique across the groups, so `import tile5` or `from v17_search
 | Run the quick tests (CPU, about 10 s) | `check.py`; `--gpu` and `--all` only when no job runs |
 | Restore or free images | `common/image_cache.py`, `common/drive_bundles.py` ([docs/data.md](../docs/data.md)) |
 
+## Download DECam images
+Use [`cross_archive.fetch`](common/cross_archive.py) for approved NOIRLab CCD downloads. Supply the full estimated NOIRLab payload in bytes as `fetch(plan, total_bytes=estimate)` for every batch and resume. The image cache passes its combined archive estimate across folders. Drive restores have their own cache path.
+
+Above 1,000,000,000 bytes, the dispatcher uses the [optimized Modal worker](common/modal_ccds.py). It screens workers for latency, distributes files from a shared queue, and verifies each bundle on this Mac. Smaller requests can use the direct path. A missing worker, a failed run or missing output stops the large transfer. Resolve the failure and resume with the original total. Existing CCDs are skipped. Standalone download scripts are for their original workflows.
+
+For a header-first search, use the same worker with `[key, "hdr", image_md5, null, []]` jobs. Check the returned exposure numbers and select CCDs locally before submitting the image and mask jobs. The worker module documents the job format and CLI.
+
+For known-object cutouts, a tested focal-plane model can skip a separate header request. Calibrate CCD centres from archived pointing metadata and complete headers. Hold out entire exposures, including every object in each exposure, and compare both the CCD name and the FITS extension number against the full WCS. An absent chip can shift all later extension numbers. Use the header path for unfamiliar processing versions, changes in layout, large gaps in calibration coverage, or positions near a chip boundary. If any object is ambiguous, fetch the header for the entire exposure.
+
+The predicted CCD is only a download choice. Check the delivered exposure ID, filter, CCD names, data checksums and matching mask. Use the returned image WCS to compute the actual pixel location for every cutout. If the prediction fails, fetch the full header and account for new requests against the original transfer limit.
+
+Follow the [approval and data rules](../AGENTS.md) before transferring. A routing estimate does not enforce a spending or byte limit. Include retries and whole-file requests in the budget. Keep object matching and cutout extraction local.
+
+## Inventory known objects across DES seasons
+With a local copy of the DES Y6 orbit table, flux index and per-object HDF5 files, run
+
+```sh
+.venv/bin/python -B scripts/decam_multi_season/kbo_inventory.py data/decam_single_season/validation_s1 data/kbo_inventory/catalogue.json
+```
+
+The offline command checks the release and file hashes, excludes positions within 1.3° of the sealed field centre and writes a new local file. It retains all dynamical classes and counts each exposure once per object. A season starts at MJD 56800 plus an integer multiple of 365.25 days. Nights change at 15:00 UTC. Compare `seasons` (any coverage), `repeat_seasons` (at least two exposures) and `repeat_night_seasons` (at least two nights). A strong season has at least one unclipped measurement with finite flux, finite positive uncertainty and flux divided by uncertainty ≥5. These catalogue measurements do not establish independent recovery or availability of local images and masks.
+
 ## The detector loop
+
+See [Metal map parity and detector benchmarks](metal_maps.md) for the v19–v34 comparison procedures.
 
 See the [experiment protocol](../docs/experiments.md) for development tiles, inventory, preflight and read-only rescoring.
 
@@ -48,14 +72,18 @@ See the [experiment protocol](../docs/experiments.md) for development tiles, inv
 |---|---|
 | Reproduce legacy Sun-only E1 benchmarks | `decam_multi_season/tile5.py --tile e1_kbo`, `decam_multi_season/v17_bench.py` (`PRESETS`) |
 | Tune `v18` on E1 with gravity and light time | `decam_multi_season/v18_bench.py` |
-| Validate or evaluate a version | `decam_multi_season/harness.py` with a plan from `decam_multi_season/plans/` |
-| Search real sky | `decam_multi_season/multiseason_search_v17.py`; `multiseason_search_v18.py` for the five-season tiles |
+| Validate or evaluate a version | `decam_multi_season/bench_run.py` (`dev`, `holdout`, `report`, `retire`, `arms`); legacy `decam_multi_season/harness.py` for older plans |
+| Retired tile/field registry | `decam_multi_season/dev_tiles.py` (reads `development.json`, supports field-level keys like `"c2"`) |
+| Search real sky | `decam_multi_season/multiseason_search_v27.py` (`v27_three`, uses production `v33_field` blocked-strip streaming for multi-tile 3-season fields and `v20_builder` per-tile otherwise); `multiseason_search_v17.py`; `multiseason_search_v18.py` for the five-season tiles |
 | Add a fresh overnight field to the v17 search: fetch its 2015/2017 CCDs, then `multiseason_search_v17.py plan --fields FIELD` | `decam_multi_season/fresh_field.py` |
-| Fetch CCDs through Modal workers (used by `cross_archive.fetch` for plans over 1 GB; [docs/data.md](../docs/data.md)) | `common/modal_ccds.py` |
+| Fetch CCDs through Modal workers (used by `cross_archive.fetch` for transfers over 1 GB; [docs/data.md](../docs/data.md)) | `common/modal_ccds.py` |
 | Test the three strongest c2 leads on unused 2015–2017 nights | `decam_multi_season/fresh_c2.py` |
+| Triage leads, crossmatch SkyBoT (field centre only), and check unused archive epochs | `decam_multi_season/verify_leads.py` |
+| Stage-2 unused-epoch pixel confirmation (plan, masks, Modal fetch, static-star veto, fake power) | `decam_multi_season/stage2_verify.py` |
 | Follow up detections on unused images | `decam_multi_season/fresh_images.py`, `unused_images.py`; `fresh_v18.py` for the v18 lead (local images only) |
 | Check unused 2016 nights on the tuning tile | `decam_multi_season/more16_fetch.py`, `more16_check.py` |
 | Check long paths against real KBOs and full gravity | `decam_multi_season/path_check.py` (orbits), `kbo_images.py` (images), `test_kbo_paths.py` |
+| Run real faint-KBO sanity checks (scoring/ring vetting, fake calibration, verifier) | `decam_multi_season/kbo_sanity.py` (also `bench_run.py kbo`) |
 | Compare with KBMOD on the tuning tile | `kbmod_compare/kbmod_bench.py` (local), `kbmod_compare/kbmod_modal.py` (Modal GPU) |
 
 ### Faster local v17 night searches
@@ -113,7 +141,7 @@ All in `decam_multi_season/` unless a folder is given.
 | Where DECam imaged the sky in 2024–2025 (records only) | `common/decam_recent.py` |
 | Rubin alerts along the ecliptic, linked, and back-searched in DECam records | `fink_fields.py`, `rubin_backsearch.py` |
 | One Rubin link checked in DECam images: region, CCD download, search with fakes, older template, older epochs | `rubin_check.py`, `rubin_epoch.py` (one older night stacked along the predicted motion), `rubin_coverage.py` (does the region hold simulated objects) |
-| Known TNOs predicted from Rubin alone into 2024–25 DECam pixels; prior check on our leads | `known_decam.py` (`--run 1` as frozen, `--run 2` with the prior scaled to the fitted distance; protocols `plans/known_decam.md` and `known_decam_2.md`: Horizons truth, region coverage, blind pixel search), `prior_refit.py` (leads refitted with the velocity prior scaled to the fitted distance, against the searched regions), `known_link.py` (two DECam nights linked by orbit refits; protocol `plans/known_link.md`; `--veto soft`: `plans/known_link_soft.md`), `known_link3.py` (extra nights fetched and three-or-more-night tracks; protocol `plans/known_link3.md`), `retired_leads.py` (non-COSMOS three-night links: known-object proxy, orbit fits, DECam coverage, negative baseline), `link_stamps.py` (Fink alert stamps for those links and the COSMOS leads: PSF fit, shape, artefact and calibrated template checks), `cosmos_forward.py` (COSMOS leads predicted into every other Rubin visit; `--control` runs 2016 AG401) |
+| Known TNOs predicted from Rubin alone into 2024–25 DECam pixels; prior check on our leads | `known_decam.py` (`--run 1` as frozen, `--run 2` with the prior scaled to the fitted distance; protocols `plans/known_decam.md` and `known_decam_2.md`: Horizons truth, region coverage, blind pixel search), `prior_refit.py` (leads refitted with the velocity prior scaled to the fitted distance, against the searched regions), `known_link.py` (two DECam nights linked by orbit refits; protocol `plans/known_link.md`; `--veto soft`: `plans/known_link_soft.md`), `known_link3.py` (extra nights fetched and three-or-more-night tracks; protocol `plans/known_link3.md`), `retired_leads.py` (non-COSMOS three-night links: known-object proxy, orbit fits, DECam coverage, negative baseline), `link_stamps.py` (Fink alert stamps for those links and the COSMOS leads: PSF fit, shape, artefact and calibrated template checks), `cosmos_forward.py` (leads predicted into every other Rubin visit: COSMOS leads, `--control` 2016 AG401, `--links` all bound links, `--known` known TNOs cut to three alerts) |
 | Four historical COSMOS leads | [DECam check](../docs/rubin.md#archival-decam-image-check-of-the-four-bound-leads-18-december-2026). `cosmos_plan.py` selects dates and propagates orbits. `cosmos_archive.py` and `cosmos_fetch.py` handle the approved transfer. With the saved inputs, run `cosmos_measure --dense 315 245 231 185` and `cosmos_score --dense 315 245 231 185` as Rubin modules. `cosmos_inject.py` measures the screen's completeness with 600 fakes per lead (`check`, `run`, `report`; protocol `plans/cosmos_injection.md`). |
 | Retired historical Rubin sky | `retired_348.py` searched 114 patches separately on 18 December. [Results](../docs/rubin.md#historical-rubin-sky-retirement-18-december-2026) are exploratory. |
 | Frozen survey_3 | [Protocol](rubin/plans/survey_3.md) and [plan](rubin/plans/survey_3.json). Run `.venv/bin/python -B -m scripts.rubin.survey_3 verify` to check the method and data lock status. |
@@ -126,9 +154,9 @@ All in `decam_multi_season/` unless a folder is given.
 ## Traps
 
 - `refine.py`, `s2_common.py` and `fast_stack.py` exist both in `common/` and in `common/v9/code/`, and the first two differ. v17 uses the `common/v9/code/` copies, because that folder comes first on `sys.path`. `fields.py` also exists in several folders.
-- Do not edit `common/v9/code/` or `common/v10_*.py`. Add a new version beside them.
+- Do not edit `common/v9/code/` or `common/v10_*.py` when you need to reproduce legacy baselines. For active work, edit live modules in place and rely on Git commits for provenance rather than stacking `vNN_*` wrappers.
 - Map building starts new Python processes during a run, so editing a file it uses changes a search that is already running. Check `status.py` first.
-- Freezes record a hash of every code file a run uses, and `status.py` lists the files that changed since. Status resolves unambiguous moves and flags missing or changed files. Preserve the original freeze.
+- Legacy freezes record per-file SHA-256 hashes and `status.py` reports any changes since; new `bench_run.py holdout` freezes record Git `HEAD`. Preserve original freezes. `development.json` supports field-level retirement (e.g. `"c2"`); load it via `dev_tiles.load()` rather than raw `json.loads`.
 - Google Drive keeps the bundle names from before the regroup (`field_runs/x3/raw/S12.tar`). `common/data_layout.json` maps old `data/` paths to new ones, and `image_cache.py` and `drive_bundles.py` use it.
 
 ## History

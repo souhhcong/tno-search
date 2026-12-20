@@ -170,7 +170,8 @@ class CacheTest(unittest.TestCase):
         with self.assertRaisesRegex(ic.CacheError, "only in the archive"):
             self.cache.need([image])
 
-        def fetch(folder, files):
+        def fetch(folder, files, *, total_bytes):
+            self.assertEqual(total_bytes, 5_440_000)
             asked.append((folder, sorted(files)))
             for f in files:
                 (self.root / f).parent.mkdir(parents=True, exist_ok=True)

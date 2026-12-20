@@ -4,20 +4,33 @@
 
 ## Explore without spending fresh sky
 
-Use E1 `t-04+02` first. Small fixtures, fewer seeds, simulated missing seasons and cached development maps are useful for debugging and timing. Label these results exploratory. Keep them out of recovery, depth and promotion claims.
+Use the retired development pool in [development.json](../scripts/decam_multi_season/development.json), which supports both individual tiles and field-level entries (e.g. `"c2"`). Use `dev_tiles.py` (or `bench_run.py retire`) to inspect or add entries. Finish multi-regime sanity checks and tuning on retired tiles before spending fresh sky. Never return a development tile to the independent pool.
 
-For v18 use `V10_DEVICE=metal .venv/bin/python -B scripts/decam_multi_season/v18_bench.py run` after image preflight. It pairs v10, v17 and v18 with KBO colours, gravity and light-time scoring. Give changed variants new output names. The older `tile5.py --tile e1_kbo` uses Sun-only motion and serves historical comparisons. Check each map’s adjacent `truth.json` metadata before reuse. Treat missing orbit labels on legacy maps as Sun-only. Keep different simulations in separate folders.
+Edit active modules in place and rely on Git commits for provenance instead of copying or monkey-patching versioned `vNN_*` wrappers to satisfy legacy per-file hash lists.
 
-The [development register](../scripts/decam_multi_season/development.json) also lists retired tiles from [Evaluation 2](evaluation.md). Record a used tile there before diagnosing a failure or tuning on it. Retain the original result. Never return a development tile to the independent pool.
+For fast paired iteration on retired tiles, use [bench_run.py](../scripts/decam_multi_season/bench_run.py):
 
-For an exact optimization of the v17 night search, use the [speed-parity set](speed.md#speed-parity-set). `parity_set.py check --quick` checks three rounds while you iterate. A full `check` covers all 15 rounds and must pass before a speed claim. It runs only the new code against saved reference fingerprints, so no fresh sky or v10 run is needed. After a deliberate change to scientific outputs, record a new reference only once the change has passed the detector protocol. For other code, compare the previous and new code on identical development inputs spanning affected regimes. Record hardware, timing, map and score differences, candidates and final decisions in [speed](speed.md). Exact parity permits a timing claim without another holdout. Any change in scientific outputs follows the detector protocol. Keep the production approval gate.
+```sh
+V10_DEVICE=metal .venv/bin/python -B scripts/decam_multi_season/bench_run.py dev --cand v27_three
+```
+
+By default `dev` runs a 3-tile multi-regime suite (`e1_t-04+02`, `s1_t+00+02`, `x3_t-03-04`) with 2 fake rounds per band and 10 shuffles, and caches the reference arm under `data/decam_multi_season/bench/_ref_cache/` so subsequent candidate tweaks skip re-running the reference. Label these results exploratory and keep them out of promotion claims.
+
+For an exact optimization of the v17 night search, use the [speed-parity set](speed.md#speed-parity-set). `parity_set.py check --quick` checks three rounds while you iterate; a full `check` covers all 15 rounds and must pass before a speed claim. Skip fresh-sky holdouts for pure engineering or exact-parity changes. For near-exact map/kernel refactors, check pixel and score deltas on retired tiles first and only spend fresh sky if recovery or false-alarm behavior could change.
 
 ## Test a finished change
 
-1. Run `.venv/bin/python -B scripts/decam_multi_season/harness.py inventory` for a metadata shortlist. Check prior experiments, overlap, seasons and image availability independently. Select on coverage and the hypothesis before examining outcomes. A prior night scan alone does not disqualify a tile. Using its result to guide development or selection does.
-2. Validate once on fresh sky. After a pass, evaluate on a separate fresh sample. In `pick_rule` justify the number of tiles, independent fields, coverage, effect worth detecting and limits on generalization. Retain regression checks. For v18 test 180–250 AU against v17 as well as the baseline. Single-season tiles only check parity. If coverage is insufficient, limit the conclusion or obtain more data.
-3. Copy the structure of [Validation 5](../scripts/decam_multi_season/plans/validation_5.json) into a new plan with a unique folder. Specify `"orbit_mode": "gravity"`, distinct positive seeds across main and near rounds per tile, and nonempty pass criteria. Use at least four main seeds of 150 fakes each. Compare the same injected objects and shuffles at five false alarms per square degree. See [simulation details](fakes.md).
-4. Complete [image preflight](data.md) for each raw source before checking the plan. The harness can read FITS headers and stage links. Run the commands below from the repository root. Replace PLAN with the new plan path.
+1. Run `.venv/bin/python -B scripts/decam_multi_season/harness.py inventory` for a metadata shortlist. Check prior experiments, overlap, seasons and image availability independently. Select on coverage and the hypothesis before examining outcomes.
+2. Run **one frozen holdout** on fresh sky (merging the former validation and evaluation stages) once development on retired tiles is finished. A separate fresh validation stage is only warranted when selecting among multiple competing variants on fresh sky or gating an expensive new download; otherwise, splitting one frozen test reduces statistical power and consumes scarce external tiles without statistical benefit. If the holdout fails and is inspected to diagnose or fix the issue, retire those tiles with `bench_run.py retire` and test the revised version on fresh sky. In `pick_rule` justify the number of tiles, independent fields, coverage, effect worth detecting and limits on generalization. Retain regression checks. For v18 test 180–250 AU against v17 as well as the baseline. Single-season tiles only check parity. If coverage is insufficient, limit the conclusion or obtain more data.
+3. For new paired holdouts, use one command with [bench_run.py](../scripts/decam_multi_season/bench_run.py):
+
+```sh
+V10_DEVICE=metal .venv/bin/python -B scripts/decam_multi_season/bench_run.py holdout PLAN.json
+```
+
+`holdout` validates the plan, checks retired tiles and disk reserve, records Git provenance (`HEAD`, branch, clean/dirty status) in `freeze.json`, runs alternating paired arms with per-round resume, and writes `report.json` and `report.md`. Commit code changes before running so `freeze.json` points to a clean Git commit (or pass `--allow-dirty` for exploratory runs). Keep `README.md` as the short current-state dashboard and rely on each run's generated `report.md`/`report.json` rather than manually transcribing tables across multiple `.md` files.
+
+Legacy `harness.py` plans (like [Validation 5](../scripts/decam_multi_season/plans/validation_5.json) with `"orbit_mode": "gravity"`) remain supported:
 
 ```sh
 .venv/bin/python -B scripts/decam_multi_season/harness.py check PLAN
@@ -25,8 +38,8 @@ For an exact optimization of the v17 night search, use the [speed-parity set](sp
 V10_DEVICE=metal .venv/bin/python -B scripts/decam_multi_season/harness.py run PLAN
 ```
 
-Resume interrupted work with the same frozen `run` command. Completed runs are locked. Record every frozen check and both gains and losses. Release pins after use and leave eviction to the cache.
+Resume interrupted work with the same command. Completed runs are locked. Record every frozen check and both gains and losses. Release pins after use and leave eviction to the cache. Complete [image preflight](data.md) if a tile needs a Drive restore or archive download.
 
 ## Inspect previous results
 
-Read the original report first. `status.py` compares hashes after resolving known moves. A mismatch can mean changed code or an unresolved path. Never rewrite a freeze to clear a warning. For harness-native plans, `harness.py report PLAN` rescores saved outputs with current code read-only. A rescore cannot replace an independent validation. Earlier scripts retain their own report formats.
+Read the run's `report.md` or `report.json` first. `status.py` shows Git provenance for new `holdout_*` runs and compares per-file hashes for older freezes after resolving known moves. Never rewrite a freeze to clear a warning. For read-only rescoring, use `bench_run.py report FOLDER` or `harness.py report PLAN`. A rescore cannot replace an independent holdout test.

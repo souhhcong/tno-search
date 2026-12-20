@@ -51,19 +51,26 @@ def fit_m50(mags: np.ndarray, hits: np.ndarray) -> float | None:
     return m50
 
 
-def far_threshold(ctrl_scores: list[float], ctrl_area_deg2: float, target_far: float) -> tuple[float, float, int]:
+def far_threshold(
+    ctrl_scores: list[float],
+    ctrl_area_deg2: float,
+    target_far: float,
+    *,
+    floor: float = 5.0,
+) -> tuple[float, float, int]:
     """Return (threshold, achieved_far_per_deg2, n_ctrl_above) for target FAR (FP/deg^2)."""
+    floor_f = float(floor)
     scores = sorted((float(s) for s in ctrl_scores if np.isfinite(s)), reverse=True)
     if ctrl_area_deg2 <= 0:
         return float("inf"), 0.0, 0
     if not scores:
-        return 5.0, 0.0, 0
+        return floor_f, 0.0, 0
     max_allowed = int(np.floor(target_far * ctrl_area_deg2 + 1e-12))
     if max_allowed <= 0:
         thr = scores[0] + 1e-6
         return thr, 0.0, 0
     if max_allowed >= len(scores):
-        thr = max(5.0, scores[-1] - 1e-6)
+        thr = max(floor_f, scores[-1] - 1e-6)
         n_above = sum(1 for s in scores if s > thr)
         return thr, n_above / ctrl_area_deg2, n_above
     thr = scores[max_allowed] + 1e-6

@@ -110,6 +110,19 @@ class Preparation:
             if not decode(frame.window, frame.address):
                 return False
             self.tick("decode_window" if known else "decode_full")
+            edge_border = int(os.environ.get("S2_EDGE_BORDER", "32"))
+            h, w = shape
+            if edge_border > 0 and min(h, w) > 4 * edge_border:
+                wx0, wx1, wy0, wy1 = frame.window
+                pix = frame.pixels
+                if wy0 < edge_border:
+                    pix[: min(edge_border - wy0, pix.shape[0]), :] = np.nan
+                if wy1 > h - edge_border:
+                    pix[max(0, h - edge_border - wy0) :, :] = np.nan
+                if wx0 < edge_border:
+                    pix[:, : min(edge_border - wx0, pix.shape[1])] = np.nan
+                if wx1 > w - edge_border:
+                    pix[:, max(0, w - edge_border - wx0) :] = np.nan
             if known:
                 med, level = known
             else:

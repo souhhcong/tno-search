@@ -83,6 +83,55 @@ class TestV17Clean(unittest.TestCase):
         np.testing.assert_allclose(c_orig[0].phi[p0], c_perm[0].phi, atol=1e-6)
         np.testing.assert_allclose(c_orig[1].psi[p1], c_perm[1].psi, atol=1e-6)
 
+    def test_broad_patch_masked_on_bad_night_only_and_prevents_cross_layer_landmine(self):
+        rng = np.random.default_rng(2026)
+        L0 = _make_layer("2014", [56770.0 + i for i in range(6)], h=80, w=80, season_id=0)
+        L1 = _make_layer("2015", [57135.0 + i for i in range(6)], h=80, w=80, season_id=1)
+        L0.psi[:] = rng.normal(0.0, 1.0, size=L0.psi.shape).astype(np.float32)
+        L1.psi[:] = rng.normal(0.0, 1.0, size=L1.psi.shape).astype(np.float32)
+
+        # Broad 36x36 artifact on L1 night 5 only
+        L1.psi[5, 20:56, 20:56] = 10.0
+
+        yy, xx = np.mgrid[0:80, 0:80]
+        # Moving bright point source in L0 crossing the L1 night-5 artifact region
+        for k in range(6):
+            r2 = (xx - (24 + 5 * k)) ** 2 + (yy - 38) ** 2
+            L0.psi[k] += (15.0 * np.exp(-0.5 * r2)).astype(np.float32)
+
+        # Isolated 50-sigma point source in L0 night 0 outside the broad patch
+        r2_iso = (xx - 10) ** 2 + (yy - 10) ** 2
+        L0.psi[0] += (50.0 * np.exp(-0.5 * r2_iso)).astype(np.float32)
+        iso_orig = float(L0.psi[0, 10, 10])
+
+        cleaned, stats = mask_static_residuals([L0, L1], z_thr=3.5, dilate_px=1, var_slack=1.8)
+        self.assertGreater(stats["patch_masked_frac"], 0.0)
+        self.assertIn("anchor_masked_frac", stats)
+        self.assertIn("max_night_hi_frac", stats)
+        self.assertLess(stats["max_night_hi_frac"], 0.03)
+
+        # L1 night 5 is zeroed inside the broad patch; L1 nights 0..4 mostly survive
+        self.assertTrue(np.all(cleaned[1].phi[5, 24:52, 24:52] == 0.0))
+        self.assertGreater(float(np.mean(cleaned[1].phi[:5, 24:52, 24:52] > 0.0)), 0.99)
+
+        # All 6 centers of the moving bright source in L0 survive
+        for k in range(6):
+            cx = 24 + 5 * k
+            self.assertGreater(float(cleaned[0].phi[k, 38, cx]), 0.0)
+            self.assertGreater(float(cleaned[0].psi[k, 38, cx]), 10.0)
+
+        # Isolated 50-sigma point source outside the patch is untouched
+        self.assertTrue(np.isclose(float(cleaned[0].psi[0, 10, 10]), iso_orig, atol=1e-5))
+
+        # Night-permutation invariance in L1
+        p1 = np.array([5, 2, 0, 4, 1, 3])
+        L1p = SeasonLayer("2015", L1.mjd, L1.psi[p1], L1.phi[p1], 0.0, 0.0, 0.5, L1.season_ids)
+        c_perm, _ = mask_static_residuals([L0, L1p], z_thr=3.5, dilate_px=1, var_slack=1.8)
+        np.testing.assert_allclose(cleaned[0].psi, c_perm[0].psi, atol=1e-6)
+        np.testing.assert_allclose(cleaned[0].phi, c_perm[0].phi, atol=1e-6)
+        np.testing.assert_allclose(cleaned[1].psi[p1], c_perm[1].psi, atol=1e-6)
+        np.testing.assert_allclose(cleaned[1].phi[p1], c_perm[1].phi, atol=1e-6)
+
 
 class TestV17Kernel(unittest.TestCase):
     def _run_vet(self, L: SeasonLayer, raw_score: float, cfg: V17Config) -> dict:
@@ -160,10 +209,15 @@ class TestV17Kernel(unittest.TestCase):
         L1.psi[0, 10, 10] = np.nan
         L2.phi[2, 20, 25] = 0.0
         L2.psi[:, 50, 60] = 2.8 * np.sqrt(L2.phi[:, 50, 60])
+        # Inject a 36x36 broad artifact patch on L1 night 4 so patch_masked_frac > 0 is tested
+        L1.psi[4, 60:96, 60:96] = 9.0 * np.sqrt(L1.phi[4, 60:96, 60:96])
 
         for vs in (None, 1.8):
             out_c, st_c = mask_static_residuals([L1, L2], z_thr=3.5, min_nights=2, z_thr_3=3.0, dilate_px=0, var_slack=vs)
             out_p, st_p = _mask_static_residuals_py([L1, L2], z_thr=3.5, min_nights=2, z_thr_3=3.0, dilate_px=0, var_slack=vs)
+            self.assertGreater(st_c["patch_masked_frac"], 0.0)
+            self.assertIn("anchor_masked_frac", st_c)
+            self.assertIn("max_night_hi_frac", st_c)
             self.assertEqual(st_c, st_p)
             for a, b in zip(out_c, out_p, strict=True):
                 np.testing.assert_allclose(a.psi, b.psi, rtol=1e-6, atol=1e-6, equal_nan=True)

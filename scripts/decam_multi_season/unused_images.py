@@ -46,7 +46,8 @@ def layout():
             k = p.name.split("_")[3]
             if len(off[k]) < 5 and p.exists():
                 h = fits.getheader(p, 1)
-                off[k].append(((h["CENRA1"] - h["CRVAL1"]) * np.cos(np.radians(h["CRVAL2"])) * 3600, (h["CENDEC1"] - h["CRVAL2"]) * 3600))
+                if all(key in h for key in ("CENRA1", "CENDEC1", "CRVAL1", "CRVAL2")):
+                    off[k].append(((h["CENRA1"] - h["CRVAL1"]) * np.cos(np.radians(h["CRVAL2"])) * 3600, (h["CENDEC1"] - h["CRVAL2"]) * 3600))
     return {k: np.median(v, axis=0) for k, v in off.items() if v}
 
 

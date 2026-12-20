@@ -19,10 +19,11 @@ from time import perf_counter
 
 import numpy as np
 
+import dev_tiles
 import multiseason_search_v17 as night
 
 t5 = night.t5
-DEVELOPMENT = json.loads(Path(__file__).with_name("development.json").read_text())
+DEVELOPMENT = dev_tiles.load()
 
 
 def compare_npz(a: Path, b: Path) -> list[str]:

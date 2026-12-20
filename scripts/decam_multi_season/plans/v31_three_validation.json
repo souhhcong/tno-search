@@ -1,0 +1,102 @@
+{
+ "folder": "validate_v27_three_2",
+ "version": "v27_three",
+ "baseline": "v17_fast with the exact v23 anchor scan (parity set 15/15)",
+ "setting": {
+  "planes": 3,
+  "k0": 3,
+  "peaks": 300,
+  "spacing": 3.0,
+  "bands": [
+   [
+    350,
+    3.0,
+    7500,
+    1800
+   ],
+   [
+    750,
+    2.0,
+    3500,
+    1100
+   ],
+   [
+    2000,
+    1.25,
+    3000,
+    900
+   ]
+  ]
+ },
+ "status": "validation 2: fresh sky; a pass only makes v27_three eligible for evaluation on separate fresh tiles",
+ "previous": "plans/v27_three_validation.json failed near_no_loss (180-250 AU 1,257 vs 1,301)",
+ "pick_rule": "Fixed before any run, 19 Dec 2026: tiles with every image on this Mac and no entry in development.json, any freeze or any earlier plan; one per regime (E1 five-season, E1 three-season, a non-E1 field), highest coverage first. For three-season tiles, no tile within one tile of a used one: e1_t-01-02 (87%, nearest used tile 4 away) and x3_t-02+03 (63%, 7 away; the only qualifying non-E1 tile at >= 60%). Every unused five-season tile borders a used one, so e1_t+04+01 (75%) was taken: its only used neighbour, e1_t+04+00, is a speed-parity tile never used to tune a detector. Three tiles cannot show how C2, C3 or partly covered edge tiles behave. All C2 tiles are retired.",
+ "tiles": {
+  "e1_t+04+01": {
+   "main": [
+    20293111,
+    20293112,
+    20293113,
+    20293114
+   ],
+   "near": [
+    20293115,
+    20293116,
+    20293117,
+    20293118
+   ]
+  },
+  "e1_t-01-02": {
+   "main": [
+    20293121,
+    20293122,
+    20293123,
+    20293124
+   ],
+   "near": [
+    20293125,
+    20293126,
+    20293127,
+    20293128
+   ]
+  },
+  "x3_t-02+03": {
+   "main": [
+    20293131,
+    20293132,
+    20293133,
+    20293134
+   ],
+   "near": [
+    20293135,
+    20293136,
+    20293137,
+    20293138
+   ]
+  }
+ },
+ "fakes_per_round": 150,
+ "dist_au": {
+  "main": [
+   250.0,
+   2000.0
+  ],
+  "near": [
+   180.0,
+   250.0
+  ]
+ },
+ "orbit_mode": "gravity",
+ "color_mode": "kbo",
+ "op_far_per_deg2": 5.0,
+ "match_arcsec": 2.0,
+ "light_time": true,
+ "shuffles": 30,
+ "criteria": {
+  "main_no_loss": "250-2,000 AU fakes, all tiles pooled: three finds at least 98% as many as v23 and the one-sided paired test of three finding fewer has p_worse >= 0.05",
+  "near_bounded_loss": "180-250 AU fakes, all tiles pooled: three finds at least 95% as many as v23",
+  "clean_sky": "on every tile, three has at most one more real-sky detection above its cutoff than v23",
+  "speed": "the median over tiles of v23 clean-round seconds / three clean-round seconds (real search plus all 31 controls, same process, same maps) is at least 5"
+ },
+ "verdict": "v27_three passes this validation only if all four criteria pass. Depth and per-tile results are reported without criteria."
+}

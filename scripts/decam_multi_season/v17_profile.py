@@ -28,6 +28,7 @@ from collections import defaultdict  # noqa: E402
 from contextlib import contextmanager  # noqa: E402
 from pathlib import Path  # noqa: E402
 
+import dev_tiles  # noqa: E402
 import multiseason_search_v17 as night  # noqa: E402
 from decam_multi_season import v17_gpu, v17_search  # noqa: E402
 
@@ -35,7 +36,7 @@ IMPORTED = time.perf_counter()
 t5 = night.t5
 OUT = night.HOME.parent / "bench" / "v17_profile"
 MAPS = OUT / "maps"  # kept only with --maps keep: clean or fixture maps of development tiles, about 4 GB a tile
-DEVELOPMENT = json.loads((Path(__file__).with_name("development.json")).read_text())
+DEVELOPMENT = dev_tiles.load()
 
 
 class Timers:

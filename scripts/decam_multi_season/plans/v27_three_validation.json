@@ -1,0 +1,101 @@
+{
+ "folder": "validate_v27_three",
+ "version": "v27_three",
+ "baseline": "v17_fast with the exact v23 anchor scan (parity set 15/15)",
+ "setting": {
+  "planes": 3,
+  "k0": 3,
+  "peaks": 300,
+  "spacing": 3.0,
+  "bands": [
+   [
+    350,
+    3.0,
+    7500,
+    1800
+   ],
+   [
+    750,
+    2.0,
+    3500,
+    1100
+   ],
+   [
+    2000,
+    1.25,
+    3000,
+    900
+   ]
+  ]
+ },
+ "status": "validation: fresh sky; a pass only makes v27_three eligible for evaluation on separate fresh tiles",
+ "pick_rule": "Chosen 19 Dec 2026 by the user from tiles that are absent from development.json and every freeze, have every image on this Mac and the highest coverage in their regime: e1_t-03+02 (five seasons, 90%), e1_t-01+02 (three seasons, 90%) and x3_t-03-04 (three seasons, 87%), so E1 five-season, E1 three-season and a non-E1 field. Three tiles give a per-tile median speed; they cannot show how C2, C3 or partly covered edge tiles behave. All C2 tiles are retired.",
+ "tiles": {
+  "e1_t-03+02": {
+   "main": [
+    20292111,
+    20292112,
+    20292113,
+    20292114
+   ],
+   "near": [
+    20292115,
+    20292116,
+    20292117,
+    20292118
+   ]
+  },
+  "e1_t-01+02": {
+   "main": [
+    20292121,
+    20292122,
+    20292123,
+    20292124
+   ],
+   "near": [
+    20292125,
+    20292126,
+    20292127,
+    20292128
+   ]
+  },
+  "x3_t-03-04": {
+   "main": [
+    20292131,
+    20292132,
+    20292133,
+    20292134
+   ],
+   "near": [
+    20292135,
+    20292136,
+    20292137,
+    20292138
+   ]
+  }
+ },
+ "fakes_per_round": 150,
+ "dist_au": {
+  "main": [
+   250.0,
+   2000.0
+  ],
+  "near": [
+   180.0,
+   250.0
+  ]
+ },
+ "orbit_mode": "gravity",
+ "color_mode": "kbo",
+ "op_far_per_deg2": 5.0,
+ "match_arcsec": 2.0,
+ "light_time": true,
+ "shuffles": 30,
+ "criteria": {
+  "main_no_loss": "250-2,000 AU fakes, all tiles pooled: three finds at least 98% as many as v23 and the one-sided paired test of three finding fewer has p_worse >= 0.05",
+  "near_no_loss": "the same for the 180-250 AU fakes",
+  "clean_sky": "on every tile, three has at most one more real-sky detection above its cutoff than v23",
+  "speed": "the median over tiles of v23 clean-round seconds / three clean-round seconds (real search plus all 31 controls, same process, same maps) is at least 5"
+ },
+ "verdict": "v27_three passes only if all four criteria pass. Depth and per-tile results are reported without criteria."
+}

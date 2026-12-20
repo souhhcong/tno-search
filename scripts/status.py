@@ -74,6 +74,11 @@ def changed_files(freeze: dict, root: Path) -> tuple[list[str], int]:
     for value in freeze.values():
         if isinstance(value, dict):
             frozen |= {k: v for k, v in value.items() if k.startswith("scripts/") and isinstance(v, str)}
+    # Field validation records paths relative to scripts in its code table.
+    code = freeze.get("code")
+    if isinstance(code, dict):
+        frozen.update({f"scripts/{k}": v for k, v in code.items()
+                       if k.startswith(("common/", "decam_multi_season/")) and isinstance(v, str)})
     bad = []
     for rel, want in sorted(frozen.items()):
         path = code_path(root, rel)
@@ -86,12 +91,17 @@ def outcome(report: dict) -> tuple[bool | None, list[str]]:
     """Whether a test passed, and the checks it failed."""
     verdict = report.get("verdict") or {}
     checks = verdict.get("checks") or report.get("criteria") or {}
-    passed = verdict.get("passed", report.get("pass"))
+    passed = verdict.get("passed", report.get("pass", report.get("passed")))
     return passed, [k for k, ok in checks.items() if ok is False]
 
 
 def fakes(report: dict) -> str:
     """Fakes found by the baseline and by the new version, where the report has both."""
+    paired = report.get("paired")
+    if isinstance(paired, dict) and all(isinstance(paired.get(b), dict) and
+                                        {"base", "new", "fakes"} <= paired[b].keys() for b in ("main", "near")):
+        return ", ".join(f"{b} {paired[b]['base']} -> {paired[b]['new']} of {paired[b]['fakes']}"
+                         for b in ("main", "near"))
     row = report.get("pooled") or report.get("vs_v10_far_5") or {}
     if {"base", "new", "fakes"} <= row.keys():
         summary = f"{row['base']} -> {row['new']} of {row['fakes']} fakes"
@@ -109,14 +119,21 @@ def tests(root: Path) -> list[dict]:
     rows = []
     for path in (root / "data" / "decam_multi_season" / "bench").glob("*/freeze.json"):
         folder = path.parent
-        if not folder.name.startswith(("validate_", "evaluate_")):
+        if not folder.name.startswith(("validate_", "evaluate_", "holdout_")):
             continue
         freeze, report = load(path) or {}, load(folder / "report.json")
         changed, total = changed_files(freeze, root)
-        row = dict(name=folder.name, changed=changed, frozen=total, done=report is not None)
+        row = dict(name=folder.name, changed=changed, frozen=total, done=report is not None, git=freeze.get("git"))
         if report is None:
             row["time"] = path.stat().st_mtime
             row["tiles"] = (len(list(folder.glob("*/report.json"))), len(freeze.get("tiles") or [1]))
+            tiles = freeze.get("tiles")
+            if isinstance(tiles, dict) and tiles and all(isinstance(v, dict) and
+                    {"main", "near", "context"} <= v.keys() for v in tiles.values()):
+                done = sum(all((folder / tile / f"{arm}_{seed}.json").is_file()
+                               for seed in [0, *spec["main"], *spec["near"]] for arm in ("tile", "field"))
+                           for tile, spec in tiles.items())
+                row["tiles"] = (done, len(tiles))
         else:
             row["time"] = (folder / "report.json").stat().st_mtime
             row["passed"], row["failed"] = outcome(report)
@@ -145,7 +162,12 @@ def show_test(row: dict) -> None:
             state += f" ({', '.join(row['failed'])})"
     print(f"  {when}  {row['name']}: {state}" + (f", {row['fakes']}" if row.get("fakes") else ""))
     if not row["frozen"]:
-        print("      no code files recorded in the freeze")
+        git = row.get("git")
+        if isinstance(git, dict) and git.get("head"):
+            suffix = " (dirty)" if git.get("dirty") else ""
+            print(f"      git {git['head'][:10]}{suffix}")
+        else:
+            print("      no code files recorded in the freeze")
     elif row["changed"]:
         names = ", ".join(row["changed"][:4]) + (" ..." if len(row["changed"]) > 4 else "")
         print(f"      changed or unresolved since freeze: {len(row['changed'])} of {row['frozen']} files: {names}")
@@ -175,7 +197,7 @@ def main() -> None:
 
     rows = tests(ROOT)
     shown = rows if a.all else rows[:SHOWN]
-    print("\nValidations and evaluations, newest first" + ("" if len(shown) == len(rows) else f" ({len(shown)} of {len(rows)}, --all for the rest)"))
+    print("\nHoldouts, validations and evaluations, newest first" + ("" if len(shown) == len(rows) else f" ({len(shown)} of {len(rows)}, --all for the rest)"))
     for row in shown:
         show_test(row)
 

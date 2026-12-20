@@ -147,6 +147,12 @@ def process_exposure(entry):
             tick("astropy_decode_and_mask")
         if data.shape != shape:
             raise ValueError("header and image dimensions differ")
+        EDGE_BORDER = int(os.environ.get("S2_EDGE_BORDER", "32"))
+        if EDGE_BORDER > 0 and min(data.shape) > 4 * EDGE_BORDER:
+            data[:EDGE_BORDER, :] = np.nan
+            data[-EDGE_BORDER:, :] = np.nan
+            data[:, :EDGE_BORDER] = np.nan
+            data[:, -EDGE_BORDER:] = np.nan
         level = background(data)
         if prep and prep.backend:
             prep.backend.flatten(data, level, gain)
@@ -256,9 +262,19 @@ for band in sorted(set(x["band"] for x in exps)):
     if nn < 4:
         print(f"band {band}: only {nn} nights, skipped")
         continue
-    cube = np.stack([x["img"] for x in bx])
-    tmpl = prep.template(cube) if prep else np.nanmedian(cube, axis=0)
-    del cube
+    MIN_TMPL_N = int(os.environ.get("S2_MIN_TMPL_N", "3"))
+    if prep and hasattr(prep, "template_from_images"):
+        tmpl = prep.template_from_images([x["img"] for x in bx], MIN_TMPL_N)
+    else:
+        cube = np.stack([x["img"] for x in bx])
+        tmpl = prep.template(cube) if prep else np.nanmedian(cube, axis=0)
+        del cube
+        if MIN_TMPL_N > 1:
+            valid_n = np.zeros(tmpl.shape, dtype=np.uint16)
+            for x in bx:
+                valid_n += np.isfinite(x["img"])
+            tmpl = np.where(valid_n >= MIN_TMPL_N, tmpl, np.nan)
+            del valid_n
     tick("template")
     if prep and prep.backend:
         starmask = prep.backend.stars(tmpl, int(3 / PIX))

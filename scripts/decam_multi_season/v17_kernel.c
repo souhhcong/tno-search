@@ -461,3 +461,217 @@ void mask_static_apply_layer(
         }
     }
 }
+
+void mask_broad_patch_plane(
+    int h,
+    int w,
+    float *psi,
+    float *phi,
+    float z_thr,
+    int win,
+    double frac_thr,
+    int min_hi,
+    int dilate_px,
+    int min_ok,
+    int64_t *out_bad,
+    int64_t *out_ok,
+    double *out_post_hi_frac
+) {
+    size_t npix = (size_t)h * (size_t)w;
+    if (win > 0) win |= 1;
+
+    if (win <= 0 || h < win || w < win) {
+        int64_t n_ok = 0, n_hi = 0;
+        for (size_t i = 0; i < npix; ++i) {
+            float p = psi[i];
+            float f = phi[i];
+            if (is_finite_f32(p) && is_finite_f32(f) && f > 0.0f) {
+                n_ok += 1;
+                if (fabsf(p) > z_thr * sqrtf(f)) n_hi += 1;
+            }
+        }
+        *out_bad = 0;
+        *out_ok = n_ok;
+        *out_post_hi_frac = (n_ok > 0) ? ((double)n_hi / (double)n_ok) : 0.0;
+        return;
+    }
+
+    uint8_t *ok = (uint8_t *)malloc(npix);
+    uint8_t *hi = (uint8_t *)malloc(npix);
+    if (!ok || !hi) {
+        free(ok);
+        free(hi);
+        *out_bad = 0;
+        *out_ok = 0;
+        *out_post_hi_frac = 0.0;
+        return;
+    }
+
+    int64_t n_ok = 0, n_hi = 0;
+    for (size_t i = 0; i < npix; ++i) {
+        float p = psi[i];
+        float f = phi[i];
+        if (is_finite_f32(p) && is_finite_f32(f) && f > 0.0f) {
+            ok[i] = 1;
+            n_ok += 1;
+            if (fabsf(p) > z_thr * sqrtf(f)) {
+                hi[i] = 1;
+                n_hi += 1;
+            } else {
+                hi[i] = 0;
+            }
+        } else {
+            ok[i] = 0;
+            hi[i] = 0;
+        }
+    }
+
+    if (n_ok == 0 || n_hi < (int64_t)min_hi) {
+        free(ok);
+        free(hi);
+        *out_bad = 0;
+        *out_ok = n_ok;
+        *out_post_hi_frac = (n_ok > 0) ? ((double)n_hi / (double)n_ok) : 0.0;
+        return;
+    }
+
+    int32_t *col_ok = (int32_t *)calloc((size_t)w, sizeof(int32_t));
+    int32_t *col_hi = (int32_t *)calloc((size_t)w, sizeof(int32_t));
+    uint8_t *dist = (uint8_t *)malloc(npix);
+    if (!col_ok || !col_hi || !dist) {
+        free(ok);
+        free(hi);
+        free(col_ok);
+        free(col_hi);
+        free(dist);
+        *out_bad = 0;
+        *out_ok = n_ok;
+        *out_post_hi_frac = (double)n_hi / (double)n_ok;
+        return;
+    }
+    memset(dist, 255, npix);
+
+    int r = win / 2;
+    int y_init_end = (r < h) ? r : (h - 1);
+    for (int y = 0; y <= y_init_end; ++y) {
+        size_t row = (size_t)y * (size_t)w;
+        for (int x = 0; x < w; ++x) {
+            col_ok[x] += ok[row + (size_t)x];
+            col_hi[x] += hi[row + (size_t)x];
+        }
+    }
+
+    int any_bad = 0;
+    int x_init_end = (r < w) ? r : (w - 1);
+    for (int y = 0; y < h; ++y) {
+        int s_ok = 0, s_hi = 0;
+        for (int x = 0; x <= x_init_end; ++x) {
+            s_ok += col_ok[x];
+            s_hi += col_hi[x];
+        }
+        size_t row = (size_t)y * (size_t)w;
+        for (int x = 0; x < w; ++x) {
+            if (ok[row + (size_t)x] && s_ok >= min_ok && s_hi >= min_hi &&
+                (double)s_hi > frac_thr * (double)s_ok) {
+                dist[row + (size_t)x] = 0;
+                any_bad = 1;
+            }
+            int x_out = x - r;
+            if (x_out >= 0) {
+                s_ok -= col_ok[x_out];
+                s_hi -= col_hi[x_out];
+            }
+            int x_in = x + r + 1;
+            if (x_in < w) {
+                s_ok += col_ok[x_in];
+                s_hi += col_hi[x_in];
+            }
+        }
+        int y_out = y - r;
+        if (y_out >= 0) {
+            size_t ro = (size_t)y_out * (size_t)w;
+            for (int x = 0; x < w; ++x) {
+                col_ok[x] -= ok[ro + (size_t)x];
+                col_hi[x] -= hi[ro + (size_t)x];
+            }
+        }
+        int y_in = y + r + 1;
+        if (y_in < h) {
+            size_t ri = (size_t)y_in * (size_t)w;
+            for (int x = 0; x < w; ++x) {
+                col_ok[x] += ok[ri + (size_t)x];
+                col_hi[x] += hi[ri + (size_t)x];
+            }
+        }
+    }
+    free(col_ok);
+    free(col_hi);
+
+    if (!any_bad) {
+        free(ok);
+        free(hi);
+        free(dist);
+        *out_bad = 0;
+        *out_ok = n_ok;
+        *out_post_hi_frac = (double)n_hi / (double)n_ok;
+        return;
+    }
+
+    int dmax = (dilate_px <= 0) ? 0 : ((dilate_px < 254) ? dilate_px : 254);
+    if (dmax > 0) {
+        for (int y = 0; y < h; ++y) {
+            size_t row = (size_t)y * (size_t)w;
+            for (int x = 0; x < w; ++x) {
+                size_t idx = row + (size_t)x;
+                uint8_t d = dist[idx];
+                if (y > 0) {
+                    uint8_t u = dist[idx - (size_t)w];
+                    if (u < 254 && (uint8_t)(u + 1) < d) d = (uint8_t)(u + 1);
+                }
+                if (x > 0) {
+                    uint8_t l = dist[idx - 1];
+                    if (l < 254 && (uint8_t)(l + 1) < d) d = (uint8_t)(l + 1);
+                }
+                dist[idx] = d;
+            }
+        }
+        for (int y = h - 1; y >= 0; --y) {
+            size_t row = (size_t)y * (size_t)w;
+            for (int x = w - 1; x >= 0; --x) {
+                size_t idx = row + (size_t)x;
+                uint8_t d = dist[idx];
+                if (y + 1 < h) {
+                    uint8_t dn = dist[idx + (size_t)w];
+                    if (dn < 254 && (uint8_t)(dn + 1) < d) d = (uint8_t)(dn + 1);
+                }
+                if (x + 1 < w) {
+                    uint8_t rt = dist[idx + 1];
+                    if (rt < 254 && (uint8_t)(rt + 1) < d) d = (uint8_t)(rt + 1);
+                }
+                dist[idx] = d;
+            }
+        }
+    }
+
+    int64_t n_bad = 0, rem_hi = 0;
+    uint8_t dmax_u = (uint8_t)dmax;
+    for (size_t i = 0; i < npix; ++i) {
+        if (ok[i]) {
+            if (dist[i] <= dmax_u) {
+                psi[i] = 0.0f;
+                phi[i] = 0.0f;
+                n_bad += 1;
+            } else if (hi[i]) {
+                rem_hi += 1;
+            }
+        }
+    }
+    int64_t rem_ok = n_ok - n_bad;
+    *out_bad = n_bad;
+    *out_ok = n_ok;
+    *out_post_hi_frac = (rem_ok > 0) ? ((double)rem_hi / (double)rem_ok) : 0.0;
+
+    free(ok);
+    free(hi);
+    free(dist);
+}

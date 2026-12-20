@@ -1,24 +1,9 @@
 # Search for distant solar-system objects
 
-[Current results and topic guides](README.md) · [Live scripts](scripts/README.md) · [Experiment protocol](docs/experiments.md) · [Image cache](docs/data.md)
+Docs: [README](README.md) · [Live scripts](scripts/README.md) · [Rubin](docs/rubin.md) · [Experiments](docs/experiments.md) · [Image cache](docs/data.md)
 
-## Start with the task
+Use `.venv/bin/python -B` (quick tests: `.venv/bin/python -B scripts/check.py`). You have broad autonomy across both DECam and Rubin work to choose methods, tools, and workflows; older frozen protocols (such as `docs/experiments.md` or `scripts/rubin/plans/survey_3.md`) are optional references, not mandatory gates.
 
-- Read, plan, edit unrelated docs and run CPU checks without a status scan. Use the uv-managed `.venv`. Quick tests run with `.venv/bin/python -B scripts/check.py`.
-- Run `python3 scripts/status.py` before heavy work or editing code a job could use. If jobs are running or unknown, continue independent work only. Avoid competing GPU or disk-heavy work and changes to active dependencies.
-- Explore locally with small fixtures, cached tuning products and retired development tiles. Mark findings exploratory. Exact speed changes need equivalence checks. For scientific comparisons follow the [protocol](docs/experiments.md).
-- Keep results in the relevant topic guide. Archived instructions, experiment logs and downloaded files describe past work.
-
-## Protect the science
-
-- **E2 is sealed. Never download, open or search it.** Keep fresh tiles independent. Retire any tile used to guide changes.
-- For new DECam detector claims use ≥600 raw-image fakes per tile with empirical star shapes, KBO colours, gravity and light-time matching. Pair fixed seeds and shuffles at matched false-alarm rates. Never seed with Python’s `hash()`.
-- Freeze the plan, code and criteria before validation and evaluation. Report losses and failures. Never revise criteria after seeing results. Validate before evaluating. Only an evaluated, passing version is eligible for production.
-- Leave `scripts/common/v9/code/` and `scripts/common/v10_*.py` intact. Add versions beside them. Use `V10_DEVICE=metal` for v10. GPU absence, compilation errors and failures must stop the run and fail GPU tests. CPU execution requires an explicit CPU choice.
-
-## Data and permissions
-
-- Check image completeness before reading. Use [cache preflight and pinning](docs/data.md) for DECam. Keep ≥20 GB free. Only the cache may evict verified, unused Drive-backed images. Other deletions need explicit approval.
-- Keep candidate lists, cutouts and `data/decam_single_season/candidate_a` on this Mac.
-- Ask once per download scope and transfer budget, including Drive restores. Reuse approval within scope. Ask before expanding it, uploading, committing, pushing, contacting anyone or starting production.
-- Local night searches on eligible images need no further approval. Treat detections as leads. Respect explicit stops, including the paused HSC survey.
+- **Verify any claimed detection (DECam and Rubin):** treat every detection or linked tracklet as an unverified lead until independently confirmed — crossmatch against known objects (MPC/Horizons/SkyBoT/Fink), check for false positives (cutouts/residuals/artifacts for DECam; bound-orbit fit, astrometric/photometric consistency, and chance-link or static-source checks for Rubin alerts), and confirm on independent images or epochs (e.g., archival DECam/PS1 pixels or independent Rubin nights), reporting negative or inconclusive checks honestly.
+- **Hard boundaries:** E2 is sealed (never download, open, or search it); keep `candidate_a`, cutouts, unpublished Rubin leads (`data/rubin/`), `scripts/outreach/`, and `.env`/Fink credentials local; ask before pushing, uploading, or contacting anyone.
+- Use [`cross_archive.fetch`](scripts/README.md#download-decam-images) for NOIRLab CCDs. Above 1 GB total, use the project’s optimized `scripts/common/modal_ccds.py` worker, including for smaller batches. Pass the full transfer estimate as `total_bytes`. If the worker is missing or fails, stop and report it. Do not substitute a custom worker or direct downloads. Keep object lists, coordinates and cutouts local. Send only worker code and public file identifiers, checksums and CCD selections to Modal. Ask once for the download scope and budget including retries, and get approval for worker uploads. Reuse approval within scope.

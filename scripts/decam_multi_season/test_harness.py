@@ -32,7 +32,10 @@ class Harness(unittest.TestCase):
         return h.load_plan(path)
 
     def test_saved_plans_load(self):
+        # Standalone paired runners (v22_paired.py, v27/v31/v32) keep their own plans, freezes and records here.
         for path in PLANS.glob("*.json"):
+            if ".freeze" in path.name or not {"version", "preset"} <= json.loads(path.read_text()).keys():
+                continue
             self.assertTrue(h.tiles(h.load_plan(path)))
 
     def test_bad_plans_are_refused(self):
@@ -97,6 +100,9 @@ class Harness(unittest.TestCase):
     def test_development_tiles_remain_retired(self):
         with mock.patch.object(h.t5, "BENCH", self.root), mock.patch.object(h.t5, "TILES", {}):
             self.assertIn("development", h.history()["s1_t+00+02"])
+            plan = self.fixture_plan()
+            plan["tiles"][0].update(field="c2", name="t+00+00")
+            self.assertIn("development", h.used_before(plan)["c2_t+00+00"])
 
     def test_fast_runner_and_parity_rules(self):
         compare = {"version": "v17_tier1_v2", "preset": "v17_tier1_v2_d12"}

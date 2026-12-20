@@ -241,6 +241,8 @@ class TestControlsAndMetrics(unittest.TestCase):
         thr10, far10, n10 = far_threshold([5.5, 6.2, 6.8], 0.1, 10.0)
         self.assertEqual(n10, 1)
         self.assertAlmostEqual(far10, 10.0)
+        self.assertEqual(far_threshold([], 0.5, 5.0)[0], 5.0)
+        self.assertEqual(far_threshold([], 0.5, 5.0, floor=6.0)[0], 6.0)
 
         mags = np.linspace(22.5, 26.0, 70)
         hits = (mags < 24.3).astype(float)
