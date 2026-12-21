@@ -1,6 +1,6 @@
 # Strict V9 image search (historical)
 
-Use [current instructions](../../../AGENTS.md) for new work. The scripts named below, other than `code/`, are [archived](../../attic/README.md#single-season-searches); their commands work in a checkout of `334d73c`.
+Use [current instructions](../../../AGENTS.md) for new work. The scripts named below, other than `code/`, were [deleted](../../attic/README.md#single-season-searches); their commands work in a checkout of `334d73c`.
 
 This is an experimental path. Keep the validated survey search and its frozen results for comparisons. Run commands from the project root with the existing project environment.
 

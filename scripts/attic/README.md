@@ -19,12 +19,12 @@ Do not start new work from these files. They are kept so that old results can be
 
 ## Single-season searches
 
-Moved here on 21 December 2026, unedited:
+Deleted on 21 December 2026:
 
 - **`decam_single_season/`**: the one-season DECam searches `v2`–`v9`, their validation runs, the cross-season follow-up and the `overnight/` runs.
 - **`v10_single_season/`**: the V10 field runner, joint motion scoring and speed checks from `common/`, and the old whole-field search (`field_search.py`).
 
-`overnight/plan.py` and `overnight/run.py` made each DES field's tile folders, and `overnight/season_lists.py` its `chosen.json`. Every DES field has them except E2, which is sealed. The multi-season search starts from those files, so another DES field needs these scripts first. They depend on their old places, so run them from the last commit that has them there:
+`overnight/plan.py` and `overnight/run.py` made each DES field's tile folders, and `overnight/season_lists.py` its `chosen.json`. Every DES field has them except E2, which is sealed. The multi-season search starts from those files, so another DES field needs these scripts first. Run them from the last commit that has them:
 
 ```sh
 git worktree add ../tno-search-old 334d73c

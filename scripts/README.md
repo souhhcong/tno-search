@@ -223,6 +223,6 @@ Until 21 December 2026 the multi-season files sat in one folder and carried the 
 ## History
 
 - **`attic/`**: scripts from earlier searches that nothing live imports or runs (ZTF, Milky Way, Planet Nine region, candidate A, V9 checks), and finished multi-season experiments. Do not start new work from them.
-- **The single-season searches** (`decam_single_season/`: `v2`–`v9`, `overnight/`, cross-season follow-up) and the V10 field runner, joint scoring and benchmarks were moved to `attic/` on 21 December 2026. They produced the DES tile folders and the `chosen.json` night lists that `search_tile.py` and `fresh_field.py` still read ([preparing another DES field](attic/README.md#single-season-searches)).
+- **The single-season searches** (`decam_single_season/`: `v2`–`v9`, `overnight/`, cross-season follow-up) and the V10 field runner, joint scoring and benchmarks were deleted on 21 December 2026; `334d73c` has them. They produced the DES tile folders and the `chosen.json` night lists that `search_tile.py` and `fresh_field.py` still read ([preparing another DES field](attic/README.md#single-season-searches)).
 - Most scripts that ran the past tests (`evaluate_v17*.py`, `validate_v17_v2.py`, `holdout.py`, `runner.py`, `v27_validate.py`, `v31_validate.py`) are in `attic/`. `evaluate.py`, `validate_v17.py` and `harness.py` are [in git history](attic/README.md#deleted-experiments). Use `bench_run.py` for new tests.
 - Notes on the V10 speed-ups (`V10*.md`) are in [docs/archive/v10/](../docs/archive/v10/).
