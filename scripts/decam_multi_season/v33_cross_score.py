@@ -116,7 +116,7 @@ def measure(row, maps, original, targets, centre):
         clean = [night.look(c,maps) for c in trials]
         masked,_ = night.mask_static_residuals(list(maps), z_thr=cfg.static_z_thr,
             dilate_px=cfg.static_dilate_px,var_slack=cfg.static_var_slack,in_place=True)
-        with night.ControlBatch(masked) as batch:
+        with night.ControlBatch(masked, grid.THREE) as batch:
             with patch.object(search,"refine_and_vet_v17",record), patch.object(search.v17_gpu,"link_seeds_gpu",record_link):
                 real = night._run_v17(masked,cfg,batch=batch)
             best = max(c["score"] for c in real)

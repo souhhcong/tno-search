@@ -96,15 +96,16 @@ def evaluate_bright_health(
 def main(name: str, tile: str | None = None, seeds: tuple[int, ...] = SEEDS, tag: str = "check") -> None:
     from v20_builder import Builder
     from decam_multi_season import tile5 as t5
+    from decam_multi_season.detector import THREE
     from decam_multi_season.metrics import fit_m50
 
     rows = json.loads((x3.OUT / name / "tiles.json").read_text())
     row = next(r for r in rows if r["tile"] == tile) if tile else sorted(rows, key=lambda r: (-r["coverage"], r["tile"]))[0]
+    THREE.library()  # fail before building maps, not after
     folder = x3.OUT / name / tag / row["tile"]
     folder.mkdir(parents=True, exist_ok=True)
-    on = x3.three()
     out = dict(field=name, tile=row["tile"], coverage=row["coverage"], rounds={})
-    with x3.ported(name) as ns, on(), Builder(keep=True) as builder:
+    with x3.ported(name) as ns, Builder(keep=True) as builder:
         ns.use(row, folder=str(folder / "rounds"))
         how = dict(z_thr=ns.CFG.static_z_thr, dilate_px=ns.CFG.static_dilate_px, var_slack=ns.CFG.static_var_slack)
         t = time.time()
@@ -115,7 +116,7 @@ def main(name: str, tile: str | None = None, seeds: tuple[int, ...] = SEEDS, tag
         t = time.time()
         stop, ns.can_stop = ns.can_stop, lambda *a: None  # all 31 controls: the fakes need the full cutoff
         try:
-            cands, thr, info = ns.fast_search(row, masked, t5.layer_perms(masked))
+            cands, thr, info = ns.fast_search(row, masked, t5.layer_perms(masked), THREE)
         finally:
             ns.can_stop = stop
         out["clean"] = dict(build_s=round(build0, 1), search_s=round(time.time() - t, 1), cutoff=thr,
@@ -140,7 +141,7 @@ def main(name: str, tile: str | None = None, seeds: tuple[int, ...] = SEEDS, tag
             msk_an = _anchor_track_valid_counts(masked[0], truth, row["ra"], row["dec"], t5.REF)
             raw_an_all.extend(raw_an)
             msk_an_all.extend(msk_an)
-            with ns.ControlBatch(masked) as batch:  # as fast_search: binds the anchor maps for Metal
+            with ns.ControlBatch(masked, THREE) as batch:  # as fast_search: binds the anchor maps for Metal
                 found = [c for c in ns._run_v17(masked, cfg, batch=batch) if c["score"] > thr]
             for f in truth:
                 near = [c for c in found if np.hypot(c["e0"] - f["e0"], c["n0"] - f["n0"]) < 2.0]

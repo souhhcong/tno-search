@@ -461,6 +461,7 @@ def _run_tile_rounds(
     cached_ref_tiles: set[str] | None = None,
 ) -> None:
     import v27_bands
+    from decam_multi_season.detector import THREE
 
     rows = {f"{r['field']}_{r['tile']}": r for r in json.loads((dev.night.HOME / "tiles.json").read_text())}
     row = rows[tile]
@@ -516,9 +517,11 @@ def _run_tile_rounds(
             perms = dev.t5.layer_perms(masked)[:shuffles]
             for arm in todo:
                 setting = dev.VARIANTS[arm]
-                with knobs(setting) as cfg:
+                # The live detector as the live search runs it; other arms patch v17 at run time.
+                live = THREE if setting == v27_bands.ARMS["three"] else None
+                with knobs({} if live else setting) as cfg:
                     t0 = time.perf_counter()
-                    with dev.night.ControlBatch(masked) as batch:
+                    with dev.night.ControlBatch(masked, live) as batch:
                         parts = {"real": dev.rows(dev.night._run_v17(masked, cfg, batch=batch))}
                         if seed == 0:
                             parts["anti"] = dev.rows(dev.night._run_v17(masked, cfg, anti=True, batch=batch))

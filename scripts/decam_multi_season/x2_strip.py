@@ -393,6 +393,7 @@ def run_field(
     import v21_grid
     import v33_field
     import x2_three as x3
+    from decam_multi_season.detector import THREE
 
     output = output or (x3.OUT / name / "search")
     output.mkdir(parents=True, exist_ok=True)
@@ -406,11 +407,11 @@ def run_field(
         print(f"strip: all {len(requested)} requested tiles already have result.json under {output}", flush=True)
         return dict(wall_s=0.0, tiles_run=0, peak_strip_bytes=0, strips=[])
 
+    THREE.library()  # fail before building maps, not after
     centre, pad = v21_grid.layout([(r["ra"], r["dec"]) for r in all_tiles])
     X2BlockLayer = _make_x2_block_layer_class()
-    on = x3.three()
     t_start = clock()
-    with x3.ported(name) as ns, on(), block_builder() as builder:
+    with x3.ported(name) as ns, block_builder() as builder:
         t_setup = clock()
         layers = [X2BlockLayer(name, k, by_layer[k], all_tiles, centre, pad) for k in LAYER_ORDER]
         setup_s = clock() - t_setup
@@ -437,7 +438,7 @@ def run_field(
                 ns.can_stop = lambda *a: None
             try:
                 with v21_compare.parallax(local, centre):
-                    cands, thr, cinfo = ns.fast_search(row, masked, orders)
+                    cands, thr, cinfo = ns.fast_search(row, masked, orders, THREE)
                     mjd = np.concatenate([L.mjd for L in masked])
                     passed = ns.merge([c for c in cands if thr is not None and c["score"] > thr], mjd)
                     if passed:

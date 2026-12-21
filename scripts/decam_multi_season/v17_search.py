@@ -259,7 +259,13 @@ def _extract_anchor_and_map(
     tol: float = 1.5,
     anchor_cache=None,
     map_token: int = 0,
+    tracks=None,
+    scan=None,
 ):
+    """Starting points for the linker, and the best track of every anchor pixel.
+
+    tracks and scan replace the track grid (_cached_grid_tracks) and its scan (v17_gpu.scan_anchor_gpu).
+    """
     v13_gpu.use_gpu(device)
     mjd_s = L.mjd
     h_full, w_full = L.psi.shape[1], L.psi.shape[2]
@@ -276,7 +282,7 @@ def _extract_anchor_and_map(
     if bw <= 0 or bh <= 0:
         return [], None
 
-    offs, params, models = _cached_grid_tracks(
+    offs, params, models = (tracks or _cached_grid_tracks)(
         tuple(float(m) for m in mjd_s), float(ref_mjd), float(step * L.pix), float(tol), bool(anti_parallax),
         round(float(tile_ra), 6), round(float(tile_dec), 6), float(ref_mjd), float(d_min), float(d_max),
     )
@@ -291,7 +297,7 @@ def _extract_anchor_and_map(
         psi_in, phi_in, perm = L.psi.source, L.phi.source, L.psi.order
     else:
         psi_in, phi_in = L.psi, L.phi
-    best, arg = v17_gpu.scan_anchor_gpu(
+    best, arg = (scan or v17_gpu.scan_anchor_gpu)(
         np.ascontiguousarray(psi_in, dtype=np.float32), np.ascontiguousarray(phi_in, dtype=np.float32),
         offs, x0, y0, bw, bh, step=step, cap=CAP, floor=max(eff_thr - 0.1, 0.0),
         anchor_cache=anchor_cache, perm=perm, map_token=map_token,
@@ -552,9 +558,11 @@ class ControlBatch:
 
     serial is a number never given to another batch in this process. Metal keeps the wrappers of the maps
     under it, and the linker its pyramid under token, only while the batch is open; __exit__ releases both.
+    detector (detector.Detector) replaces the anchor, single-season and linking steps of every search in the batch.
     """
 
-    def __init__(self, layers):
+    def __init__(self, layers, detector=None):
+        self.detector = detector
         self.maps = tuple((layer.psi, layer.phi) for layer in layers)
         self.token = object()
         self.serial = next(_BATCH_SERIAL)
@@ -569,7 +577,7 @@ class ControlBatch:
         self.maps = ()
         self.anchor_cache.clear()
         self.serial = 0
-        v17_gpu.release_maps()
+        v17_gpu.release_maps(self.detector.library() if self.detector else None)
 
     def shuffle_anchor(self, layer, order):
         # Validated by shuffle_nights. The anchor scan passes the order to Metal; the single-season refinement
@@ -599,7 +607,10 @@ def search_v17(
     order: list | None = None,
     batch: ControlBatch | None = None,
 ) -> list[dict]:
-    """Unified 1/2/3+ season search with Tier-1 artifact & scoring upgrades. order shuffles the nights (shuffle_nights)."""
+    """Unified 1/2/3+ season search with Tier-1 artifact & scoring upgrades. order shuffles the nights (shuffle_nights).
+
+    batch: its detector, if any, replaces the v17 anchor, single-season and linking steps.
+    """
     if not layers:
         return []
     if len(layers) >= 2:
@@ -616,7 +627,12 @@ def search_v17(
         batch.check(work_layers)
     L16, night_in_layer = shuffle_nights(work_layers, order, batch)  # masking does not depend on the order
     anchor_tol = float(cfg.tol_1s_only) if len(work_layers) == 1 else 1.5
-    seeds, anchor_info = _extract_anchor_and_map(
+    detector = batch.detector if batch is not None else None
+    if detector is not None:
+        anchor, single_season, link = detector.anchor, detector.single_season, detector.link
+    else:
+        anchor, single_season, link = _extract_anchor_and_map, _extract_1season_candidates, v17_gpu.link_seeds_gpu
+    seeds, anchor_info = anchor(
         L16, cfg.seed_thr, cfg.max_seeds, anti_parallax, ref_mjd,
         tile_ra, tile_dec, box_e, box_n, d_min, d_max, device=device, tol=anchor_tol,
         anchor_cache=batch.anchor_cache if batch is not None else None,
@@ -634,9 +650,9 @@ def search_v17(
         )
         if batch is not None and len(work_layers) >= 2 and seeds:
             # Only CPU refinement goes to the worker. All Metal calls stay serial.
-            pending = batch.worker.submit(_extract_1season_candidates, *args)
+            pending = batch.worker.submit(single_season, *args)
         else:
-            cands_1s = _extract_1season_candidates(*args)
+            cands_1s = single_season(*args)
 
     cands_ms: list[dict] = []
     if len(work_layers) >= 2 and seeds:
@@ -676,7 +692,7 @@ def search_v17(
         pix_hi = np.ascontiguousarray([L.pix for L in work_layers], dtype=np.float32)
         inv_min, inv_max = 1.0 / d_max, 1.0 / d_min
 
-        out_score, out_rem_snr, out_e0, out_n0, out_inv_d, out_ve, out_vn, out_n_val, out_n_seas = v17_gpu.link_seeds_gpu(
+        out_score, out_rem_snr, out_e0, out_n0, out_inv_d, out_ve, out_vn, out_n_val, out_n_seas = link(
             se, sn, su_par, su_perp,
             s_hat, p_hat, slope_norm, float(s2_common.ESCAPE), inv_min, inv_max,
             dt_all, par_e, par_n, season_id, layer_id, night_in_layer,

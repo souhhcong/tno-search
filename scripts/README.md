@@ -74,7 +74,7 @@ See the [experiment protocol](../docs/experiments.md) for development tiles, inv
 | Tune `v18` on E1 with gravity and light time | `decam_multi_season/v18_bench.py` |
 | Validate or evaluate a version | `decam_multi_season/bench_run.py` (`dev`, `holdout`, `report`, `retire`, `arms`); legacy `decam_multi_season/harness.py` for older plans |
 | Retired tile/field registry | `decam_multi_season/dev_tiles.py` (reads `development.json`, supports field-level keys like `"c2"`) |
-| Search real sky | `decam_multi_season/multiseason_search_v27.py` (`v27_three`, uses production `v33_field` blocked-strip streaming for multi-tile 3-season fields and `v20_builder` per-tile otherwise); `multiseason_search_v17.py`; `multiseason_search_v18.py` for the five-season tiles |
+| Search real sky | `decam_multi_season/multiseason_search_v27.py` (`v27_three`, every setting in `decam_multi_season/detector.py`; uses production `v33_field` blocked-strip streaming for multi-tile 3-season fields and `v20_builder` per-tile otherwise); `multiseason_search_v17.py`; `multiseason_search_v18.py` for the five-season tiles |
 | Add a fresh overnight field to the v17 search: fetch its 2015/2017 CCDs, then `multiseason_search_v17.py plan --fields FIELD` | `decam_multi_season/fresh_field.py` |
 | Fetch CCDs through Modal workers (used by `cross_archive.fetch` for transfers over 1 GB; [docs/data.md](../docs/data.md)) | `common/modal_ccds.py` |
 | Test the three strongest c2 leads on unused 2015–2017 nights | `decam_multi_season/fresh_c2.py` |

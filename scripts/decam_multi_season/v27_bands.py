@@ -1,13 +1,13 @@
-"""Experimental independent shortlists by distance, using the v26 bank and local fit."""
+"""Experimental independent shortlists by distance, using the v26 bank and local fit, by patching v17 at run time.
+
+ARMS["three"] became the live search, detector.THREE; test_detector checks that they agree."""
 from __future__ import annotations
 
 from contextlib import contextmanager
 
-
-import numpy as np
-
 import v26_search as search
 from decam_multi_season import v17_gpu, v17_search
+from decam_multi_season.detector import merge
 
 # Each row specifies the upper distance in AU, motion spacing in arcsec,
 # number to locally rescore and number to send to the full linker.
@@ -18,24 +18,6 @@ ARMS = {
     "three": dict(planes=3, k0=3, peaks=300, spacing=3.,
                   bands=[[350, 3., 7500, 1800], [750, 2., 3500, 1100], [2000, 1.25, 3000, 900]]),
 }
-
-
-def merge(infos):
-    """Preserve the single-season branch's one winning model per anchor pixel."""
-    if not infos or all(info is None for info in infos):
-        return None
-    if any(info is None for info in infos):
-        raise ValueError("inconsistent search footprints")
-    best, arg, params, _, *geometry = infos[0]
-    offset = len(params)
-    for scores, ids, p, _, *other in infos[1:]:
-        if other != geometry or scores.shape != best.shape:
-            raise ValueError("inconsistent anchor geometry")
-        choose = scores > best
-        arg = np.where(choose, ids+offset, arg)
-        best = np.maximum(best, scores)
-        offset += len(p)
-    return (best, arg, np.concatenate([i[2] for i in infos]), np.concatenate([i[3] for i in infos]), *geometry)
 
 
 @contextmanager

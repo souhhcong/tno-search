@@ -42,7 +42,7 @@ def extract(row, maps, centre, ref, seed, orders):
         if len(xyz):
             xyz[:,:2] = v.paired.to_local(project,xyz[:,:2])
         return xyz
-    with v.parallax(local,centre),night.ControlBatch(masked) as batch:
+    with v.parallax(local,centre),night.ControlBatch(masked, v.grid.THREE) as batch:
         result = dict(ids=ids,real=scan().tolist())
         if not seed:
             if orders is None:

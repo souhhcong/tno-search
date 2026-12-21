@@ -24,7 +24,6 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 import csv
 import json
-import os
 from pathlib import Path
 import re
 import subprocess
@@ -311,23 +310,6 @@ def covered_fraction(row: dict, L16) -> float:
     return float(np.mean(valid_n[in_box] >= need))
 
 
-def three():
-    """The v27_three settings, exactly as multiseason_search_v27.main installs them."""
-    if os.environ.get("V10_DEVICE") != "metal":
-        raise SystemExit("V10_DEVICE=metal required")
-    import v26_bench
-    import v27_bands
-
-    dev = v26_bench.configure()
-    setting = v27_bands.ARMS["three"]
-
-    @contextmanager
-    def on():
-        with dev.knobs(setting) as cfg, v27_bands.enabled(setting):
-            yield cfg
-    return on
-
-
 def select_preflight_tiles(tiles: list[dict], n: int = 2) -> list[str]:
     """Pick up to n representative tiles: highest-coverage tile plus a median-coverage tile."""
     if not tiles or n <= 0:
@@ -405,9 +387,10 @@ def run(name: str, tiles: list[str], *, skip_preflight: bool = False, mode: str 
     else:
         from v20_builder import Builder
 
-        on = three()
-        with ported(name) as ns, on():
-            ns.run_fast(tiles, output=OUT / name / "search", builder_class=Builder)
+        from decam_multi_season.detector import THREE
+
+        with ported(name) as ns:
+            ns.run_fast(tiles, output=OUT / name / "search", builder_class=Builder, detector=THREE)
     search_dir = OUT / name / "search"
     if search_dir.is_dir():
         import verify_leads

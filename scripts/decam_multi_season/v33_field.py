@@ -5,14 +5,19 @@ import json
 import os
 from pathlib import Path
 import shutil
+import sys
 import tempfile
 import time
 
 import numpy as np
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import codepaths; codepaths.add()  # noqa: E401,E402
+
 import v22_field as field
 import v22_blocks as blocks
 import v22_paired as paired
+from decam_multi_season.detector import THREE
 
 clock = time.perf_counter
 
@@ -102,17 +107,19 @@ def stream(layers, wanted, builder, folder, visit, truth=None, seed=0):
 
 @contextmanager
 def engine():
-    import v26_bench
-    import v27_bands
+    """The night-search module and a block-writing map worker. Searches pass THREE to fast_search or ControlBatch."""
+    import multiseason_search_v17 as night
     from v22_builder import Builder
 
-    dev = v26_bench.configure()
+    if os.environ.get("V10_DEVICE") != "metal":
+        raise SystemExit("V10_DEVICE=metal required")
+    THREE.library()  # fail before building maps, not after
+
     class BlockBuilder(Builder):
         program = str(Path(blocks.__file__).resolve())
     os.environ["V22_BLOCK_WORKER"] = "1"
-    setting = v27_bands.ARMS["three"]
-    with dev.knobs(setting), v27_bands.enabled(setting), BlockBuilder(keep=True) as worker:
-        yield dev.night, worker
+    with BlockBuilder(keep=True) as worker:
+        yield night, worker
 
 
 def localize(cands, local, centre):
@@ -172,7 +179,7 @@ def benchmark():
                 orders = night.t5.layer_perms(masked)
                 t1 = clock()
                 with parallax(local, centre):
-                    cands, cut, info = night.fast_search(row, masked, orders)
+                    cands, cut, info = night.fast_search(row, masked, orders, THREE)
                     t2 = clock()
                     passed = night.merge([c for c in cands if cut is not None and c["score"] > cut],
                                          np.concatenate([x.mjd for x in maps]))

@@ -147,10 +147,11 @@ _link_lock = threading.Lock()
 _pyramid_owner = None
 
 
-def release_maps() -> None:
-    """End of a control batch: drop the Metal wrappers of its maps and never reuse its pyramid."""
+def release_maps(lib=None) -> None:
+    """End of a control batch: drop the Metal wrappers of its maps and never reuse its pyramid. lib: see link_seeds_gpu."""
     global _pyramid_owner
-    lib = _load_metal() if _load_metal.cache_info().currsize else None  # nothing to release if never loaded
+    if lib is None and _load_metal.cache_info().currsize:  # nothing to release if never loaded
+        lib = _load_metal()
     with _link_lock:
         _pyramid_owner = None
         if lib is not None:
@@ -189,9 +190,13 @@ def link_seeds_gpu(
     pen_2s: float = 0.0,
     dist_pen_k: float = 0.0,
     pyramid_token=None,
+    lib=None,
 ):
-    """Run v17 4-stage Metal GPU linker supporting 2 or 3 layers and 2+/3+ seasons."""
-    lib = _load_metal()
+    """Run v17 4-stage Metal GPU linker supporting 2 or 3 layers and 2+/3+ seasons.
+
+    lib: a library with the same interface to use instead of v17's (detector.library()).
+    """
+    lib = lib or _load_metal()
     if lib is None:
         raise RuntimeError("Metal GPU is unavailable for v17")
 
@@ -400,6 +405,14 @@ def _get_anchor_groups(gx, gy, w_c, h_c, bon, shifts, n_nights: int, cells_overr
     return res
 
 
+def _direct_groups(shifts, bon):
+    """The scan's arguments without window tables, for a library that scans every track. Slot 5 counts tracks."""
+    global _ANCHOR_NEXT_GROUP_ID
+    _ANCHOR_NEXT_GROUP_ID += 1
+    stub = np.zeros(1, dtype=np.uint32)
+    return shifts, bon, np.array([[0, 1]], np.uint32), [stub] * 5, bon, bon, _ANCHOR_NEXT_GROUP_ID
+
+
 def scan_anchor_gpu(
     psi: np.ndarray,
     phi: np.ndarray,
@@ -415,15 +428,20 @@ def scan_anchor_gpu(
     anchor_cache=None,
     perm=None,
     map_token: int = 0,
+    lib=None,
+    direct: bool = False,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Function-constant tiled uchar2 anchor scan directly from full-res (psi, phi).
 
     perm: night k of the scan reads map perm[k], as if the maps had been reordered by psi[perm].
     map_token: nonzero only within one control batch whose maps stay the same; lets Metal keep their wrappers.
+    lib: a library with the same interface to use instead of v17's; then maps it cannot scan are an error, not a
+    fallback to the v13 scan. direct: that library scans every track, without window tables.
     """
     from decam_multi_season import v13_gpu
 
-    lib = _load_metal()
+    fallback = lib is None
+    lib = lib or _load_metal()
     if lib is None:
         raise RuntimeError("Metal GPU is unavailable")
     psi32 = np.ascontiguousarray(psi, dtype=np.float32)
@@ -436,6 +454,8 @@ def scan_anchor_gpu(
         if sorted(order.tolist()) != list(range(n)):
             raise ValueError("perm must reorder every night")
     if n < 1 or n > 24 or int(psi32.size) >= 2**31:
+        if not fallback:
+            raise ValueError(f"the anchor scan takes 1 to 24 nights and under 2^31 pixels, got {psi32.shape}")
         if perm is not None:
             psi32, phi32 = psi32[order], phi32[order]
         return v13_gpu.scan_anchor_gpu(
@@ -457,11 +477,14 @@ def scan_anchor_gpu(
         gy = d[:, 1, :] - min_dy
         shifts = np.ascontiguousarray((np.arange(n) * h_c + gy) * w_c + gx, dtype=np.uint32)
         bon = np.zeros(len(d), dtype=np.float32)
-        groups = _get_anchor_groups(gx, gy, w_c, h_c, bon, shifts, n, cells_override=cells_override)
+        groups = (_direct_groups(shifts, bon) if direct else
+                  _get_anchor_groups(gx, gy, w_c, h_c, bon, shifts, n, cells_override=cells_override))
         if anchor_cache is not None:
             anchor_cache[key] = (offs, min_dx, min_dy, w_c, h_c, groups)
     ox_s, oy_s = int(x0) + min_dx, int(y0) + min_dy
     if groups is None:
+        if not fallback:
+            raise ValueError("no track groups for the anchor scan")
         if perm is not None:
             psi32, phi32 = psi32[order], phi32[order]
         return v13_gpu.scan_anchor_gpu(

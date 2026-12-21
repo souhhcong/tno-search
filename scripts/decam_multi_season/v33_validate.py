@@ -121,7 +121,7 @@ def search(night, row, maps, full, centre, reference):
     out = dict(ids=ids, orders=orders, covered=night._covered_fraction(row, masked[0]))
     from dataclasses import replace
     cfg = replace(cfg, static_mask=False)
-    with parallax(local, centre) if centre else nullcontext(), night.ControlBatch(masked) as batch:
+    with parallax(local, centre) if centre else nullcontext(), night.ControlBatch(masked, grid.THREE) as batch:
         real = night._run_v17(masked, cfg, batch=batch)
         xy = np.array([[c["e0"], c["n0"]] for c in real], float).reshape(-1,2)
         if centre and len(xy):

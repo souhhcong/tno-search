@@ -508,9 +508,9 @@ def can_stop(best: float, scores: list[float], area: float) -> float | None:
     return bound if best <= bound else None
 
 
-def fast_search(row: dict, masked_layers: list[SeasonLayer], perms_all: list) -> tuple[list[dict], float | None, dict]:
-    """Return unfiltered candidates and either the full cutoff or proof of no detections."""
-    with ControlBatch(masked_layers) as batch:
+def fast_search(row: dict, masked_layers: list[SeasonLayer], perms_all: list, detector=None) -> tuple[list[dict], float | None, dict]:
+    """Return unfiltered candidates and either the full cutoff or proof of no detections. detector: see ControlBatch."""
+    with ControlBatch(masked_layers, detector) as batch:
         return _fast_search(row, masked_layers, perms_all, batch)
 
 
@@ -548,8 +548,10 @@ def _fast_search(row, masked_layers, perms_all, batch):
     return cands, thr, dict(info, controls_above=int(above))
 
 
-def search(row: dict, *, fast=False, builder=None, output: Path | None = None) -> dict:
-    """output overrides the result folder, for runners that patch the search (multiseason_search_v27.py)."""
+def search(row: dict, *, fast=False, builder=None, output: Path | None = None, detector=None) -> dict:
+    """output overrides the result folder. detector (fast only): see ControlBatch."""
+    if detector is not None and not fast:
+        raise ValueError("a detector needs the fast search")
     output = output or (HOME.with_name("multiseason_v17_fast") if fast else HOME)
     use(row, folder=str(output / f"{row['field']}_{row['tile']}"))
     out = t5.ROOT / "result.json"
@@ -567,7 +569,7 @@ def search(row: dict, *, fast=False, builder=None, output: Path | None = None) -
         masked_ls, mask_stats = mask_static_residuals(clean_ls, **how)
     perms_all = t5.layer_perms(clean_ls)
     if fast:
-        cands, thr, info = fast_search(row, masked_ls, perms_all)
+        cands, thr, info = fast_search(row, masked_ls, perms_all, detector)
     else:
         thr, info = cutoff(row, masked_ls, perms_all)
         run_cfg = V17Config(**(asdict(CFG) | {"static_mask": False}))
@@ -691,14 +693,16 @@ def test() -> None:
     print(f"steady: {sum(c['steady'] for c, _ in real)} of {len(real)} fakes")
 
 
-def run_fast(only: list[str], output: Path | None = None, builder_class=None) -> None:
+def run_fast(only: list[str], output: Path | None = None, builder_class=None, detector=None) -> None:
     rows = json.loads((HOME / "tiles.json").read_text())
     selected = {f"{r['field']}_{r['tile']}": r for r in rows}
     if set(only) - selected.keys():
         raise SystemExit("Unknown tile in v17 plan")
+    if detector is not None:
+        detector.library()  # fail before building maps, not after
     with (builder_class or Builder)(keep=True) as builder:  # CCD caches kept across tiles, GPU pool freed after each build
         for name in only or selected:
-            r = search(selected[name], fast=True, builder=builder, output=output)
+            r = search(selected[name], fast=True, builder=builder, output=output, detector=detector)
             print(name, r["controls_run"], "controls,", len(r["found"]), "detections,", r["seconds"], "s", flush=True)
 
 

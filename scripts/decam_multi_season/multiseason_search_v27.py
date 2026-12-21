@@ -8,7 +8,7 @@
 Local images only; results in data/decam_multi_season/multiseason_v27/.
 
 v27_three is the v17_fast night search with the exact v23 anchor scan, the v26 motion bank and three-plane linker,
-and v27's three distance-banded anchor shortlists (v27_bands.ARMS["three"]). Against exact v23 on fresh tiles it
+and v27's three distance-banded anchor shortlists (detector.THREE). Against exact v23 on fresh tiles it
 found 2.2% more 250-2,000 AU fakes and 97.8% of the 180-250 AU fakes, about 5x faster (10x against v17).
 Its evaluation (plans/v32_three_evaluation.json) failed the frozen speed criterion (median 4.95x < 5x). On
 19 December 2026 the user made an explicit exception and chose it anyway; see plans/v27_three_exception.json.
@@ -155,6 +155,7 @@ def run_v33_field(field_name: str, rows: list[dict], output: Path = OUTPUT) -> l
 
     import v22_field
     import v33_field
+    from decam_multi_season.detector import THREE
     from v21_compare import parallax
 
     with v33_field.engine() as (night, worker):
@@ -219,7 +220,7 @@ def run_v33_field(field_name: str, rows: list[dict], output: Path = OUTPUT) -> l
                 )
                 perms_all = night.t5.layer_perms(masked)
                 with parallax(local, centre):
-                    cands, thr, info = night.fast_search(row, masked, perms_all)
+                    cands, thr, info = night.fast_search(row, masked, perms_all, THREE)
                     mjd = np.concatenate([L.mjd for L in maps])
                     passed = night.merge([c for c in cands if thr is not None and c["score"] > thr], mjd)
                     if passed:
@@ -261,13 +262,10 @@ def main(
 ) -> None:
     if os.environ.get("V10_DEVICE") != "metal":
         raise SystemExit("V10_DEVICE=metal required")
-    if os.environ.get("V24_LIBRARY", "v23") != "v23":
-        raise SystemExit("v27_three needs the v23 anchor library")
-    import v26_bench
-    import v27_bands
     from v20_builder import Builder  # byte-identical maps to the v17_fast worker (bench/v20_parity, v20_stream)
 
     import multiseason_search_v17 as night
+    from decam_multi_season.detector import THREE
 
     rows_by_key = {f"{r['field']}_{r['tile']}": r for r in json.loads((night.HOME / "tiles.json").read_text())}
     v33_groups, tile_keys = partition_work(rows_by_key, tiles, mode=mode, field=field)
@@ -276,10 +274,7 @@ def main(
         run_v33_field(fname, group_rows, output=output)
 
     if tile_keys:
-        dev = v26_bench.configure()  # installs v23, the v26 bank and linker, and rejects any CPU anchor fallback
-        setting = v27_bands.ARMS["three"]
-        with dev.knobs(setting), v27_bands.enabled(setting):
-            dev.night.run_fast(tile_keys, output=output, builder_class=Builder)
+        night.run_fast(tile_keys, output=output, builder_class=Builder, detector=THREE)
 
 
 if __name__ == "__main__":
