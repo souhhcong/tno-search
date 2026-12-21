@@ -397,6 +397,61 @@ class VerifyLeadsTest(unittest.TestCase):
         ]
         self.assertEqual(x2_three.select_preflight_tiles(tiles), ["t+01+01", "t+00+00"])
 
+    def test_x2_strip_schedule_and_cli_args(self):
+        from types import SimpleNamespace
+        import x2_strip
+        import x2_three
+
+        # Synthetic 2D tile grid matching 14_18 dimensions
+        wins = {}
+        for j in range(5):
+            y0 = 100 + j * 1200
+            wins[f"t+00{j:+03d}"] = ((0, 18000, y0, y0 + 4600), [0.0, 0.0])
+        layer = SimpleNamespace(
+            dims=(18200, 10000),
+            windows=wins,
+            rows=lambda: (100, 9500),
+            rect=lambda b: (0, 18200, b[0], b[1]),
+        )
+        s19 = list(x2_strip.schedule(layer, list(wins), strip_pixels=19_000_000))
+        s36 = list(x2_strip.schedule(layer, list(wins), strip_pixels=36_000_000))
+        self.assertGreater(len(s19), len(s36))
+        # Verify zero gaps covering [100, 9500)
+        for sched in (s19, s36):
+            cur = 100
+            for _, (a, b), _ in sched:
+                self.assertEqual(a, cur)
+                cur = b
+            self.assertEqual(cur, 9500)
+
+        self.assertEqual(x2_three.parse_run_args(["--mode", "strip", "--skip-preflight", "t+00+00"]), (["t+00+00"], True, "strip"))
+        self.assertEqual(x2_three.parse_run_args(["t+00+00", "t+01+00"]), (["t+00+00", "t+01+00"], False, "tile"))
+        with self.assertRaises(ValueError):
+            x2_three.parse_run_args(["--mode", "bogus"])
+
+    def test_x2_strip_drops_nights_empty_in_tile(self):
+        import numpy as np
+        import x2_strip
+        from decam_multi_season.v13_multiseason import SeasonLayer
+
+        phi = np.zeros((4, 6, 5), np.float32)
+        phi[0, 2, 2] = 1.0
+        phi[2] = 1.0
+        psi = np.arange(phi.size, dtype=np.float32).reshape(phi.shape)
+        mjd = np.array([57000.1, 57001.1, 57002.1, 57003.1])
+        layer = SeasonLayer("2016", mjd, psi, phi, 1.0, 2.0, 0.27, np.array([2, 2, 2, 2]))
+        out, meta = x2_strip.drop_empty_nights(layer, {"nights": 4, "covered": 0.5})
+        np.testing.assert_array_equal(out.mjd, mjd[[0, 2]])
+        np.testing.assert_array_equal(out.psi, psi[[0, 2]])
+        np.testing.assert_array_equal(out.season_ids, [2, 2])
+        self.assertEqual((out.origin_e, out.origin_n, out.pix), (1.0, 2.0, 0.27))
+        self.assertEqual(meta, {"nights": 2, "covered": 0.5, "empty_nights_dropped": 2})
+        same, meta2 = x2_strip.drop_empty_nights(out, {"nights": 2})
+        self.assertIs(same, out)
+        self.assertEqual(meta2, {"nights": 2})
+        with self.assertRaises(ValueError):
+            x2_strip.drop_empty_nights(SeasonLayer("2016", mjd, psi, np.zeros_like(phi), 0, 0, 0.27, mjd * 0), {})
+
     def test_e2_guard(self):
         with self.assertRaisesRegex(SystemExit, "sealed"):
             vl._check_not_e2("data/common/field_runs/e2/raw")

@@ -212,16 +212,17 @@ class TestV17Kernel(unittest.TestCase):
         # Inject a 36x36 broad artifact patch on L1 night 4 so patch_masked_frac > 0 is tested
         L1.psi[4, 60:96, 60:96] = 9.0 * np.sqrt(L1.phi[4, 60:96, 60:96])
 
-        for vs in (None, 1.8):
-            out_c, st_c = mask_static_residuals([L1, L2], z_thr=3.5, min_nights=2, z_thr_3=3.0, dilate_px=0, var_slack=vs)
-            out_p, st_p = _mask_static_residuals_py([L1, L2], z_thr=3.5, min_nights=2, z_thr_3=3.0, dilate_px=0, var_slack=vs)
-            self.assertGreater(st_c["patch_masked_frac"], 0.0)
-            self.assertIn("anchor_masked_frac", st_c)
-            self.assertIn("max_night_hi_frac", st_c)
-            self.assertEqual(st_c, st_p)
-            for a, b in zip(out_c, out_p, strict=True):
-                np.testing.assert_allclose(a.psi, b.psi, rtol=1e-6, atol=1e-6, equal_nan=True)
-                np.testing.assert_allclose(a.phi, b.phi, rtol=1e-6, atol=1e-6, equal_nan=True)
+        for dil in (0, 1, 2):
+            for vs in (None, 1.8):
+                out_c, st_c = mask_static_residuals([L1, L2], z_thr=3.5, min_nights=2, z_thr_3=3.0, dilate_px=dil, var_slack=vs)
+                out_p, st_p = _mask_static_residuals_py([L1, L2], z_thr=3.5, min_nights=2, z_thr_3=3.0, dilate_px=dil, var_slack=vs)
+                self.assertGreater(st_c["patch_masked_frac"], 0.0)
+                self.assertIn("anchor_masked_frac", st_c)
+                self.assertIn("max_night_hi_frac", st_c)
+                self.assertEqual(st_c, st_p, msg=f"dilate_px={dil}, var_slack={vs}")
+                for a, b in zip(out_c, out_p, strict=True):
+                    np.testing.assert_allclose(a.psi, b.psi, rtol=1e-6, atol=1e-6, equal_nan=True)
+                    np.testing.assert_allclose(a.phi, b.phi, rtol=1e-6, atol=1e-6, equal_nan=True)
 
     def test_1s_wide_subpixel_extended_and_boundary_safety(self):
         from decam_multi_season.v17_search import _extract_1season_candidates

@@ -675,3 +675,178 @@ void mask_broad_patch_plane(
     free(hi);
     free(dist);
 }
+
+void mask_static_finalize_chunk(
+    int gy0_chunk,
+    int gy1_chunk,
+    int gh,
+    int gw,
+    const int16_t *n_hi,
+    const int16_t *n_3,
+    const int16_t *n_layers_hi,
+    const int16_t *n_valid,
+    float *sum_z2_in_inv_ex_out,
+    const float *max_z2,
+    int min_nights,
+    int dilate_px,
+    int track_var,
+    float var_slack,
+    uint8_t *hard_u8,
+    int64_t *out_hard_cnt,
+    int64_t *out_down_cnt
+) {
+    int64_t hard_cnt = 0;
+    int64_t down_cnt = 0;
+    int do_d1 = (dilate_px == 1);
+    for (int gy = gy0_chunk; gy < gy1_chunk; ++gy) {
+        size_t row = (size_t)gy * (size_t)gw;
+        for (int gc = 0; gc < gw; ++gc) {
+            size_t idx = row + (size_t)gc;
+            int h = (n_3[idx] >= 3) || ((n_hi[idx] >= min_nights) && (n_layers_hi[idx] >= 2));
+            if (!h && do_d1) {
+                if ((gy > 0 && n_3[idx - (size_t)gw] >= 3) ||
+                    (gy + 1 < gh && n_3[idx + (size_t)gw] >= 3) ||
+                    (gc > 0 && n_3[idx - 1] >= 3) ||
+                    (gc + 1 < gw && n_3[idx + 1] >= 3)) {
+                    h = 1;
+                }
+            }
+            hard_u8[idx] = (uint8_t)h;
+            if (h) hard_cnt += 1;
+
+            if (track_var) {
+                int16_t nv = n_valid[idx];
+                if (nv >= 6) {
+                    float vd1 = (sum_z2_in_inv_ex_out[idx] - max_z2[idx]) / (float)(nv - 1);
+                    float ex = vd1 / var_slack;
+                    if (ex > 1.0f) {
+                        sum_z2_in_inv_ex_out[idx] = 1.0f / ex;
+                        down_cnt += 1;
+                    } else {
+                        sum_z2_in_inv_ex_out[idx] = 1.0f;
+                    }
+                } else {
+                    sum_z2_in_inv_ex_out[idx] = 1.0f;
+                }
+            }
+        }
+    }
+    *out_hard_cnt = hard_cnt;
+    *out_down_cnt = down_cnt;
+}
+
+void mask_static_dilate_core3(
+    int gh,
+    int gw,
+    const int16_t *n_3,
+    int dilate_px,
+    uint8_t *hard_u8,
+    int64_t *out_hard_cnt
+) {
+    size_t npix = (size_t)gh * (size_t)gw;
+    int dmax = (dilate_px <= 0) ? 0 : ((dilate_px < 254) ? dilate_px : 254);
+    uint8_t *dist = (uint8_t *)malloc(npix);
+    if (!dist) return;
+    int any_core = 0;
+    for (size_t i = 0; i < npix; ++i) {
+        if (n_3[i] >= 3) {
+            dist[i] = 0;
+            any_core = 1;
+        } else {
+            dist[i] = 255;
+        }
+    }
+    int64_t hard_cnt = 0;
+    if (!any_core || dmax <= 0) {
+        free(dist);
+        for (size_t i = 0; i < npix; ++i) {
+            if (hard_u8[i]) hard_cnt += 1;
+        }
+        *out_hard_cnt = hard_cnt;
+        return;
+    }
+    for (int y = 0; y < gh; ++y) {
+        size_t row = (size_t)y * (size_t)gw;
+        for (int x = 0; x < gw; ++x) {
+            size_t idx = row + (size_t)x;
+            uint8_t d = dist[idx];
+            if (y > 0) {
+                uint8_t u = dist[idx - (size_t)gw];
+                if (u < 254 && (uint8_t)(u + 1) < d) d = (uint8_t)(u + 1);
+            }
+            if (x > 0) {
+                uint8_t l = dist[idx - 1];
+                if (l < 254 && (uint8_t)(l + 1) < d) d = (uint8_t)(l + 1);
+            }
+            dist[idx] = d;
+        }
+    }
+    for (int y = gh - 1; y >= 0; --y) {
+        size_t row = (size_t)y * (size_t)gw;
+        for (int x = gw - 1; x >= 0; --x) {
+            size_t idx = row + (size_t)x;
+            uint8_t d = dist[idx];
+            if (y + 1 < gh) {
+                uint8_t dn = dist[idx + (size_t)gw];
+                if (dn < 254 && (uint8_t)(dn + 1) < d) d = (uint8_t)(dn + 1);
+            }
+            if (x + 1 < gw) {
+                uint8_t rt = dist[idx + 1];
+                if (rt < 254 && (uint8_t)(rt + 1) < d) d = (uint8_t)(rt + 1);
+            }
+            dist[idx] = d;
+        }
+    }
+    uint8_t dmax_u = (uint8_t)dmax;
+    for (size_t i = 0; i < npix; ++i) {
+        if (dist[i] <= dmax_u) hard_u8[i] = 1;
+        if (hard_u8[i]) hard_cnt += 1;
+    }
+    *out_hard_cnt = hard_cnt;
+    free(dist);
+}
+
+void mask_static_anchor_counts(
+    int n_nights,
+    int h,
+    int w,
+    const float *phi,
+    int gx0,
+    int gy0,
+    int gw,
+    int x0,
+    int y0_off,
+    const uint8_t *hard_u8,
+    int64_t *out_valid,
+    int64_t *out_masked
+) {
+    size_t plane = (size_t)h * (size_t)w;
+    int64_t valid_cnt = 0;
+    int64_t masked_cnt = 0;
+    for (int ly = 0; ly < h; ++ly) {
+        int gy = (ly + y0_off) - gy0;
+        if (gy < 0) continue;
+        size_t grow = (size_t)gy * (size_t)gw;
+        size_t lrow = (size_t)ly * (size_t)w;
+        for (int lx = 0; lx < w; ++lx) {
+            size_t lidx = lrow + (size_t)lx;
+            int any_ok = 0;
+            for (int k = 0; k < n_nights; ++k) {
+                float f = phi[(size_t)k * plane + lidx];
+                if (is_finite_f32(f) && f > 0.0f) {
+                    any_ok = 1;
+                    break;
+                }
+            }
+            if (any_ok) {
+                valid_cnt += 1;
+                int gc = (lx + x0) - gx0;
+                if (gc >= 0 && gc < gw && hard_u8[grow + (size_t)gc]) {
+                    masked_cnt += 1;
+                }
+            }
+        }
+    }
+    *out_valid = valid_cnt;
+    *out_masked = masked_cnt;
+}

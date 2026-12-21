@@ -64,6 +64,23 @@ def _load_v17_clean_kernel() -> ct.CDLL:
         ct.POINTER(ct.c_int64), ct.POINTER(ct.c_int64), ct.POINTER(ct.c_double),
     ]
     lib.mask_broad_patch_plane.restype = None
+    lib.mask_static_finalize_chunk.argtypes = [
+        ct.c_int, ct.c_int, ct.c_int, ct.c_int,
+        i16p, i16p, i16p, i16p, f32p, f32p,
+        ct.c_int, ct.c_int, ct.c_int, ct.c_float,
+        u8p, ct.POINTER(ct.c_int64), ct.POINTER(ct.c_int64),
+    ]
+    lib.mask_static_finalize_chunk.restype = None
+    lib.mask_static_dilate_core3.argtypes = [
+        ct.c_int, ct.c_int, i16p, ct.c_int, u8p, ct.POINTER(ct.c_int64),
+    ]
+    lib.mask_static_dilate_core3.restype = None
+    lib.mask_static_anchor_counts.argtypes = [
+        ct.c_int, ct.c_int, ct.c_int, f32p,
+        ct.c_int, ct.c_int, ct.c_int, ct.c_int, ct.c_int,
+        u8p, ct.POINTER(ct.c_int64), ct.POINTER(ct.c_int64),
+    ]
+    lib.mask_static_anchor_counts.restype = None
     _CLEAN_LIB = lib
     return lib
 
@@ -306,37 +323,60 @@ def mask_static_residuals(
             n_hi, n_3, n_layers_hi, n_valid, sum_z2, max_z2,
         )
 
-    hard_mask = (n_3 >= 3) | ((n_hi >= min_nights) & (n_layers_hi >= 2))
-    if dilate_px > 0:
-        core3 = n_3 >= 3
-        if np.any(core3):
-            hard_mask |= ndimage.binary_dilation(core3, iterations=int(dilate_px))
+    hard_u8 = np.empty((gh, gw), dtype=np.uint8)
+    fin_dilate = int(dilate_px) if int(dilate_px) <= 1 else 0
+    vs_f = float(var_slack) if var_slack is not None else 1.0
+    if n_workers <= 1 or gh < 64:
+        hc = ct.c_int64(0)
+        dc = ct.c_int64(0)
+        lib.mask_static_finalize_chunk(
+            0, gh, gh, gw,
+            n_hi, n_3, n_layers_hi, n_valid, sum_z2, max_z2,
+            int(min_nights), fin_dilate, int(track_var), vs_f,
+            hard_u8, ct.byref(hc), ct.byref(dc),
+        )
+        hard_cnt = int(hc.value)
+        down_cnt = int(dc.value)
+    else:
+        step = max(1, (gh + n_workers - 1) // n_workers)
+        ranges = [(y, min(y + step, gh)) for y in range(0, gh, step)]
+        hcs = [ct.c_int64(0) for _ in ranges]
+        dcs = [ct.c_int64(0) for _ in ranges]
+        with ThreadPoolExecutor(max_workers=len(ranges)) as ex:
+            futs = [
+                ex.submit(
+                    lib.mask_static_finalize_chunk, a, b, gh, gw,
+                    n_hi, n_3, n_layers_hi, n_valid, sum_z2, max_z2,
+                    int(min_nights), fin_dilate, int(track_var), vs_f,
+                    hard_u8, ct.byref(hc), ct.byref(dc),
+                )
+                for (a, b), hc, dc in zip(ranges, hcs, dcs, strict=True)
+            ]
+            for fut in futs:
+                fut.result()
+        hard_cnt = sum(int(hc.value) for hc in hcs)
+        down_cnt = sum(int(dc.value) for dc in dcs)
 
-    inv_ex_arr: np.ndarray | None = None
-    var_down_frac = 0.0
-    if var_slack is not None:
-        enough = n_valid >= 6
-        var_drop1 = np.ones((gh, gw), dtype=np.float32)
-        var_drop1[enough] = (sum_z2[enough] - max_z2[enough]) / np.maximum(n_valid[enough] - 1, 1)
-        excess = np.maximum(var_drop1 / float(var_slack), 1.0).astype(np.float32)
-        has_down = excess > 1.0
-        var_down_frac = float(np.mean(has_down))
-        if np.any(has_down):
-            inv_ex_arr = np.ascontiguousarray(
-                np.where(has_down, (1.0 / excess).astype(np.float32), np.float32(1.0)),
-                dtype=np.float32,
-            )
+    if int(dilate_px) > 1:
+        hc_all = ct.c_int64(0)
+        lib.mask_static_dilate_core3(gh, gw, n_3, int(dilate_px), hard_u8, ct.byref(hc_all))
+        hard_cnt = int(hc_all.value)
+
+    npix_g = max(gh * gw, 1)
+    var_down_frac = float(down_cnt / npix_g) if track_var else 0.0
+    inv_ex_ptr = sum_z2.ctypes.data if (track_var and down_cnt > 0) else None
 
     x0_a, y0_a, w_a, h_a = bounds[0]
-    sx0 = slice(x0_a - gx0, x0_a - gx0 + w_a)
-    sy0 = slice(y0_a - gy0, y0_a - gy0 + h_a)
-    anchor_valid = np.any(np.isfinite(work_phis[0]) & (work_phis[0] > 0.0), axis=0)
-    n_anchor_valid = int(anchor_valid.sum())
-    anchor_masked_frac = float(np.sum(hard_mask[sy0, sx0] & anchor_valid) / n_anchor_valid) if n_anchor_valid > 0 else 0.0
+    a_val = ct.c_int64(0)
+    a_msk = ct.c_int64(0)
+    lib.mask_static_anchor_counts(
+        int(len(layers[0].mjd)), int(h_a), int(w_a), work_phis[0],
+        int(gx0), int(gy0), int(gw), int(x0_a), int(y0_a),
+        hard_u8, ct.byref(a_val), ct.byref(a_msk),
+    )
+    anchor_masked_frac = float(a_msk.value / a_val.value) if a_val.value > 0 else 0.0
 
-    hard_u8 = np.ascontiguousarray(hard_mask, dtype=np.uint8)
-    inv_ex_ptr = inv_ex_arr.ctypes.data if inv_ex_arr is not None else None
-    need_apply = bool(np.any(hard_mask)) or (inv_ex_arr is not None)
+    need_apply = (hard_cnt > 0) or (inv_ex_ptr is not None)
 
     out_layers: list[SeasonLayer] = []
     for L, psi_out, phi_out, (x0, y0, w, h) in zip(layers, work_psis, work_phis, bounds, strict=True):
@@ -363,7 +403,7 @@ def mask_static_residuals(
         )
 
     stats = {
-        "masked_frac": round(float(np.mean(hard_mask)), 6),
+        "masked_frac": round(float(hard_cnt / npix_g), 6),
         "var_down_frac": round(var_down_frac, 6),
         "patch_masked_frac": round(float(patch_masked_frac), 6),
         "anchor_masked_frac": round(anchor_masked_frac, 6),

@@ -2,7 +2,7 @@
 
     V10_DEVICE=metal .venv/bin/python -B scripts/decam_multi_season/x2_three.py layout f209-01
     V10_DEVICE=metal .venv/bin/python -B scripts/decam_multi_season/x2_three.py check f209-01 [TILE]
-    V10_DEVICE=metal .venv/bin/python -B scripts/decam_multi_season/x2_three.py run f209-01 [TILE ...]
+    V10_DEVICE=metal .venv/bin/python -B scripts/decam_multi_season/x2_three.py run f209-01 [--mode tile|strip] [--skip-preflight] [TILE ...]
 
 The DES fields three was built for have about 7 nights per season spread over months, with the 2016 season as the
 anchor layer (tile5.LO/HI, REF) and seasons split in late May (v13_multiseason._season_id_from_mjd). These fields have
@@ -361,9 +361,33 @@ def preflight(name: str, tiles: list[str] | None = None, tag: str = "preflight")
     return x2_three_check.combine(name, picked, tag)
 
 
-def run(name: str, tiles: list[str], *, skip_preflight: bool = False) -> None:
-    from v20_builder import Builder
+def parse_run_args(argv: list[str]) -> tuple[list[str], bool, str]:
+    """Parse CLI args for `x2_three.py run`: returns (tiles, skip_preflight, mode)."""
+    skip_pf = False
+    mode = "tile"
+    tiles: list[str] = []
+    i = 0
+    while i < len(argv):
+        a = argv[i]
+        if a == "--skip-preflight":
+            skip_pf = True
+            i += 1
+        elif a == "--mode":
+            if i + 1 >= len(argv):
+                raise SystemExit("--mode requires 'tile' or 'strip'")
+            mode = argv[i + 1]
+            i += 2
+        else:
+            tiles.append(a)
+            i += 1
+    if mode not in ("tile", "strip"):
+        raise ValueError(f"unknown mode {mode!r}; expected 'tile' or 'strip'")
+    return tiles, skip_pf, mode
 
+
+def run(name: str, tiles: list[str], *, skip_preflight: bool = False, mode: str = "tile") -> None:
+    if mode not in ("tile", "strip"):
+        raise ValueError(f"unknown mode {mode!r}; expected 'tile' or 'strip'")
     if not skip_preflight and (not tiles or len(tiles) >= 10):
         pf_path = OUT / name / "preflight" / "result.json"
         if not pf_path.is_file():
@@ -374,9 +398,16 @@ def run(name: str, tiles: list[str], *, skip_preflight: bool = False) -> None:
                 f"preflight failed for {name}: verdict={pf.get('verdict')}; "
                 f"inspect {pf_path} or pass --skip-preflight"
             )
-    on = three()
-    with ported(name) as ns, on():
-        ns.run_fast(tiles, output=OUT / name / "search", builder_class=Builder)
+    if mode == "strip":
+        import x2_strip
+
+        x2_strip.run_field(name, tiles or None, output=OUT / name / "search")
+    else:
+        from v20_builder import Builder
+
+        on = three()
+        with ported(name) as ns, on():
+            ns.run_fast(tiles, output=OUT / name / "search", builder_class=Builder)
     search_dir = OUT / name / "search"
     if search_dir.is_dir():
         import verify_leads
@@ -399,10 +430,8 @@ if __name__ == "__main__":
     if action == "layout":
         layout(name)
     elif action == "run":
-        rest = sys.argv[3:]
-        skip_pf = "--skip-preflight" in rest
-        tile_args = [a for a in rest if a != "--skip-preflight"]
-        run(name, tile_args, skip_preflight=skip_pf)
+        tile_args, skip_pf, mode = parse_run_args(sys.argv[3:])
+        run(name, tile_args, skip_preflight=skip_pf, mode=mode)
     elif action == "preflight":
         preflight(name, sys.argv[3:] or None)
     elif action == "check":
