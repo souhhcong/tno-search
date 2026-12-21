@@ -18,7 +18,8 @@ from pathlib import Path
 
 SCRIPTS = Path(__file__).resolve().parent
 ROOT = SCRIPTS.parent
-GROUPS = ("common", "decam_multi_season", "decam_single_season", "rubin", "planet_x2", "kbmod_compare", "outreach")
+GROUPS = ("common", "decam_multi_season/run", "decam_multi_season/maps", "decam_multi_season/detect",
+          "decam_multi_season/verify", "decam_multi_season/evaluate", "decam_single_season", "rubin", "planet_x2", "kbmod_compare", "outreach")
 
 
 def dirs() -> list[str]:

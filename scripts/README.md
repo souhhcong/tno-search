@@ -9,7 +9,7 @@ Code and data are grouped by the work they belong to. `data/` has the same group
 | Folder | What is in it |
 |---|---|
 | `common/` | used by several kinds of work: image cache and Drive, downloads, map building (`v10_*`, `v16_*`, `v9/code/`), fakes (`orbits.py`, `psf_stamps.py`), known-object lookups, the refactor tool |
-| `decam_multi_season/` | the multi-season DECam detector (`v11`–`v18`), its plans, night searches and follow-ups |
+| `decam_multi_season/` | the multi-season DECam search, one folder per stage ([below](#how-the-live-search-fits-together)) |
 | `decam_single_season/` | the earlier one-season DECam searches (`v2`–`v9`, `overnight/`, cross-season, MPC tracklets) |
 | `rubin/` | Rubin alerts: linking, orbits, and checks in DECam ([docs/rubin.md](../docs/rubin.md)) |
 | `planet_x2/` | HSC-SSP and survey coverage of Planet X2's band ([docs/hsc-deep-plan.md](../docs/hsc-deep-plan.md)) |
@@ -28,7 +28,7 @@ sys.path.insert(0, str(next(p for p in Path(__file__).resolve().parents if p.nam
 import codepaths; codepaths.add()  # noqa: E401,E402
 ```
 
-Module names are unique across the groups, so `import tile5` or `from v17_search import V17Config` works from anywhere. `decam_multi_season` is also a package (`from decam_multi_season import tile5`). Tests sit next to their code and `check.py` finds them in every group.
+Module names are unique across the groups, so `import linker` or `from detector import THREE` works from anywhere. Tests sit next to their code and `check.py` finds them in every group.
 
 **Moving or renaming.** Use `common/refactor.py`, not `git mv`. It rewrites imports, paths and `sys.path` lines and then checks that every import still loads the same file. For `data/` folders it also retargets links and the paths stored in data files (see its docstring).
 
@@ -57,23 +57,30 @@ Follow the [approval and data rules](../AGENTS.md) before transferring. A routin
 With a local copy of the DES Y6 orbit table, flux index and per-object HDF5 files, run
 
 ```sh
-.venv/bin/python -B scripts/decam_multi_season/kbo_inventory.py data/decam_single_season/validation_s1 data/kbo_inventory/catalogue.json
+.venv/bin/python -B scripts/decam_multi_season/verify/kbo_inventory.py data/decam_single_season/validation_s1 data/kbo_inventory/catalogue.json
 ```
 
 The offline command checks the release and file hashes, excludes positions within 1.3° of the sealed field centre and writes a new local file. It retains all dynamical classes and counts each exposure once per object. A season starts at MJD 56800 plus an integer multiple of 365.25 days. Nights change at 15:00 UTC. Compare `seasons` (any coverage), `repeat_seasons` (at least two exposures) and `repeat_night_seasons` (at least two nights). A strong season has at least one unclipped measurement with finite flux, finite positive uncertainty and flux divided by uncertainty ≥5. These catalogue measurements do not establish independent recovery or availability of local images and masks.
 
 ## How the live search fits together
 
-All in `decam_multi_season/`. Version numbers in older names are history, not a ranking: this is what runs today.
+`decam_multi_season/` has one folder per stage. Files are named for what they do. A version number (`v27_three`, `multiseason_v27/`) names a detector or its saved results, never a file.
 
-1. **Entry points:** `multiseason_search_v27.py` (DES fields) and `x2_three.py` (Planet X2 fields).
-2. **Maps:** `v20_builder.py` builds one tile at a time. `v33_field.py` (DES) and `x2_strip.py` (Planet X2) build field-wide strips instead, sharing `field_strips.py` (strips and tile windows) and `sky_grid.py` (one tangent plane per field).
-3. **One tile:** `multiseason_search_v17.py` masks the maps (`v17_clean.py`), runs the real search and up to 31 noise controls (`fast_search`), sets the cutoff and writes `result.json`.
-4. **One search:** `v17_search.search_v17` finds starting points in the anchor season, links them across seasons and vets the results. `v17_gpu.py` holds its GPU calls.
-5. **The detector:** `detector.py` holds the live settings (`THREE`). It reaches the search through `ControlBatch(masked, THREE)`; without it you get the plain v17 search.
-6. **Leads:** `verify_leads.py`, then `stage2_verify.py`. Nothing is a detection before that.
+| Folder | Stage | Start with |
+|---|---|---|
+| `run/` | start a search | `search_des.py` (DES fields), `search_x2.py` (Planet X2 fields) |
+| `maps/` | raw images to nightly maps | `tile_builder.py` builds one tile. `des_strips.py` and `x2_strips.py` build a whole field in strips, sharing `field_strips.py` and `sky_grid.py` |
+| `detect/` | nightly maps to candidates | `detector.py` holds the live settings (`THREE`), `linker.py` the search they steer |
+| `verify/` | check leads | `triage.py`, then `confirm.py`. Nothing is a detection before that |
+| `evaluate/` | measure the detector | `bench_run.py` compares two detectors |
 
-Still patched at run time: the map builders (`v20_builder.py`, `v22_builder.py`) and `x2_three.ported()`.
+One tile goes through them like this:
+
+1. `run/search_tile.py` gets the maps, masks star residuals (`maps/star_mask.py`), runs the real search and up to 31 noise controls (`fast_search`), sets the cutoff and writes `result.json`. Both entry points use it.
+2. Each search is `linker.search_v17`: it finds starting points in the anchor season, links them across seasons and vets the results. `linker_gpu.py` holds its GPU calls.
+3. The detector reaches the search through `ControlBatch(masked, THREE)`. Without it you get the plain v17 search.
+
+Still patched at run time: the map builders (`tile_builder.py`, `strip_builder.py`) and `search_x2.ported()`.
 
 ## The detector loop
 
@@ -83,15 +90,15 @@ See the [experiment protocol](../docs/experiments.md) for development tiles, inv
 
 | Task | Script |
 |---|---|
-| Compare two detectors | `decam_multi_season/bench_run.py` (`dev` on retired tiles, `inventory` then `holdout` on fresh sky, `report`, `retire`, `arms`) |
-| Retired tile/field registry | `decam_multi_season/dev_tiles.py` (reads `development.json`, supports field-level keys like `"c2"`) |
-| Search real sky | `decam_multi_season/multiseason_search_v27.py` (`v27_three`, every setting in `decam_multi_season/detector.py`; uses production `v33_field` blocked-strip streaming for multi-tile 3-season fields and `v20_builder` per-tile otherwise); `multiseason_search_v17.py`; `multiseason_search_v18.py` for the five-season tiles |
-| Add a fresh overnight field to the v17 search: fetch its 2015/2017 CCDs, then `multiseason_search_v17.py plan --fields FIELD` | `decam_multi_season/fresh_field.py` |
+| Compare two detectors | `decam_multi_season/evaluate/bench_run.py` (`dev` on retired tiles, `inventory` then `holdout` on fresh sky, `report`, `retire`, `arms`) |
+| Retired tile/field registry | `decam_multi_season/evaluate/dev_tiles.py` (reads `development.json`, supports field-level keys like `"c2"`) |
+| Search real sky | `decam_multi_season/run/search_des.py` (`v27_three`, every setting in `decam_multi_season/detect/detector.py`; builds multi-tile 3-season fields in strips with `des_strips`, other tiles one at a time with `tile_builder`); `search_tile.py`; `search_radial.py` for the five-season tiles |
+| Add a fresh overnight field to the v17 search: fetch its 2015/2017 CCDs, then `search_tile.py plan --fields FIELD` | `decam_multi_season/run/fresh_field.py` |
 | Fetch CCDs through Modal workers (used by `cross_archive.fetch` for transfers over 1 GB; [docs/data.md](../docs/data.md)) | `common/modal_ccds.py` |
-| Triage leads, crossmatch SkyBoT (field centre only), and check unused archive epochs | `decam_multi_season/verify_leads.py` |
-| Stage-2 unused-epoch pixel confirmation (plan, masks, Modal fetch, static-star veto, fake power) | `decam_multi_season/stage2_verify.py` |
-| Check long paths against real KBOs and full gravity | `decam_multi_season/path_check.py` (orbits), `test_kbo_paths.py` |
-| Run real faint-KBO sanity checks (scoring/ring vetting, fake calibration, verifier) | `decam_multi_season/kbo_sanity.py` (also `bench_run.py kbo`) |
+| Triage leads, crossmatch SkyBoT (field centre only), and check unused archive epochs | `decam_multi_season/verify/triage.py` |
+| Stage-2 unused-epoch pixel confirmation (plan, masks, Modal fetch, static-star veto, fake power) | `decam_multi_season/verify/confirm.py` |
+| Check long paths against real KBOs and full gravity | `decam_multi_season/verify/path_check.py` (orbits), `test_path_check.py` |
+| Run real faint-KBO sanity checks (scoring/ring vetting, fake calibration, verifier) | `decam_multi_season/verify/kbo_sanity.py` (also `bench_run.py kbo`) |
 | Compare with KBMOD on the tuning tile | `kbmod_compare/kbmod_bench.py` (local), `kbmod_compare/kbmod_modal.py` (Modal GPU) |
 
 ### Faster local v17 night searches
@@ -99,14 +106,14 @@ See the [experiment protocol](../docs/experiments.md) for development tiles, inv
 After [image preflight](../docs/data.md), run a named tile from the local v17 plan with
 
 ```sh
-V10_DEVICE=metal .venv/bin/python -B scripts/decam_multi_season/multiseason_search_v17.py v17_fast e1_t-04+02
+V10_DEVICE=metal .venv/bin/python -B scripts/decam_multi_season/run/search_tile.py v17_fast e1_t-04+02
 ```
 
 Supply additional field_tile names to run them in sequence. Omitting names selects the full local plan. The runner resumes completed tiles under `data/decam_multi_season/multiseason_v17_fast/`, separate from the original results. It stops on errors. See [timings and limits](../docs/speed.md).
 
-Each tile builds its three layers in one worker process (`v17_build_worker.py`), which exits after the tile; if it fails, the layer is rebuilt in a fresh process. The maps are read with `v17_maps.py` and masked in place, and the clean maps are read again only for cutouts. Each tile keeps one set of lower-resolution Metal maps and map wrappers for its real search and controls. The CPU refines single-season candidates while Metal links seasons. The batch ends before the next tile starts. The profiling and paired-timing scripts behind the [timings](../docs/speed.md) are [in git history](attic/README.md#deleted-experiments).
+Each tile builds its three layers in one worker process (`build_worker.py`), which exits after the tile; if it fails, the layer is rebuilt in a fresh process. The maps are read with `map_files.py` and masked in place, and the clean maps are read again only for cutouts. Each tile keeps one set of lower-resolution Metal maps and map wrappers for its real search and controls. The CPU refines single-season candidates while Metal links seasons. The batch ends before the next tile starts. The profiling and paired-timing scripts behind the [timings](../docs/speed.md) are [in git history](attic/README.md#deleted-experiments).
 
-To check a speed change, run `V10_DEVICE=metal .venv/bin/python -B scripts/decam_multi_season/parity_set.py check --quick` while iterating, and the full `check` before recording a timing claim. It compares the fast path with saved fingerprints of the plain search on 15 fixed rounds ([speed-parity set](../docs/speed.md#speed-parity-set)).
+To check a speed change, run `V10_DEVICE=metal .venv/bin/python -B scripts/decam_multi_season/evaluate/parity_set.py check --quick` while iterating, and the full `check` before recording a timing claim. It compares the fast path with saved fingerprints of the plain search on 15 fixed rounds ([speed-parity set](../docs/speed.md#speed-parity-set)).
 
 On a tile where no peak can pass the cutoff, `early_stopped` is true, `cutoff` and `controls_above` are null and `cutoff_lower_bound` rules out every real peak. `controls_run` and `control_area_deg2` describe only the controls actually run. Use the original runner for complete control distributions or calibration.
 
@@ -116,12 +123,12 @@ All in `decam_multi_season/` unless a folder is given.
 
 | File | Job |
 |---|---|
-| `v17_search.py` | the search, its settings (`V17Config`) and the orbit linker |
-| `v17_gpu.py`, `v17_metal.*` | the GPU scan |
-| `v17_clean.py`, `v17_kernel.c` | masks fixed residuals such as star halos |
+| `linker.py` | the search, its settings (`V17Config`) and the orbit linker |
+| `linker_gpu.py`, `linker_gpu.*` | the GPU scan |
+| `star_mask.py`, `linker.c` | masks fixed residuals such as star halos |
 | `presets.py` | named settings (`PRESETS`) |
-| `v18_search.py`, `v18_gpu.py`, `v18_link.metal`, `v18_kernel.c` | `v18`: adds motion toward or away from us |
-| `v13_multiseason.py`, `v13_gpu.py` | older, but v17 uses `SeasonLayer` and other parts of them |
+| `radial_linker.py`, `radial_gpu.py`, `radial_gpu.metal`, `radial_linker.c` | `v18`: adds motion toward or away from us |
+| `season_layers.py`, `season_gpu.py` | older, but v17 uses `SeasonLayer` and other parts of them |
 | `common/v16_process.py`, `common/v10_process.py` | turn raw images into nightly maps |
 | `prepare.py`, `common/orbits.py`, `common/psf_stamps.py` | make fakes and put them in the raw images ([docs/fakes.md](../docs/fakes.md)) |
 | `controls.py`, `metrics.py` | shuffled controls, cutoffs and depths |
@@ -166,6 +173,53 @@ All in `decam_multi_season/` unless a folder is given.
 - Map building starts new Python processes during a run, so editing a file it uses changes a search that is already running. Check `status.py` first.
 - Legacy freezes record per-file SHA-256 hashes and `status.py` reports any changes since; new `bench_run.py holdout` freezes record Git `HEAD`. Preserve original freezes. `development.json` supports field-level retirement (e.g. `"c2"`); load it via `dev_tiles.load()` rather than raw `json.loads`.
 - Google Drive keeps the bundle names from before the regroup (`field_runs/x3/raw/S12.tar`). `common/data_layout.json` maps old `data/` paths to new ones, and `image_cache.py` and `drive_bundles.py` use it.
+
+## Old names
+
+Until 21 December 2026 the multi-season files sat in one folder and carried the version that introduced them. Frozen plans and reports still use those names.
+
+| Old | Now |
+|---|---|
+| `fields.py` | `maps/field_registry.py` |
+| `multiseason_search_v17.py` | `run/search_tile.py` |
+| `multiseason_search_v18.py` | `run/search_radial.py` |
+| `multiseason_search_v27.py` | `run/search_des.py` |
+| `stage2_verify.py` | `verify/confirm.py` |
+| `tile5.py` | `evaluate/fake_tiles.py` |
+| `v11_algos.py` | `detect/track_scoring.py` |
+| `v11_kernel.c` | `detect/track_scoring.c` |
+| `v13_gpu.py` | `detect/season_gpu.py` |
+| `v13_kernel.c` | `detect/season_layers.c` |
+| `v13_metal.m` | `detect/season_gpu.m` |
+| `v13_metal.metal` | `detect/season_gpu.metal` |
+| `v13_multiseason.py` | `detect/season_layers.py` |
+| `v17_build_worker.py` | `maps/build_worker.py` |
+| `v17_clean.py` | `maps/star_mask.py` |
+| `v17_gpu.py` | `detect/linker_gpu.py` |
+| `v17_kernel.c` | `detect/linker.c` |
+| `v17_maps.py` | `maps/map_files.py` |
+| `v17_metal.m` | `detect/linker_gpu.m` |
+| `v17_metal.metal` | `detect/linker_gpu.metal` |
+| `v17_process.py` | `maps/sharp_maps.py` |
+| `v17_search.py` | `detect/linker.py` |
+| `v17_template.m` | `maps/median_template.m` |
+| `v17_template.metal` | `maps/median_template.metal` |
+| `v17_template.py` | `maps/median_template.py` |
+| `v18_gpu.py` | `detect/radial_gpu.py` |
+| `v18_kernel.c` | `detect/radial_linker.c` |
+| `v18_link.metal` | `detect/radial_gpu.metal` |
+| `v18_search.py` | `detect/radial_linker.py` |
+| `v19_builder.py` | `maps/metal_builder.py` |
+| `v20_builder.py` | `maps/tile_builder.py` |
+| `v22_builder.py` | `maps/strip_builder.py` |
+| `v23_gpu.py` | `detect/anchor_gpu.py` |
+| `v23_metal.m` | `detect/anchor_gpu.m` |
+| `v23_metal.metal` | `detect/anchor_gpu.metal` |
+| `v33_field.py` | `maps/des_strips.py` |
+| `verify_leads.py` | `verify/triage.py` |
+| `x2_strip.py` | `maps/x2_strips.py` |
+| `x2_three.py` | `run/search_x2.py` |
+| `x2_three_check.py` | `evaluate/x2_fakes.py` |
 
 ## History
 

@@ -144,7 +144,7 @@ Fresh, 100%-local tile (`552/552` images, 3 seasons), frozen first (`data/decam_
 
 ## Validation 1: X2 `t-03+02`, 13 December 2026 — failed by one fake
 
-Code and criteria were frozen first (`data/decam_multi_season/bench/validate_x2_t-03+02/freeze.json`). 600 new fakes, three seasons, run once with `tile5.py --tile x2`.
+Code and criteria were frozen first (`data/decam_multi_season/bench/validate_x2_t-03+02/freeze.json`). 600 new fakes, three seasons, run once with `fake_tiles.py --tile x2`.
 
 | Search | Cutoff at 5 false alarms/deg² | Fakes found | 50% depth | Clean-sky peaks |
 |---|---|---|---|---|
@@ -160,11 +160,11 @@ Code and criteria were frozen first (`data/decam_multi_season/bench/validate_x2_
 
 Repeat runs of the GPU linker differ by about 1 fake in 150, cause unknown.
 
-The maps with fakes for both tiles were deleted to save space. `tile5.py build` recreates them in about 5 minutes.
+The maps with fakes for both tiles were deleted to save space. `fake_tiles.py build` recreates them in about 5 minutes.
 
 ## Validation 2: X2 `t-03+02`, `v13_d180`, 13 December 2026 — passed
 
-Code and criteria were frozen first (`data/decam_multi_season/bench/validate_x2_t-03+02_d180/freeze.json`). 600 new fakes at 250–2000 AU, three seasons, run once with `tile5.py --tile x2_d180`.
+Code and criteria were frozen first (`data/decam_multi_season/bench/validate_x2_t-03+02_d180/freeze.json`). 600 new fakes at 250–2000 AU, three seasons, run once with `fake_tiles.py --tile x2_d180`.
 
 | Search | Cutoff at 5 false alarms/deg² | Fakes found | At zero false alarms | 50% depth | Clean-sky peaks | Clean tile |
 |---|---|---|---|---|---|---|
@@ -174,7 +174,7 @@ Code and criteria were frozen first (`data/decam_multi_season/bench/validate_x2_
 - Another 300 fakes at 180–250 AU were reported only, because `v10_baseline` does not search there: `v13_d180` finds 172, with 50% depth 24.72.
 - This is the second validation on this tile, with new fakes but the same images and the same night shuffles. Nothing was tuned on it. Use a different tile for the next validation.
 
-The maps with fakes were deleted to save space. `tile5.py build --tile x2_d180` recreates them in about 6 minutes.
+The maps with fakes were deleted to save space. `fake_tiles.py build --tile x2_d180` recreates them in about 6 minutes.
 
 Measured again with corrected fakes, it still passes (360 against 295). See [fakes.md](fakes.md).
 

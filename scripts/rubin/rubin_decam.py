@@ -32,7 +32,7 @@ import codepaths  # noqa: E402
 ROOT_DIR = Path(__file__).resolve().parents[2]
 codepaths.add()
 
-from decam_multi_season import tile5 as t5# noqa: E402
+import fake_tiles as t5  # noqa: E402
 from common.orbits import basis as tile_basis  # noqa: E402
 from common.orbits import ARC, integrate_gravity  # noqa: E402
 

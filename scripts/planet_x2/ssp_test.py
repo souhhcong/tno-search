@@ -429,7 +429,7 @@ def detections():
 
 
 def track_radec(c, tile, mjd):
-    from decam_multi_season.v13_multiseason import _offsets_custom
+    from season_layers import _offsets_custom
     REF = 57702.0
     mjd = np.atleast_1d(np.asarray(mjd, float))
     off = _offsets_custom(mjd, REF, 1 / c["dist_au"], (c["ve"], c["vn"]), False, tile_ra=tile["ra"], tile_dec=tile["dec"], ref_mjd=REF)

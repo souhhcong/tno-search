@@ -101,7 +101,7 @@ def resample(files, grid, shape, shift_deg, rzp, step=16):
     from astropy.wcs import WCS
     from scipy import ndimage
 
-    from scripts.decam_multi_season.v17_process import _block_bg
+    from scripts.decam_multi_season.maps.sharp_maps import _block_bg
 
     ny, nx = shape
     cy, cx = np.mgrid[0:ny + step:step, 0:nx + step:step]

@@ -40,7 +40,7 @@ Data: about 80 MB per visit in catalogues; a few hundred to a few thousand visit
 The method of the frozen X-candidate test, extended to a blind search:
 
 1. Per CCD: subtract the flux-scaled, PSF-matched PDR3 coadd, build matched-filter ψ/φ maps (`ssp_test.prepare_frame`).
-2. Per tile and night: sum into nightly maps on the v17 grid, so `v17_search` can run on them.
+2. Per tile and night: sum into nightly maps on the v17 grid, so `linker` can run on them.
 3. Search 180–2000 AU over all nights and seasons, as v17 does on DECam.
 
 Data: about 4 GB per deg² per visit, so roughly 2–5 TB per field. At 2 MB/s that is 2–4 weeks per field, and this Mac holds 28 GB. It needs a cloud worker with large scratch disk pulling directly from the archive, keeping only maps and results. The HSC password would have to be stored there by you, not by Claude.

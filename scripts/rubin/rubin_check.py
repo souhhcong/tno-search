@@ -138,7 +138,7 @@ def load_ccd(index, e):
     from astropy.io import fits
     from astropy.wcs import WCS
 
-    from scripts.decam_multi_season.v17_process import _block_bg
+    from scripts.decam_multi_season.maps.sharp_maps import _block_bg
 
     hdu, c = next(iter(e["ccds"].items()))
     base = OUT / f"link{index}" / f"{e['key']}_{c['extname']}"
@@ -307,7 +307,7 @@ def template(index: int, caldat: str, count: int = 16, cut: float = 4.0):
     from astropy.wcs import WCS
     from scipy import ndimage
 
-    from scripts.decam_multi_season.v17_process import _block_bg
+    from scripts.decam_multi_season.maps.sharp_maps import _block_bg
 
     d = OUT / f"link{index}"
     tdir = d / f"template_{caldat}"

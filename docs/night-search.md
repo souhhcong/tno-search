@@ -4,7 +4,7 @@
 
 ## Fresh field C2 with `v17_fast`, 19 December 2026 — 19 detections (about 13 expected); the three strongest rejected on fresh images
 
-End to end on a field no detector version had touched: `scripts/decam_multi_season/fresh_field.py fetch c2` downloaded the 2015 and 2017 CCDs of the 56 exposures chosen earlier on seeing alone (3,388 CCDs, 18.1 GB in 40 min at 12 connections). One 2015 exposure, `c4d_151105_021918`, failed its MD5 check three times and was left out (damaged in the archive). `multiseason_search_v17.py plan --fields c2` then planned **118 three-season tiles** (2.63 deg², 97 covered 60% or more), and `v17_fast` searched all of them in **72.6 min** (median 32 s per tile, no failures). 100 tiles stopped early because no peak could pass their cutoff.
+End to end on a field no detector version had touched: `scripts/decam_multi_season/run/fresh_field.py fetch c2` downloaded the 2015 and 2017 CCDs of the 56 exposures chosen earlier on seeing alone (3,388 CCDs, 18.1 GB in 40 min at 12 connections). One 2015 exposure, `c4d_151105_021918`, failed its MD5 check three times and was left out (damaged in the archive). `search_tile.py plan --fields c2` then planned **118 three-season tiles** (2.63 deg², 97 covered 60% or more), and `v17_fast` searched all of them in **72.6 min** (median 32 s per tile, no failures). 100 tiles stopped early because no peak could pass their cutoff.
 
 - **19 detections on 16 tiles** above each tile's `far_5` cutoff, against about **13 false alarms expected** (5 per deg² × 2.63 deg²). Seeing 19 or more when 13.1 are expected happens about 8% of the time by chance, so this is not a significant excess.
 - All are `3s+`; 16 are `steady`. Margins over the cutoff are small: the largest are 0.36 (`t+04+00`, 196 AU) and 0.35 (`t-04+00`, 240 AU). Distances run 181–553 AU.
@@ -23,7 +23,7 @@ End to end on a field no detector version had touched: `scripts/decam_multi_seas
 
 ## Night search with `v18`, 15 December 2026 — 2 detections (about 4 expected); `t-04+02` rejected on fresh images
 
-`scripts/decam_multi_season/multiseason_search_v18.py run` searched the **30 five-season E1 tiles** (0.71 deg², E2 sealed) in **112 minutes** with no failures. Three-season tiles were left out, because there the line-of-sight speed changes the path by only about 0.24″. Each tile had its own cutoff from 31 noise searches. The script reproduced the earlier tuning-tile result exactly before the run. Results and cutouts are in `data/decam_multi_season/multiseason_v18/` on this Mac.
+`scripts/decam_multi_season/run/search_radial.py run` searched the **30 five-season E1 tiles** (0.71 deg², E2 sealed) in **112 minutes** with no failures. Three-season tiles were left out, because there the line-of-sight speed changes the path by only about 0.24″. Each tile had its own cutoff from 31 noise searches. The script reproduced the earlier tuning-tile result exactly before the run. Results and cutouts are in `data/decam_multi_season/multiseason_v18/` on this Mac.
 
 | Tile | Score (cutoff) | Distance | Season scores 2014–2018 | Without best night | Notes |
 |---|---|---|---|---|---|
@@ -55,7 +55,7 @@ On the clean maps of E1 `t-04+02`, `v18` has one peak above its cutoff: 8.74 aga
 
 ## Night search with `v17_tier1_v2` (`v17_tier1_v2_d12`), 14 December 2026 — 12 unconfirmed detections (13 expected)
 
-`scripts/decam_multi_season/multiseason_search_v17.py run` searched **110 of 110** local multi-season tiles (`E1` 76, `X2` 11, `X1` 8, `X3` 8, `C3` 7; **2.53 deg²** covered; **E2** sealed) in **194.6 minutes** with zero failures. Results and cutouts stay in `data/decam_multi_season/multiseason_v17/` on this Mac.
+`scripts/decam_multi_season/run/search_tile.py run` searched **110 of 110** local multi-season tiles (`E1` 76, `X2` 11, `X1` 8, `X3` 8, `C3` 7; **2.53 deg²** covered; **E2** sealed) in **194.6 minutes** with zero failures. Results and cutouts stay in `data/decam_multi_season/multiseason_v17/` on this Mac.
 
 - **12 detections** above each tile's `far_5` cutoff (`branches={'1s': 4, '3s+': 8}`, `steady=6`), compared to **~13 false alarms expected by chance** (`5 / deg² × 2.53 deg²`). None is confirmed without independent fresh-image follow-up.
 - Six `3s+` detections are `steady=True` (present across all covered seasons and surviving removal of their best night): `x2 t-03+03` (`8.10` vs `7.91`, `227 AU`), two in `e1 t-02+05` (`7.78` and `7.74` vs `7.65`, `240` and `296 AU`), `x2 t-05+02` (`7.97` vs `7.91`, `461 AU`), `e1 t-04+01` (`7.64` vs `7.60`, `188 AU`), and `x3 t-05+03` (`7.95` vs `7.93`, `360 AU`).

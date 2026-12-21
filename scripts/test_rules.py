@@ -148,7 +148,7 @@ class RuleTests(unittest.TestCase):
             )
 
             # Unconstrained agent freedom (allow)
-            self.assertEqual(call("read_file", {"Path": "scripts/decam_multi_season/test_bench_run.py"})["decision"], "allow")
+            self.assertEqual(call("read_file", {"Path": "scripts/decam_multi_season/evaluate/test_bench_run.py"})["decision"], "allow")
             self.assertEqual(call("edit_file", {"Path": "scripts/common/v10_gpu.py"})["decision"], "allow")
             self.assertEqual(call("edit_file", {"Path": "scripts/rubin/survey_3.py"})["decision"], "allow")
             self.assertEqual(call("edit_file", {"Path": "scripts/rubin/plans/survey_3.json"})["decision"], "allow")

@@ -6,7 +6,7 @@ New experiments use KBO colours, gravity and light-time matching. See [the proto
 
 `color_mode="kbo"` in `scripts/common/orbits.py` corrects both: it draws colours from 181 well-measured real objects (`kbo_colors.json`) and adds the 0.11 mag. Signal at the same r magnitude, as a multiple of the expected flux: old fakes 1.29, new fakes 1.13, real KBOs 1.07 ± 0.06. Filter by filter, the 12 real KBOs are brighter than uncorrected twins by 14 ± 3% in r, 4 ± 3% in i and 8 ± 4% in z, so the single 0.11 mag correction (11%) leaves at most about 6% in any filter. Two bright objects carry most of that weight, so no per-filter correction was made. **Use it for every new test.** The old mode stays the default so that old results can be reproduced.
 
-The tuning tile with the new fakes (`tile5.py --tile e1_kbo`; same orbits, r magnitudes and shuffles, so the cutoffs are unchanged):
+The tuning tile with the new fakes (`fake_tiles.py --tile e1_kbo`; same orbits, r magnitudes and shuffles, so the cutoffs are unchanged):
 
 | Search | Old fakes found | New fakes found | 50% depth, old → new |
 |---|---|---|---|
@@ -28,7 +28,7 @@ The measured legacy-colour bias was 0.15–0.17 mag on the tuning tile and 0.04�
 
 Found and fixed 14 December 2026. The old simulator moved each fake around the Sun and then added the Sun's own position, so Jupiter's pull on the Sun moved the fake as well. A real object this far out does not follow that wobble. `draw_population(orbit_mode="gravity")` moves fakes under the Sun and the four giant planets instead. `harness.py` refuses to freeze a plan without `"orbit_mode": "gravity"`. The old mode stays the default only so that old results can be reproduced, and draws the same orbits, colours and magnitudes from the same seed.
 
-`scripts/decam_multi_season/path_check.py` compares both with the catalogue positions of 12 real KBOs at 27–96 AU (DES, 2013–2019):
+`scripts/decam_multi_season/verify/path_check.py` compares both with the catalogue positions of 12 real KBOs at 27–96 AU (DES, 2013–2019):
 
 | | Worst miss |
 |---|---|
@@ -51,5 +51,5 @@ Five of the seven KBOs on two seasons could not be measured in their second seas
 
 ## Matching fakes to detections: allow for light travel time
 
-Found 14 December 2026. `truth.json` says where a fake is on the reference date, but images show where it was when its light left. At 180 AU that is up to 2″ apart, as far as the match radius, so some near fakes that were found counted as missed. `tile5.score(..., light_time=True)` corrects it, and the harness uses it for gravity plans. Measured again, the verdicts stand: Validation 4 305 → 326 (was 303 → 324), Evaluation 3 2584 → 2853 of 4800 (was 2556 → 2832), and `v17` at 180–250 AU 725 of 1200 (was 668).
+Found 14 December 2026. `truth.json` says where a fake is on the reference date, but images show where it was when its light left. At 180 AU that is up to 2″ apart, as far as the match radius, so some near fakes that were found counted as missed. `fake_tiles.score(..., light_time=True)` corrects it, and the harness uses it for gravity plans. Measured again, the verdicts stand: Validation 4 305 → 326 (was 303 → 324), Evaluation 3 2584 → 2853 of 4800 (was 2556 → 2832), and `v17` at 180–250 AU 725 of 1200 (was 668).
 

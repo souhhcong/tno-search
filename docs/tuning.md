@@ -66,7 +66,7 @@ The blurring itself costs more than the missing nights. Assuming the sky sets th
 
 ## `v17_tier1_v2` 1-season & `< 3`-season parity fix (14 December 2026)
 
-Upgrades in `scripts/decam_multi_season/v17_search.py` (`PRESETS["v17_tier1_v2_d12"]`, `use_1s_wide=True`, `dist_pen_1s_near=1.2`, plus `calibrate_1s_branch_from_controls`):
+Upgrades in `scripts/decam_multi_season/detect/linker.py` (`PRESETS["v17_tier1_v2_d12"]`, `use_1s_wide=True`, `dist_pen_1s_near=1.2`, plus `calibrate_1s_branch_from_controls`):
 - `use_1s_wide=True`: runs `refine.subpixel()` + `extended(max_fraction=0.2)` + `polish.polish()` on the 1-season branch (matching `v10_baseline`), with 2-pass map-boundary safety.
 - `dist_pen_1s_near=1.2`: penalizes `180–250 AU` look-elsewhere noise in the `1s` branch (`0` penalty for `>= 250 AU`).
 - `calibrate_1s_branch_from_controls`: aligns the `1s` and `2s+` noise tails per tile using control runs only (`far_1s_frac=0.30`).
@@ -81,7 +81,7 @@ Upgrades in `scripts/decam_multi_season/v17_search.py` (`PRESETS["v17_tier1_v2_d
 
 ## Tuning results
 
-E1 `t-04+02`, 600 fakes of magnitude 23–26 with real star shapes, placed in the raw images of all five seasons. Controls are 30 night shuffles plus anti-parallax. Measured 13 December 2026 with `scripts/decam_multi_season/tile5.py`.
+E1 `t-04+02`, 600 fakes of magnitude 23–26 with real star shapes, placed in the raw images of all five seasons. Controls are 30 night shuffles plus anti-parallax. Measured 13 December 2026 with `scripts/decam_multi_season/evaluate/fake_tiles.py`.
 
 | Search | Cutoff at 5 false alarms/deg² | Fakes found | 50% depth | Seconds per tile |
 |---|---|---|---|---|
@@ -91,12 +91,12 @@ E1 `t-04+02`, 600 fakes of magnitude 23–26 with real star shapes, placed in th
 | **`v13_local`, five seasons** | **8.04** | **468 (+96, −7)** | **25.46** | 12 |
 
 ```sh
-.venv/bin/python -B scripts/decam_multi_season/tile5.py build    # about 5 min, skips maps that exist
-.venv/bin/python -B scripts/decam_multi_season/tile5.py run      # about 10 min
-.venv/bin/python -B scripts/decam_multi_season/tile5.py report
+.venv/bin/python -B scripts/decam_multi_season/evaluate/fake_tiles.py build    # about 5 min, skips maps that exist
+.venv/bin/python -B scripts/decam_multi_season/evaluate/fake_tiles.py run      # about 10 min
+.venv/bin/python -B scripts/decam_multi_season/evaluate/fake_tiles.py report
 ```
 
-The `_local` versions first run `scripts/decam_multi_season/local_noise.py` on the maps (`tile5.py run --local`). It gives a patch of sky less weight on nights when it is noisy. The cause it fixes was the glow of a saturated star near the tile edge, which made 14 of the 15 strongest false peaks. Against `v13_multiseason` alone it gains 27 fakes and loses 7. Its settings were the first ones tried and have not been tuned.
+The `_local` versions first run `scripts/decam_multi_season/maps/local_noise.py` on the maps (`fake_tiles.py run --local`). It gives a patch of sky less weight on nights when it is noisy. The cause it fixes was the glow of a saturated star near the tile edge, which made 14 of the 15 strongest false peaks. Against `v13_multiseason` alone it gains 27 fakes and loses 7. Its settings were the first ones tried and have not been tuned.
 
 465 of the 468 hits also follow the true five-year path. In rounds with fakes, `v13_local` shows about 65 extra peaks per round above the cutoff, mostly second copies of a bright fake on a slightly wrong path. Clean sky shows none. Merge these copies before any real search.
 
@@ -117,7 +117,7 @@ Only the clean map and anti-parallax were checked for false alarms (best peak 7.
 
 ## `v13_d180`: 180–2000 AU, accuracy and speed (13 December 2026)
 
-Same 600 fakes (250–2000 AU), shuffles and tile as above, run with `tile5.py run --dmin 180`. [Validation 2](validation.md) passed.
+Same 600 fakes (250–2000 AU), shuffles and tile as above, run with `fake_tiles.py run --dmin 180`. [Validation 2](validation.md) passed.
 
 | Version | Cutoff at 5 false alarms/deg² | Fakes found | At zero false alarms | 50% depth | Clean tile | Shuffled tile |
 |---|---|---|---|---|---|---|
@@ -144,11 +144,11 @@ Faster settings that lost fakes, so do not retry them as they are: fewer paths p
 
 ## Near-object map width fixed on 14 December
 
-**Applies to `d_min < 250` AU.** `v13_d180` searched from 180 AU, but `tile5.build()` used `EXTENT = (900, 760)` in `raw_dir()`, and `1100"×860"` was still too small. An object from the tile's edge at escape speed can be 2,260″ away at 180 AU, 1,650″ at 250 AU and 1,090″ at 400 AU. `tile5.layer_extent()` now uses `(1250, 950)` for `15_17` and `(1550, 1150)` for `14_18` when `d_min < 250` AU (cutting `180–250 AU` season loss from `26.8%` to `< 3%` while keeping `d_min >= 250` AU unchanged).
+**Applies to `d_min < 250` AU.** `v13_d180` searched from 180 AU, but `fake_tiles.build()` used `EXTENT = (900, 760)` in `raw_dir()`, and `1100"×860"` was still too small. An object from the tile's edge at escape speed can be 2,260″ away at 180 AU, 1,650″ at 250 AU and 1,090″ at 400 AU. `fake_tiles.layer_extent()` now uses `(1250, 950)` for `15_17` and `(1550, 1150)` for `14_18` when `d_min < 250` AU (cutting `180–250 AU` season loss from `26.8%` to `< 3%` while keeping `d_min >= 250` AU unchanged).
 
 ## `v18`: motion toward or away from us (14 December 2026)
 
-`v17` keeps an object's distance fixed for up to four years, which bends the path of a near object by arcseconds. `v18` (`decam_multi_season/v18_search.py`) follows the exact path, with the line-of-sight speed as a sixth number limited to bound orbits. Best possible fit to 100 full-gravity orbits per range, on the 27 nights of a five-season E1 tile (`path_check.py`), signal kept as median and worst 5%:
+`v17` keeps an object's distance fixed for up to four years, which bends the path of a near object by arcseconds. `v18` (`decam_multi_season/detect/radial_linker.py`) follows the exact path, with the line-of-sight speed as a sixth number limited to bound orbits. Best possible fit to 100 full-gravity orbits per range, on the 27 nights of a five-season E1 tile (`path_check.py`), signal kept as median and worst 5%:
 
 | Distance | `v17` | `v18` |
 |---|---|---|
@@ -173,7 +173,7 @@ Depth gains over `v17` are 0.09 and 0.10 mag. The order is the same at 10 and 30
 
 **Still lost:** in one round of 150 near fakes, 16 of the 125 that score above 8 on their true path are missed. Most have a 2016 starting point that is weak, absent or 2″ off. This is not about motion and affects every version.
 
-`scripts/decam_multi_season/test_kbo_paths.py` and `scripts/decam_multi_season/test_v18.py` guard the path. **Rerun `path_check.py` whenever the search gains years or nearer distances.**
+`scripts/decam_multi_season/verify/test_path_check.py` and `scripts/decam_multi_season/detect/test_radial_linker.py` guard the path. **Rerun `path_check.py` whenever the search gains years or nearer distances.**
 
 ## `v17` unified detector, wide 180 AU maps, and Tier-2 prototype on `e1_kbo` (14 December 2026)
 
@@ -210,7 +210,7 @@ All runs below use `e1_kbo` (`600` KBO-colour fakes in raw images, `30` night sh
 | `v17_tier1_narrow` (`900×760`) | 8.464 / 361 | 7.711 / 377 | 24.934 | +35 −12 (p=0.00054) | 0 | 1.57 |
 | **`v17_tier1_wide` (`1250×950` / `1550×1150`)** | 8.394 / **379** | 7.705 / **392** | **25.013** | **+52 −14 (p=1.4e-6)** | 0 | 4.75 |
 
-### Tier-2 sharper `1.35"` PSF + deep cross-season template (`v17_process.py`, `250–2000 AU`)
+### Tier-2 sharper `1.35"` PSF + deep cross-season template (`sharp_maps.py`, `250–2000 AU`)
 
 | Setup | `zero_ctrl` thr / hits | `far_5` thr / hits | `m50` (`far_5`) | Paired vs `v17_tier1_final_5s` | Clean (`far_5`) |
 |---|---|---|---:|---|---:|

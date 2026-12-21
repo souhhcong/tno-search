@@ -123,7 +123,7 @@ On an Apple M5 with 16 GB, one ABBA block on retired five-season E1 `t-04+02` ga
 
 The two updated runs took 32.68 and 33.04 s. This is a 7.3% wall-time reduction on one tile. The 1 s/tile goal remains open. Even with maps in memory, the five clean parity rounds took 3.0–11.2 s for the search alone (2–4 controls). All ten injected rounds needed all 31 controls and took 29.3–86.4 s for the search.
 
-- For layers with at most 32 exposures per band, the fast worker stages a separate entry point. `v17_template` passes an array of GPU addresses to Metal, avoiding a NumPy stack and a second cube copy. Unaligned inputs are copied individually. The median keeps exposure order, skips NaNs and averages the same middle pair. The original retry driver is unchanged.
+- For layers with at most 32 exposures per band, the fast worker stages a separate entry point. `median_template` passes an array of GPU addresses to Metal, avoiding a NumPy stack and a second cube copy. Unaligned inputs are copied individually. The median keeps exposure order, skips NaNs and averages the same middle pair. The original retry driver is unchanged.
 - The batched linker groups seeds by both velocity components in bins of width 0.5 before the existing position sort. Only dispatch order changes. The kernel reads the original floats and results return to their original order before selection. In a local sweep on 16,404 seeds, all nine result arrays matched byte for byte. Unrolling the two stage 1 night loops did not help and was dropped.
 - The full [speed-parity set](#speed-parity-set) passed **15/15** (`bench/parity_set/check_20261216_185305.json` under `data/decam_multi_season`). All masked maps and 480 ordered candidate lists including scores matched the saved fingerprints. Each full cutoff matched or the early-stop bound correctly excluded every real candidate. This checks execution only. Production still needs evaluation and approval.
 
@@ -131,7 +131,7 @@ After [preflight](data.md), use the preceding fast tree as `BASELINE` with its d
 
 ```sh
 V10_DEVICE=metal .venv/bin/python -B scripts/decam_multi_season/v17_paired.py BASELINE e1_t-04+02 --maps build --baseline-runner fast --pairs 1
-V10_DEVICE=metal .venv/bin/python -B scripts/decam_multi_season/parity_set.py check
+V10_DEVICE=metal .venv/bin/python -B scripts/decam_multi_season/evaluate/parity_set.py check
 ```
 
 ### Exploratory cross-tile reuse
@@ -144,9 +144,9 @@ Exact speed-ups on top of the batched v17_fast runner. Apple M5, 16 GB, Metal. T
 
 What changed (no change to thresholds, grids, controls, precision or outputs):
 
-- **One build worker per tile.** `v17_build_worker.py` builds a tile's three layers in one process that keeps the v10 Metal backend and native decoder between layers, runs with `MallocLargeCache=0`, and exits after the tile. If it fails, that layer is rebuilt in a fresh process and the worker log is kept as `.failed.log`. `multiseason_search_v17.py v17_fast` uses it; the original runner does not.
-- **CCD centres from header cards.** `tile5.ccd_centre` reads `CENRA1`/`CENDEC1` from the raw header blocks, falls back to astropy when they are missing, and memoizes on path, size and mtime. On 1,645 cross-season files the values and types matched astropy exactly; cold reading took 0.14 s instead of 2.47 s.
-- **Map handoff.** `v17_maps.read_npz` reads each array once into its final buffer, without `np.load`'s extra copy and without the zip CRC check; the files were written by `np.savez` moments earlier. Cleanup drops the one-second pause.
+- **One build worker per tile.** `build_worker.py` builds a tile's three layers in one process that keeps the v10 Metal backend and native decoder between layers, runs with `MallocLargeCache=0`, and exits after the tile. If it fails, that layer is rebuilt in a fresh process and the worker log is kept as `.failed.log`. `search_tile.py v17_fast` uses it; the original runner does not.
+- **CCD centres from header cards.** `fake_tiles.ccd_centre` reads `CENRA1`/`CENDEC1` from the raw header blocks, falls back to astropy when they are missing, and memoizes on path, size and mtime. On 1,645 cross-season files the values and types matched astropy exactly; cold reading took 0.14 s instead of 2.47 s.
+- **Map handoff.** `map_files.read_npz` reads each array once into its final buffer, without `np.load`'s extra copy and without the zip CRC check; the files were written by `np.savez` moments earlier. Cleanup drops the one-second pause.
 - **Masking in place.** `mask_static_residuals(..., in_place=True)` masks the loaded maps instead of copies. The clean maps are read again only when a peak passes the cutoff, after the masked maps are freed, so one set of maps is in memory at a time.
 - **Metal wrappers per batch.** The linker wraps the maps once per `ControlBatch` instead of on every call (about 75 ms per GB). Each batch gets a process-unique serial; wrappers are reused only for the same serial, pointers and sizes, and are released when the batch closes.
 - **Indexed anchor shuffle.** In a batch the 2016 maps are not copied for each shuffle: the anchor scan passes the night order to Metal, and the single-season refinement copies the maps in its worker thread, away from the Metal calls.
@@ -170,10 +170,10 @@ Whole-run wall times for the 31-control fixture were 41.9 s and 41.1 s. The anch
 
 Equivalence checks:
 
-- `parity_set.py check --quick`, with maps built through the build worker, `v17_maps` and in-place masking: 3 of 3 rounds exact (map fingerprints, all 32 searches, cutoffs).
+- `parity_set.py check --quick`, with maps built through the build worker, `map_files` and in-place masking: 3 of 3 rounds exact (map fingerprints, all 32 searches, cutoffs).
 - `v17_fast_bench.py t-04+02` (five seasons and 2015–17) and `t+03-02` (clean and 150 injections) against the original copying v17: every candidate record, every control including skipped ones (rerun outside the timing), cutoffs, early-stop bounds and merged detections identical.
 - `v17_map_parity.py`: original and worker builds of four maps (two clean five-season, two injected three-season) byte-identical in every npz member.
-- Tests: `test_v17_fast` (CPU: reader, in-place mask, map lifecycle in `search`) and `test_v17_fast_gpu` (Metal: random shuffles, anti-parallax, repeated batches, unbatched searches in between, changed contents at the same addresses).
+- Tests: `test_search_tile` (CPU: reader, in-place mask, map lifecycle in `search`) and `test_linker_gpu` (Metal: random shuffles, anti-parallax, repeated batches, unbatched searches in between, changed contents at the same addresses).
 
 Where the time goes now, per five-season tile: map build about 21 s (decoding, resampling and coadds in the v9/v10 code, which stays unchanged), linker GPU about 6 s (stage 1 about 3.7 s, gather-bound), anchor scoring about 1.9 s, Metal and C compilation about 1.3 s per process.
 
@@ -310,10 +310,10 @@ Where the 774 s go now: building maps 289 s, `v18` about 290 s (6.6 s per noise 
 
 Three exact optimizations (verified bit/float-identical to `v17_tier1` on `e1_kbo`, `908 == 908` candidates) cut `v17_tier1` search and map-build times below `v10_baseline`:
 
-1. **Function-constant Metal anchor scan (`v17_metal.metal:score_pruned_u8_k`, `v17_gpu.py:scan_anchor_gpu`):** Uses `MTLFunctionConstantValues` (`1 <= NIGHTS <= 24`), `threadgroup` coarse caching (`tg_c[64 * 24]`), full loop unrolling, and tighter `(2, 1)` track grouping for `n >= 10` nights.
+1. **Function-constant Metal anchor scan (`linker_gpu.metal:score_pruned_u8_k`, `linker_gpu.py:scan_anchor_gpu`):** Uses `MTLFunctionConstantValues` (`1 <= NIGHTS <= 24`), `threadgroup` coarse caching (`tg_c[64 * 24]`), full loop unrolling, and tighter `(2, 1)` track grouping for `n >= 10` nights.
    - `8`-night `e1_kbo` anchor scan: `0.511 s -> 0.459 s` (`max_diff = 0.00`, `arg_eq = True`).
    - `14`-night PSF-correlated map (`488,862` tracks): `5.567 s -> 1.137 s` (**4.9× faster**, `max_diff = 0.00`).
-2. **Multi-threaded C static-residual mask (`v17_kernel.c:mask_static_accum_layer` / `mask_static_apply_layer`, `v17_clean.py`):** Replaced the pure-NumPy night loop with 8-thread C row-chunks.
+2. **Multi-threaded C static-residual mask (`linker.c:mask_static_accum_layer` / `mask_static_apply_layer`, `star_mask.py`):** Replaced the pure-NumPy night loop with 8-thread C row-chunks.
    - `e1_kbo` 3-layer clean map: `2.61 s -> 0.221 s` warm (**11.8× faster**).
 3. **GPU median map building (`scripts/common/v16_process.py`):** Used in `scripts/attic/evaluate_v17.py` whenever all bands have `<= 32` exposures (all 8 Evaluation 2 tiles had `max_band <= 28`).
 

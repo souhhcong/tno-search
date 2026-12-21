@@ -29,10 +29,10 @@ import codepaths  # noqa: E402
 
 codepaths.add()
 
-from decam_multi_season import tile5# noqa: E402
+import fake_tiles  # noqa: E402
 
-tile5.use("e1_kbo")
-ROOT = tile5.ROOT
+fake_tiles.use("e1_kbo")
+ROOT = fake_tiles.ROOT
 OUT = ROOT / "kbmod"
 NAME = "kbmod"
 
@@ -61,9 +61,9 @@ PROTOCOL = dict(
 
 
 def _s2_common():
-    sys.path.insert(0, str(tile5.REPO_ROOT / "scripts" / "common" / "v9" / "code"))
+    sys.path.insert(0, str(fake_tiles.REPO_ROOT / "scripts" / "common" / "v9" / "code"))
     f = types.ModuleType("fields")
-    f.RA, f.DEC, f.LO, f.HI, f.RAW_DIR, f.OUT = tile5.RA, tile5.DEC, tile5.LO, tile5.HI, "", ""
+    f.RA, f.DEC, f.LO, f.HI, f.RAW_DIR, f.OUT = fake_tiles.RA, fake_tiles.DEC, fake_tiles.LO, fake_tiles.HI, "", ""
     sys.modules["fields"] = f
     import s2_common
 
@@ -102,14 +102,14 @@ def _affines(s2, wcs, mjd, ref, inv_d, nx, ny, pix, anti, step=600.0):
 
 
 def prepare() -> None:
-    from decam_multi_season.controls import make_derangements
-    from decam_multi_season.metrics import _make_wcs
+    from controls import make_derangements
+    from metrics import _make_wcs
 
     s2 = _s2_common()
-    clean = tile5.maps_path(0, "2016")
+    clean = fake_tiles.maps_path(0, "2016")
     with np.load(clean) as z:
         mjd, ref, pix, nx, ny = z["mjd"].astype(float), float(z["ref"]), float(z["pix"]), int(z["nx"]), int(z["ny"])
-    wcs = _make_wcs(tile5.RA, tile5.DEC, nx, ny, pix)
+    wcs = _make_wcs(fake_tiles.RA, fake_tiles.DEC, nx, ny, pix)
     edges = np.linspace(1 / D_MAX, 1 / D_MIN, int(np.ceil((1 / D_MIN - 1 / D_MAX) / SLICE_DINV)) + 1)
     centers, half_w = 0.5 * (edges[1:] + edges[:-1]), 0.5 * (edges[1] - edges[0])
     o = s2.offsets([ref - 0.5, ref + 0.5], ref, 1 / 500.0)
@@ -135,7 +135,7 @@ def prepare() -> None:
     sx0, sx1 = max(0, int(x0 - shift_x - 8)), min(nx, int(x0 + size + shift_x + 8))
     sy0, sy1 = max(0, int(y0 - shift_y - 8)), min(ny, int(y0 + size + shift_y + 8))
     (OUT / "maps").mkdir(parents=True, exist_ok=True)
-    sources = {"clean": clean, **{f"fakes_{s}": tile5.maps_path(s, "2016") for s in tile5.SEEDS}}
+    sources = {"clean": clean, **{f"fakes_{s}": fake_tiles.maps_path(s, "2016") for s in fake_tiles.SEEDS}}
     for name, path in sources.items():
         dest = OUT / "maps" / f"{name}.npz"
         if dest.is_file():
@@ -145,9 +145,9 @@ def prepare() -> None:
                 raise ValueError(f"{path}: nights differ from the clean maps")
             np.savez(dest, psi=z["psi"][:, sy0:sy1, sx0:sx1], phi=z["phi"][:, sy0:sy1, sx0:sx1])
         print(f"wrote {dest} ({dest.stat().st_size / 1e6:.0f} MB)")
-    perms = make_derangements(mjd, tile5.SHUFFLES, seed=tile5.SHUFFLE_SEED)
+    perms = make_derangements(mjd, fake_tiles.SHUFFLES, seed=fake_tiles.SHUFFLE_SEED)
     parts = {"clean": dict(source="clean", perm=None, anti=False), "anti": dict(source="clean", perm=None, anti=True)}
-    parts |= {f"fakes_{s}": dict(source=f"fakes_{s}", perm=None, anti=False) for s in tile5.SEEDS}
+    parts |= {f"fakes_{s}": dict(source=f"fakes_{s}", perm=None, anti=False) for s in fake_tiles.SEEDS}
     parts |= {f"shuffle_{i}": dict(source="clean", perm=[int(v) for v in p], anti=False) for i, p in enumerate(perms)}
     plan = dict(
         tile="e1/t-04+02 (e1_kbo)", kbmod_commit=KBMOD_COMMIT, mjd=mjd.tolist(), ref=ref, pix=pix, nx=nx, ny=ny,
@@ -168,28 +168,28 @@ def prepare() -> None:
 def export() -> None:
     """Rebuild the 2016 maps of every round in OUT/diffbuild with --export-diffs. The rebuilt nightly maps must
     equal the ones v10 and v17 searched, which shows the fakes and processing are the same."""
-    from decam_multi_season.fields import check_disk_reserve
+    from field_registry import check_disk_reserve
     from common.orbits import draw_population
-    from decam_multi_season.prepare import _run_process
+    from prepare import _run_process
 
-    plans = [p for layer in tile5.LAYERS for p in json.loads((tile5.raw_dir(layer) / "plan.json").read_text())]
-    common = dict(field_ra=tile5.RA, field_dec=tile5.DEC, mjd_ref=tile5.REF, exp_keys=[p[0] for p in plans],
+    plans = [p for layer in fake_tiles.LAYERS for p in json.loads((fake_tiles.raw_dir(layer) / "plan.json").read_text())]
+    common = dict(field_ra=fake_tiles.RA, field_dec=fake_tiles.DEC, mjd_ref=fake_tiles.REF, exp_keys=[p[0] for p in plans],
                   mjds=np.array([p[1]["mjd_obs"] for p in plans], dtype=float),
-                  bands=[p[1]["ifilter"][0] for p in plans], mag_range=tile5.MAG_RANGE, color_mode=tile5.T.color_mode)
-    for seed in (0, *tile5.SEEDS):
+                  bands=[p[1]["ifilter"][0] for p in plans], mag_range=fake_tiles.MAG_RANGE, color_mode=fake_tiles.T.color_mode)
+    for seed in (0, *fake_tiles.SEEDS):
         folder = OUT / "diffbuild" / f"round_{seed}"
-        name = "diffs" + (f"_fakes{tile5.N_FAKES}" if seed else "")
+        name = "diffs" + (f"_fakes{fake_tiles.N_FAKES}" if seed else "")
         got = folder / f"seed_{seed}" / f"{name}.npz"
         if not got.is_file():
             check_disk_reserve(22_000_000_000)
-            truth = draw_population(n=tile5.N_FAKES if seed else 0, seed=seed, dist_range=(250.0, 2000.0), **common)
-            code = tile5.stage(folder, "2016", truth)
+            truth = draw_population(n=fake_tiles.N_FAKES if seed else 0, seed=seed, dist_range=(250.0, 2000.0), **common)
+            code = fake_tiles.stage(folder, "2016", truth)
             args = ["--seed", str(seed), "--export-diffs"]
             args += ["--fakes-file", str(folder / "fakes_input.json")] if seed else ["--fakes", "0"]
             sec = _run_process(code, args, folder / "process.log", keep_dq7=False)
             print(f"round {seed}: {sec:.0f} s", flush=True)
-        night = got.with_name(tile5.maps_path(seed, "2016").name)
-        with np.load(night) as a, np.load(tile5.maps_path(seed, "2016")) as b:
+        night = got.with_name(fake_tiles.maps_path(seed, "2016").name)
+        with np.load(night) as a, np.load(fake_tiles.maps_path(seed, "2016")) as b:
             same = all(np.array_equal(a[k], b[k], equal_nan=True) for k in ("mjd", "psi", "phi"))
             worst = float(np.nanmax(np.abs(a["psi"] - b["psi"])))
         with np.load(got) as d:
@@ -228,16 +228,16 @@ def _noise_scale(path: str) -> list[float]:
 def prepare_exp() -> None:
     """Plan for KBMOD on the per-exposure difference images with a Gaussian PSF. Night shuffles move every
     exposure of a night to the slot of another night, as v10's shuffles move nightly maps."""
-    from decam_multi_season.controls import make_derangements
-    from decam_multi_season.metrics import _make_wcs
+    from controls import make_derangements
+    from metrics import _make_wcs
 
     s2 = _s2_common()
     base = json.loads((OUT / "plan.json").read_text())  # geometry of the nightly-map run
     ref, pix, nx, ny = base["ref"], base["pix"], base["nx"], base["ny"]
-    wcs = _make_wcs(tile5.RA, tile5.DEC, nx, ny, pix)
+    wcs = _make_wcs(fake_tiles.RA, fake_tiles.DEC, nx, ny, pix)
     meta, files = None, {}
-    for name, seed in {"clean": 0, **{f"fakes_{s}": s for s in tile5.SEEDS}}.items():
-        src = OUT / "diffbuild" / f"round_{seed}" / f"seed_{seed}" / ("diffs" + (f"_fakes{tile5.N_FAKES}" if seed else "") + ".npz")
+    for name, seed in {"clean": 0, **{f"fakes_{s}": s for s in fake_tiles.SEEDS}}.items():
+        src = OUT / "diffbuild" / f"round_{seed}" / f"seed_{seed}" / ("diffs" + (f"_fakes{fake_tiles.N_FAKES}" if seed else "") + ".npz")
         with np.load(src) as z:  # uploaded whole and cropped on Modal: no second local copy
             m = dict(mjd=z["mjd"].astype(float), band=[str(b) for b in z["band"]], shape=list(z["sci"].shape))
         if meta is None:
@@ -252,10 +252,10 @@ def prepare_exp() -> None:
     night = np.floor(mjd - 0.625).astype(int)
     nights = sorted(set(night))
     nmean = np.array([mjd[night == n].mean() for n in nights])
-    with np.load(tile5.maps_path(0, "2016")) as z:
+    with np.load(fake_tiles.maps_path(0, "2016")) as z:
         if not np.allclose(z["mjd"], nmean):
             raise ValueError("nightly means differ from the nightly maps' dates")
-    perms = make_derangements(nmean, tile5.SHUFFLES, seed=tile5.SHUFFLE_SEED)
+    perms = make_derangements(nmean, fake_tiles.SHUFFLES, seed=fake_tiles.SHUFFLE_SEED)
     slot = {n: i for i, n in enumerate(nights)}
 
     def part(source, perm, anti):
@@ -269,7 +269,7 @@ def prepare_exp() -> None:
         return dict(source=source, order=order.tolist(), times=times[order].tolist(), anti=anti, aff=aff)
 
     parts = {"clean": part("clean", None, False), "anti": part("clean", None, True)}
-    parts |= {f"fakes_{s}": part(f"fakes_{s}", None, False) for s in tile5.SEEDS}
+    parts |= {f"fakes_{s}": part(f"fakes_{s}", None, False) for s in fake_tiles.SEEDS}
     parts |= {f"shuffle_{i}": part("clean", list(p), False) for i, p in enumerate(perms)}
     plan = {k: v for k, v in base.items() if k not in ("parts", "mjd", "lead_days")}
     lead = float(ref - mjd.min())
@@ -328,7 +328,7 @@ def score() -> dict:
         cands = _nms([c for c in rows if abs(c["e0"]) <= BOX and abs(c["n0"]) <= BOX], NMS_ARCSEC)
         (runs / f"{part}.json").write_text(json.dumps(dict(seconds=round(sec, 1), candidates=cands)))
         gpu_seconds[part] = sec
-    scored = {n: tile5.score(n, light_time=True) for n in COMPARE}  # where images show the fakes
+    scored = {n: fake_tiles.score(n, light_time=True) for n in COMPARE}  # where images show the fakes
     out = dict(tile=plan["tile"], protocol=plan["protocol"], gpu_seconds_per_search=float(np.median(list(gpu_seconds.values()))),
                detectors={})
     for n, (rows, rep) in scored.items():
@@ -336,7 +336,7 @@ def score() -> dict:
             if other == n:
                 continue
             orows, orep = scored[other]
-            for op, _ in tile5.OPS:
+            for op, _ in fake_tiles.OPS:
                 a = [f["best_score"] is not None and f["best_score"] > orep["operating_points"][op]["threshold"] for f in orows]
                 b = [f["best_score"] is not None and f["best_score"] > rep["operating_points"][op]["threshold"] for f in rows]
                 g, l = sum(y and not x for x, y in zip(a, b)), sum(x and not y for x, y in zip(a, b))
@@ -344,7 +344,7 @@ def score() -> dict:
                 rep["operating_points"][op].setdefault("vs", {})[other] = dict(gained=g, lost=l, p=float(p))
         out["detectors"][n] = rep
     (runs / "compare.json").write_text(json.dumps(out, indent=1))
-    for op, _ in tile5.OPS:
+    for op, _ in fake_tiles.OPS:
         for n, rep in out["detectors"].items():
             o = rep["operating_points"][op]
             vs = "  ".join(f"vs {k}: +{v['gained']} -{v['lost']} p={v['p']:.2g}" for k, v in o["vs"].items())
@@ -355,14 +355,14 @@ def score() -> dict:
 
 
 EXP_VARIANTS = ("kbmod_exp", "kbmod_exp_peak", "kbmod_exp_line", "kbmod_exp_cnn")
-FOLDS = {"A": [f"fakes_{s}" for s in tile5.SEEDS[:2]] + ["anti"] + [f"shuffle_{i}" for i in range(15)],
-         "B": [f"fakes_{s}" for s in tile5.SEEDS[2:]] + ["clean"] + [f"shuffle_{i}" for i in range(15, 30)]}
+FOLDS = {"A": [f"fakes_{s}" for s in fake_tiles.SEEDS[:2]] + ["anti"] + [f"shuffle_{i}" for i in range(15)],
+         "B": [f"fakes_{s}" for s in fake_tiles.SEEDS[2:]] + ["clean"] + [f"shuffle_{i}" for i in range(15, 30)]}
 
 
 def cnn_inputs() -> None:
     """Where the images show each fake, and the two folds, for train_cnn on Modal."""
     fakes: dict[str, list] = {}
-    for f in tile5.fake_rows(light_time=True):
+    for f in fake_tiles.fake_rows(light_time=True):
         fakes.setdefault(f"fakes_{f['seed']}", []).append([f["e0"], f["n0"]])
     (OUT / "cnn_inputs.json").write_text(json.dumps(dict(fakes=fakes, folds=FOLDS)))
     print({k: len(v) for k, v in fakes.items()}, {k: len(v) for k, v in FOLDS.items()})
@@ -371,14 +371,14 @@ def cnn_inputs() -> None:
 def _compare(names: tuple[str, ...], out_path: Path, extra: dict | None = None) -> dict:
     from scipy.stats import binomtest
 
-    scored = {n: tile5.score(n, light_time=True) for n in names}
+    scored = {n: fake_tiles.score(n, light_time=True) for n in names}
     out = dict(extra or {}, detectors={})
     for n, (rows, rep) in scored.items():
         for other in names:
             if other == n:
                 continue
             orows, orep = scored[other]
-            for op, _ in tile5.OPS:
+            for op, _ in fake_tiles.OPS:
                 a = [f["best_score"] is not None and f["best_score"] > orep["operating_points"][op]["threshold"] for f in orows]
                 b = [f["best_score"] is not None and f["best_score"] > rep["operating_points"][op]["threshold"] for f in rows]
                 g, l = sum(y and not x for x, y in zip(a, b)), sum(x and not y for x, y in zip(a, b))
@@ -429,7 +429,7 @@ def score_exp() -> dict:
     out = _compare(names, ROOT / "runs" / "kbmod_exp" / "compare.json",
                    dict(tile=plan["tile"], gpu_seconds_per_search=float(np.median(list(gpu.values()))),
                         stamp_lh=plan["stamp_lh"]))
-    for op, _ in tile5.OPS:
+    for op, _ in fake_tiles.OPS:
         for n, rep in out["detectors"].items():
             o = rep["operating_points"][op]
             vs = "  ".join(f"vs {k}: +{v['gained']} -{v['lost']}" for k, v in o["vs"].items() if k in ("v10_baseline", "v17_tier1_v2_d12_1s"))
