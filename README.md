@@ -18,7 +18,6 @@ This is experimental research code. Anything it reports is an unconfirmed detect
 |---|---|
 | `scripts/common/` | Image preparation, simulation, cache and shared V9 and V10 code |
 | `scripts/decam_multi_season/` | Multi-season detectors, GPU kernels, benchmarks and the validation harness |
-| `scripts/decam_single_season/` | Single-season searches, cross-season follow-up and earlier versions |
 | `scripts/planet_x2/` and `scripts/x2_shortstack/` | Field selection, image fetching and short-stack searches for Planet X2 |
 | `scripts/rubin/` | Prototype alert linking and orbit tests |
 | `scripts/kbmod_compare/` and `notebooks/` | KBMOD comparison tools |

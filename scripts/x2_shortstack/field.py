@@ -10,7 +10,6 @@ import sys
 from time import perf_counter
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(1, str(Path(__file__).resolve().parents[1]))
-# Last, so this folder's search.py wins over decam_single_season/search.py.
 import codepaths; codepaths.add(len(sys.path))  # noqa: E401,E402
 
 import numpy as np

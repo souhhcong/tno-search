@@ -15,6 +15,20 @@ Do not start new work from these files. They are kept so that old results can be
 | `v9_accuracy/link_test/replay/seasons/summary.py` | V9 checks, described in [scripts/common/v9/README.md](../common/v9/README.md) |
 | `e1_*`, `diagnose_recall.py`, `modal_compare.py`, `modal_patch.py` | one-off E1 and Modal checks |
 | `bench_verify.py`, `cascade.py`, `evaluate_v17.py`, `evaluate_v17_v2.py`, `fresh_c1.py`, `holdout.py`, `pooled_controls_test.py`, `real_sky_gpu.py`, `runner.py`, `test_cascade.py`, `test_v17_sparse_trial.py`, `v14_combined_5season.py`, `v15_anchors.py`, `v17_fast_bench.py`, `v17_fast_parity.py`, `v17_single_injection.py`, `v17_sparse_trial.py`, `v17_wide_bench.py`, `v20_parity.py`, `v27_validate.py`, `v28_bench.py`, `v29_near.py`, `v30_near.py`, `v31_validate.py`, `v35_audit.py`, `v35_c1.py`, `v36_c1_grid.py`, `validate_v17_v2.py` | finished multi-season experiments and past test runs from `decam_multi_season/`, moved on 21 December 2026 |
+| `make_kbmod_notebook.py` | builder for the KBMOD comparison notebook, from `kbmod_compare/` |
+
+## Single-season searches
+
+Moved here on 21 December 2026, unedited:
+
+- **`decam_single_season/`**: the one-season DECam searches `v2`–`v9`, their validation runs, the cross-season follow-up and the `overnight/` runs.
+- **`v10_single_season/`**: the V10 field runner, joint motion scoring and speed checks from `common/`, and the old whole-field search (`field_search.py`).
+
+`overnight/plan.py` and `overnight/run.py` made each DES field's tile folders, and `overnight/season_lists.py` its `chosen.json`. Every DES field has them except E2, which is sealed. The multi-season search starts from those files, so another DES field needs these scripts first. They depend on their old places, so run them from the last commit that has them there:
+
+```sh
+git worktree add ../tno-search-old 334d73c
+```
 
 ## Running one
 

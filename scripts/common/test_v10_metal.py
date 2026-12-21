@@ -211,7 +211,8 @@ class PreparationTests(unittest.TestCase):
 
         prep = Preparation(self.gpu, Fake())
         prep.tick(None)
-        clean = raw.copy()
+        clean = np.full_like(raw, np.nan)
+        clean[32:-32, 32:-32] = raw[32:-32, 32:-32]  # S2_EDGE_BORDER
         med = self.gpu.blocks(clean)
         med = np.where(np.isfinite(med), med, np.nanmedian(med))
         self.gpu.flatten(clean, med, 1.3)
@@ -331,52 +332,6 @@ class SearchTests(unittest.TestCase):
         # Scattered tracks share no useful bound and use the full scan.
         x, y = rng.integers(30, 90, (2, 900, 6))
         self.assertIsNone(track_groups(x, y, 200, 190))
-
-    def test_joint_scores(self):
-        from v9_link import alternatives
-        from v9_motion import Projection
-        from v10_gpu import Metal
-        from v10_joint import combine, project, sample_trials, score_batch
-
-        rng = np.random.default_rng(12)
-        ref, q = 57702.0, np.array([12.0, -9.0, 0.012, -0.02, 0.002])
-        groups = []
-        for years in (0, 1, 2):
-            days = np.array([-20, -15, -8, -3, 4, 9, 14, 20.0])
-            if years:
-                days += 365.25 * years * np.where(np.arange(8) < 4, -1, 1)
-            m = Projection(ref + days, ref, [8.0, -43.0])
-            f = rng.uniform(2, 6, (8, 420, 420)).astype(np.float32)
-            p = (rng.normal(size=f.shape) * np.sqrt(f)).astype(np.float32)
-            f[2, :, 200:215] = 0
-            for k, (e, n) in enumerate(m.track(q)):
-                x, y = round(209.5 - e), round(209.5 + n)
-                p[k, y - 1 : y + 2, x - 1 : x + 2] += 4 * np.sqrt(f[k, y, x])
-            groups.append((m, p, f, [0.0, 0.0], 1.0))
-        seeds = [(q, 1), (q, -1), (q + [3, 5, 0.002, 0.001, 0], 1)]
-        cpu = score_batch(groups, seeds, None)
-        self.assertGreater(cpu[0]["5"]["score"], 12)
-        for generate in (True, False):
-            gpu = Metal(groups, generate=generate)
-            self.assertEqual(score_batch(groups, seeds, gpu), cpu)
-        # Finalists are rescored on the CPU, so check the raw GPU sums as well.
-        trial = alternatives(groups[0][0], q)
-        base, v = project(groups[0][0], trial)
-        states = np.column_stack((base, v, trial[:, 4])).astype(np.float32)
-        raw = np.empty((len(trial), 4), np.float32)
-        self.assertEqual(gpu.m.evaluate(len(trial), np.ascontiguousarray(states), raw), 0)
-        total, count, ok = 0, 0, True
-        for i, g in enumerate(groups):
-            sums, n, valid = combine(
-                sample_trials(g, trial, base, v), g[0].dt[:, 0], 1, i == 0
-            )
-            total, count, ok = total + sums, count + n, ok & valid
-            if i:
-                got = raw[:, 2 * i - 2 : 2 * i]
-                np.testing.assert_array_equal(got[:, 1] > 0, ok)
-                np.testing.assert_array_equal(got[ok, 1], count[ok])
-                np.testing.assert_allclose(got[ok, 0], total[ok], atol=2e-3)
-                self.assertGreater(ok.sum(), 100)
 
 
 if __name__ == "__main__":

@@ -10,7 +10,6 @@ Code and data are grouped by the work they belong to. `data/` has the same group
 |---|---|
 | `common/` | used by several kinds of work: image cache and Drive, downloads, map building (`v10_*`, `v16_*`, `v9/code/`), fakes (`orbits.py`, `psf_stamps.py`), known-object lookups, the refactor tool |
 | `decam_multi_season/` | the multi-season DECam search, one folder per stage ([below](#how-the-live-search-fits-together)) |
-| `decam_single_season/` | the earlier one-season DECam searches (`v2`–`v9`, `overnight/`, cross-season, MPC tracklets) |
 | `rubin/` | Rubin alerts: linking, orbits, and checks in DECam ([docs/rubin.md](../docs/rubin.md)) |
 | `planet_x2/` | HSC-SSP and survey coverage of Planet X2's band ([docs/hsc-deep-plan.md](../docs/hsc-deep-plan.md)) |
 | `kbmod_compare/` | the KBMOD comparison |
@@ -145,7 +144,7 @@ All in `decam_multi_season/` unless a folder is given.
 | Survey coverage of Planet X2's band, expected depth, share excluded by other searches | `band_map.py`, `band_coverage.py`, `decam_stack_depth.py`, `x2_exclusion.py` |
 | Next DECam fields to search for Planet X2, best chance per GB first (`--check` reproduces the depth map) | `next_fields.py` |
 | Fetch those fields from the archive into Drive with Google Colab (`plan`, `notebook`, `import`; [docs/data.md](../docs/data.md)) | `colab_fetch.py`, `colab_worker.py` |
-| Old MPC tracklets against one-night candidates | `decam_single_season/itf_search.py`, `itf_past.py` |
+| Old MPC tracklets against one-night candidates | `itf_search.py`, `itf_past.py` |
 
 ## Rubin alerts (`rubin/`; a feasibility question, still open)
 
@@ -224,6 +223,6 @@ Until 21 December 2026 the multi-season files sat in one folder and carried the 
 ## History
 
 - **`attic/`**: scripts from earlier searches that nothing live imports or runs (ZTF, Milky Way, Planet Nine region, candidate A, V9 checks), and finished multi-season experiments. Do not start new work from them.
-- `decam_single_season/` holds `v2/`–`v9` and the `validation_*`, `s2_*`, `a_tracks.py` and `v9_*` scripts from earlier searches. Something live still imports or runs some of them, such as `v5/measure.py`, `v4/long_search.py`, `v9_motion.py`, `v9_rank.py` and `v9_search.py`.
+- **The single-season searches** (`decam_single_season/`: `v2`–`v9`, `overnight/`, cross-season follow-up) and the V10 field runner, joint scoring and benchmarks were moved to `attic/` on 21 December 2026. They produced the DES tile folders and the `chosen.json` night lists that `search_tile.py` and `fresh_field.py` still read ([preparing another DES field](attic/README.md#single-season-searches)).
 - Most scripts that ran the past tests (`evaluate_v17*.py`, `validate_v17_v2.py`, `holdout.py`, `runner.py`, `v27_validate.py`, `v31_validate.py`) are in `attic/`. `evaluate.py`, `validate_v17.py` and `harness.py` are [in git history](attic/README.md#deleted-experiments). Use `bench_run.py` for new tests.
 - Notes on the V10 speed-ups (`V10*.md`) are in [docs/archive/v10/](../docs/archive/v10/).

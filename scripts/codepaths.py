@@ -6,7 +6,7 @@ A script that imports other scripts starts with
     import codepaths; codepaths.add()  # noqa: E401,E402
 
 Module names are unique across the folders in GROUPS, so their order does not matter. Older copies of some
-modules (common/v9/code, decam_single_season/v2 and others) share names with modules here; a script that needs one
+modules (common/v9/code) share names with modules here; a script that needs one
 puts that folder before these, as it always did. scripts/common/refactor.py checks that every import still loads
 the same file after code moves.
 """
@@ -19,7 +19,7 @@ from pathlib import Path
 SCRIPTS = Path(__file__).resolve().parent
 ROOT = SCRIPTS.parent
 GROUPS = ("common", "decam_multi_season/run", "decam_multi_season/maps", "decam_multi_season/detect",
-          "decam_multi_season/verify", "decam_multi_season/evaluate", "decam_single_season", "rubin", "planet_x2", "kbmod_compare", "outreach")
+          "decam_multi_season/verify", "decam_multi_season/evaluate", "rubin", "planet_x2", "kbmod_compare", "outreach")
 
 
 def dirs() -> list[str]:

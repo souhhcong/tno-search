@@ -17,7 +17,7 @@ sys.path.insert(0, str(next(p for p in Path(__file__).resolve().parents if p.nam
 import codepaths; codepaths.add()  # noqa: E401,E402
 import validation_data as vd
 from archive_pool import ArchivePool
-from field_search import Field
+from ccd_download import CcdDownload
 from fits_stream import should_stream
 
 ROOT = Path("data/decam_single_season/cross_season")
@@ -258,8 +258,7 @@ def fetch(plan, on_done=None, priority=None, *, total_bytes=0):
 
 
 def _fetch_direct(plan, on_done, priority):
-    field = Field.__new__(Field)
-    field.root, field.raw = ROOT, RAW
+    download = CcdDownload(ROOT, RAW)
     with ArchivePool(per_host=PER_HOST) as pool:
         cap = max(1, min(WORKERS, pool.capacity))
         jobs = build_jobs(plan, RAW, chunk=CHUNK, workers=cap, priority=priority)
@@ -320,7 +319,7 @@ def _fetch_direct(plan, on_done, priority):
             def submit_job(jid):
                 st = states[jid]
                 fut = exec_pool.submit(
-                    field.retrieve,
+                    download.retrieve,
                     *st["job"],
                     pool=pool,
                     cancel=st["cancel"],
@@ -367,7 +366,7 @@ def _fetch_direct(plan, on_done, priority):
                             if should_hedge and pool.has_idle(avoid={st["ip"]}):
                                 st["hedged"] = True
                                 hfut = exec_pool.submit(
-                                    field.retrieve,
+                                    download.retrieve,
                                     *st["job"],
                                     pool=pool,
                                     cancel=st["cancel"],

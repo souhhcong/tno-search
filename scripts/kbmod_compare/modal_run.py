@@ -22,7 +22,7 @@ import time
 
 import modal
 
-KBMOD_COMMIT = "2f478b1a213da48e2930d859bd69aab9a9d807cb"  # keep in sync with make_kbmod_notebook.py
+KBMOD_COMMIT = "2f478b1a213da48e2930d859bd69aab9a9d807cb"
 GPU = os.environ.get("MODAL_GPU", "T4")
 BASE = "/content/tno-search"  # the notebook's working directory when USE_DRIVE=False
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))

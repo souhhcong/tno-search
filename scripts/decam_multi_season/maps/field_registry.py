@@ -9,7 +9,6 @@ from pathlib import Path
 
 RESERVED_FIELDS = frozenset({"e2"})
 
-# Matches scripts/decam_single_season/v9_search.py and scripts/decam_single_season/validated_search.py
 FIELDS: dict[str, tuple[float, float, float, float, str]] = {
     "s1": (42.82, 0.0, 57680.0, 57732.0, "data/decam_single_season/s1_blind/raw"),
     "s2": (41.1937, -0.9884, 57680.0, 57724.0, "data/common/s2_raw"),

@@ -1,4 +1,4 @@
-"""Numerical checks for the native search and targeted stamp scan."""
+"""Numerical checks for the native search."""
 import sys
 from pathlib import Path
 import unittest
@@ -9,10 +9,8 @@ import codepaths  # noqa: E402
 
 codepaths.add()
 from fast_stack import prepare, search
-from known_fast import family
 from refine import refine, extended, grid_tracks, subpixel
 from s2_common import offsets
-from known_score import per_night
 
 
 class StackTest(unittest.TestCase):
@@ -84,27 +82,6 @@ class StackTest(unittest.TestCase):
             self.assertTrue(extended(sign*halo, f, tracks, .5, sign, 1.6, .2)[0])
             self.assertFalse(extended(sign*halo, f, tracks, .5, sign, 1.6)[0])
             self.assertTrue(np.isneginf(subpixel(sign*p, f*0, *args)[0][0]))
-
-    def test_family_matches_original_grid(self):
-        rng = np.random.default_rng(15)
-        f = rng.uniform(size=(6, 100, 100))
-        f[f < .2] = 0
-        p = rng.normal(size=f.shape)
-        mjd = np.array([0, 3, 5, 12, 19, 40])
-        a, b = prepare(p, f)
-        np.testing.assert_allclose(a, np.clip(p, -4*np.sqrt(f), 4*np.sqrt(f)), atol=1e-6)
-        pos, neg = family(a, b, mjd, .5, 49.5, 49.5)
-        P, F = per_night(a, b, mjd, .5, 49.5, 49.5, 1)
-        score = P.sum(1)/np.sqrt(np.maximum(F.sum(1), 1e-30))
-        valid = score[(F>0).sum(1)>=5]
-        np.testing.assert_allclose([pos["score"], neg["score"]], [valid.max(), -valid.min()])
-        prior = family(a, b, mjd, .5, 49.5, 49.5, sigma=1.6)
-        yy, xx = np.ogrid[-30:31, -30:31]
-        penalty = (xx**2 + yy**2) * (.5/1.6)**2
-        for sign, peak in zip((1, -1), prior):
-            expected = np.maximum(sign*score, 0)**2 - penalty
-            self.assertAlmostEqual(peak["score"], np.sqrt(expected[(F>0).sum(1)>=5].max()), places=5)
-        self.assertIsNone(family(a, b*0, mjd, .5, 49.5, 49.5)[0]["score"])
 
 
 if __name__ == "__main__":

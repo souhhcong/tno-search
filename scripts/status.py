@@ -63,7 +63,7 @@ def code_path(root: Path, rel: str) -> Path:
         old = old.relative_to("bench")
         groups = ("decam_multi_season", "common")
     else:
-        groups = ("common", "decam_single_season", "decam_multi_season")
+        groups = ("common", "decam_multi_season")
     matches = [root / "scripts" / g / old for g in groups if (root / "scripts" / g / old).is_file()]
     return matches[0] if len(matches) == 1 else path
 

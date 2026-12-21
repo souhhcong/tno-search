@@ -1,7 +1,6 @@
 import concurrent.futures as cf
 import hashlib
 import http.server
-import json
 import sys
 import tempfile
 import threading
@@ -12,10 +11,8 @@ from unittest.mock import patch
 sys.path.insert(0, str(next(p for p in Path(__file__).resolve().parents if p.name == "scripts")))
 import codepaths; codepaths.add()  # noqa: E401,E402
 
+import ccd_download
 import cross_archive as ca
-import cross_plan as cp
-import cross_season as cs
-import field_search
 import fits_stream as fs
 import numpy as np
 import requests
@@ -243,169 +240,6 @@ class TestBuildJobs(unittest.TestCase):
             self.assertEqual([w[1] for w in exp0_img[3]], ["N2", "N3"])
 
 
-class TestFixedTrackReserveAndTwoPhase(unittest.TestCase):
-    def test_schedule_fixed_track_and_write_false(self):
-        # Verify hold=True with trajectories uses radius=38 (no 50"/yr cone) and write=False writes nothing.
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            raw = root / "raw"
-            raw.mkdir()
-            # Minimal header with 2 CCDs: one at the fixed track, one 100" away (inside 138" cone, outside 38").
-            hdr = [
-                {},
-                {
-                    "EXTNAME": "N1",
-                    "NAXIS1": 100,
-                    "NAXIS2": 100,
-                    "CRVAL1": 8.0,
-                    "CRVAL2": -43.0,
-                    "CRPIX1": 50.0,
-                    "CRPIX2": 50.0,
-                    "CD1_1": -0.263 / 3600,
-                    "CD1_2": 0.0,
-                    "CD2_1": 0.0,
-                    "CD2_2": 0.263 / 3600,
-                },
-                {
-                    "EXTNAME": "N2",
-                    "NAXIS1": 100,
-                    "NAXIS2": 100,
-                    "CRVAL1": 8.0,
-                    "CRVAL2": -43.0 + 100.0 / 3600,
-                    "CRPIX1": 50.0,
-                    "CRPIX2": 50.0,
-                    "CD1_1": -0.263 / 3600,
-                    "CD1_2": 0.0,
-                    "CD2_1": 0.0,
-                    "CD2_2": 0.263 / 3600,
-                },
-            ]
-            (raw / "exp1_hdr.json").write_text(json.dumps(hdr))
-            rows = [["exp1", {"mjd_obs": 57702.0 + 730.5}, {}, []]]
-            job = dict(
-                name="t0_0",
-                ref=57702.0,
-                point=[8.0, -43.0],
-                q=[0.0, 0.0, 0.0, 0.0, 1.0 / 1000.0],
-                tier=0,
-            )
-            with patch.object(cp, "ROOT", root), patch.object(cp, "RAW", raw):
-                cone = cp.schedule([job], rows, hold=True, trajectories=None, write=False)
-                fixed = cp.schedule(
-                    [job], rows, hold=True, trajectories={"t0_0": job["q"]}, write=False
-                )
-            self.assertFalse((root / "reserve.json").exists())
-            cone_ccds = {w[1] for w in cone[0][3]}
-            fixed_ccds = {w[1] for w in fixed[0][3]}
-            self.assertIn("N1", fixed_ccds)
-            self.assertNotIn("N2", fixed_ccds)
-            self.assertIn("N2", cone_ccds)
-
-    def test_cross_season_two_phase_and_linked_reserve(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            (root / "inventory.json").write_text("[]")
-            job = dict(
-                name="t0_0",
-                point=[8.0, -43.0],
-                ref=57702.0,
-                times=[57700.0, 57704.0],
-                q=[0.0, 0.0, 0.0, 0.0, 0.001],
-                rank=0.9,
-                score=None,
-                tier=0,
-                aliases=[],
-            )
-            (root / "queue.json").write_text(json.dumps([job]))
-            (root / "adjacent.json").write_text("[]")
-            order = []
-
-            def fake_eval(j, stage, adj=None):
-                order.append(stage)
-                return dict(
-                    nights=8,
-                    score=3.0,
-                    drop=2.0,
-                    eligible=True,
-                    accepted=False,
-                    positive={"score": 3.0},
-                    negative={"score": 3.0},
-                    baseline={"score": 1.0},
-                    q=j["q"],
-                    nightly={},
-                )
-
-            with (
-                patch.object(cs, "ROOT", root),
-                patch.object(cs, "queue", return_value=[job]),
-                patch.object(cs, "evaluate", side_effect=fake_eval),
-                patch.object(cs, "prepare") as prep,
-                patch.object(sys, "argv", ["cross_season.py", "--linked-reserve"]),
-            ):
-                cs.main()
-
-            self.assertEqual(order, ["adjacent"])
-            prep.assert_not_called()
-
-    def test_cross_season_default_reserve_uses_original_area(self):
-        for flag, expect_trajs in [(False, False), (True, True)]:
-            with tempfile.TemporaryDirectory() as tmp:
-                root = Path(tmp)
-                (root / "inventory.json").write_text("[]")
-                job = dict(
-                    name="t0_0",
-                    point=[8.0, -43.0],
-                    ref=57702.0,
-                    times=[57700.0, 57704.0],
-                    q=[0.0, 0.0, 0.0, 0.0, 0.001],
-                    rank=0.9,
-                    score=None,
-                    tier=0,
-                    aliases=[],
-                )
-                (root / "queue.json").write_text(json.dumps([job]))
-                (root / "adjacent.json").write_text("[]")
-                seen_calls = []
-
-                def fake_prepare(hold, trajectories=None, write=True, names=None):
-                    seen_calls.append((hold, trajectories, write, names))
-                    return []
-
-                def fake_eval(j, stage, adj=None):
-                    return dict(
-                        nights=8,
-                        score=3.0,
-                        drop=2.0,
-                        eligible=True,
-                        accepted=False,
-                        positive={"score": 3.0},
-                        negative={"score": 3.0},
-                        baseline={"score": 1.0},
-                        q=j["q"],
-                        nightly={},
-                    )
-
-                argv = ["cross_season.py"] + (["--narrow-reserve"] if flag else [])
-                with (
-                    patch.object(cs, "ROOT", root),
-                    patch.object(cs, "queue", return_value=[job]),
-                    patch.object(cs, "evaluate", side_effect=fake_eval),
-                    patch.object(cs, "prepare", side_effect=fake_prepare),
-                    patch.object(sys, "argv", argv),
-                ):
-                    cs.main()
-
-                self.assertEqual(len(seen_calls), 1)
-                hold, trajs, _, names = seen_calls[0]
-                self.assertTrue(hold)
-                self.assertIsNone(names)
-                if expect_trajs:
-                    self.assertIsNotNone(trajs)
-                    self.assertIn("t0_0", trajs)
-                else:
-                    self.assertIsNone(trajs)
-
-
 class TestFitsStreamAndHedging(unittest.TestCase):
     def _make_mef(self):
         # Build a valid multi-extension FITS byte stream: Primary + 5 extensions
@@ -552,14 +386,13 @@ class TestFitsStreamAndHedging(unittest.TestCase):
             return Reply(replies[min(len(urls), len(replies)) - 1])
 
         with tempfile.TemporaryDirectory() as td:
-            field = field_search.Field.__new__(field_search.Field)
-            field.raw = Path(td)
+            field = ccd_download.CcdDownload(td, td)
             field.log = lambda **row: log.append(row)
             error = None
             with (
-                patch.object(field_search.requests, "get", get),
-                patch.object(field_search.time, "sleep", lambda _: None),
-                patch.object(field_search, "RESERVE", 0),
+                patch.object(ccd_download.requests, "get", get),
+                patch.object(ccd_download.time, "sleep", lambda _: None),
+                patch.object(ccd_download, "RESERVE", 0),
             ):
                 try:
                     field.retrieve("exp", "img", self.good_md5, [(1, "S29")], **kwargs)
@@ -581,7 +414,7 @@ class TestFitsStreamAndHedging(unittest.TestCase):
 
         # Two bad copies stop the download and save nothing.
         urls, saved, log, error = self._retrieve([wrong], **checked)
-        self.assertIsInstance(error, field_search.DamagedFile)
+        self.assertIsInstance(error, ccd_download.DamagedFile)
         self.assertEqual((len(urls), saved), (2, []))
         self.assertFalse([u for u in urls if "hdus" in u])
         self.assertEqual([r["stage"] for r in log], ["download_error"] * 2)
@@ -652,7 +485,7 @@ class TestFitsStreamAndHedging(unittest.TestCase):
                 patch.object(ca, "HEDGE_STREAM", 0.05),
                 patch.object(ca, "HEDGE_HDUS", 0.05),
                 patch.object(ca, "ArchivePool", lambda per_host=8: ArchivePool(ips=["10.0.0.1", "10.0.0.2"], per_host=per_host)),
-                patch.object(ca.Field, "retrieve", fake_retrieve),
+                patch.object(ca.CcdDownload, "retrieve", fake_retrieve),
             ):
                 ca.fetch(plan, on_done=lambda: done_count.append(1))
 
@@ -694,7 +527,7 @@ class TestFitsStreamAndHedging(unittest.TestCase):
                 patch.object(ca, "HEDGE_STREAM", 0.05),
                 patch.object(ca, "HEDGE_HDUS", 0.05),
                 patch.object(ca, "ArchivePool", lambda per_host=8: ArchivePool(ips=["10.0.0.1", "10.0.0.2"], per_host=per_host)),
-                patch.object(ca.Field, "retrieve", fake_retrieve),
+                patch.object(ca.CcdDownload, "retrieve", fake_retrieve),
             ):
                 ca.fetch(plan)
 
@@ -757,7 +590,7 @@ class TestFitsStreamAndHedging(unittest.TestCase):
                     "ArchivePool",
                     lambda per_host=8: ArchivePool(ips=["10.0.0.1", "10.0.0.2"], per_host=2),
                 ),
-                patch.object(ca.Field, "retrieve", fake_retrieve),
+                patch.object(ca.CcdDownload, "retrieve", fake_retrieve),
             ):
                 ca.fetch(plan, on_done=lambda: done_count.append(1))
 
@@ -801,7 +634,7 @@ class TestFitsStreamAndHedging(unittest.TestCase):
                     "ArchivePool",
                     lambda per_host=8: ArchivePool(ips=["10.0.0.1", "10.0.0.2"], per_host=2),
                 ),
-                patch.object(ca.Field, "retrieve", fake_retrieve),
+                patch.object(ca.CcdDownload, "retrieve", fake_retrieve),
             ):
                 ca.fetch(plan)
 

@@ -54,9 +54,8 @@ class TestFields(unittest.TestCase):
 
 
 class TestOrbits(unittest.TestCase):
-    def test_keplerian_matches_motion_orbits(self):
-        sys.path.insert(0, str(REPO_ROOT / "scripts" / "decam_single_season" / "overnight"))
-        import motion_orbits
+    def test_keplerian_matches_direct_integration(self):
+        import orbit_truth
 
         ref = 57706.0
         mjds = np.array([57685.0, 57695.0, 57706.0, 57718.0, 57730.0])
@@ -64,9 +63,9 @@ class TestOrbits(unittest.TestCase):
         sun_ref, sun_vref = sun_posvel(ref)
 
         rng = np.random.default_rng(12345)
-        _d, r0, v0 = motion_orbits.draw(rng, (42.82, 0.0), ref)
+        _d, r0, v0 = orbit_truth.draw(rng, (42.82, 0.0), ref)
         ra1, dec1 = integrate_keplerian(r0, v0, ref, mjds, obs_xyz, sun_xyz, sun_ref, sun_vref)
-        dirs2 = motion_orbits.truth(r0, v0, ref, mjds)
+        dirs2 = orbit_truth.truth(r0, v0, ref, mjds)
         ra2 = np.degrees(np.arctan2(dirs2[:, 1], dirs2[:, 0])) % 360.0
         dec2 = np.degrees(np.arcsin(dirs2[:, 2]))
 
