@@ -107,7 +107,7 @@ The map builder did not change. The first baseline overlapped low-priority CPU t
 
 The 512-patch trial took 0.10–0.11 s per warm shuffle on prepared maps. It changed the best clean real score from 7.3738 to 7.1029 and the first injected shuffle from 7.8855 to 7.9165. All 20 leading injected positions had a candidate within 2.5 arcsec at the reference epoch, but that proximity alone cannot identify an orbit. No cutoffs or detections were inferred from these partial controls.
 
-Use `v17_paired.py BASELINE e1_t-04+02 --baseline-runner fast --pairs 1` with `--maps build` (after preflight) or `--maps keep`. For the exploratory trial use `V10_DEVICE=metal .venv/bin/python -B scripts/decam_multi_season/v17_sparse_trial.py` with the two existing profile caches (clean E1 `t-04+02` and three-season E1 `t+03-02`, seed 20261216).
+Use `v17_paired.py BASELINE e1_t-04+02 --baseline-runner fast --pairs 1` with `--maps build` (after preflight) or `--maps keep`. For the exploratory trial use `V10_DEVICE=metal .venv/bin/python -B scripts/attic/v17_sparse_trial.py` with the two existing profile caches (clean E1 `t-04+02` and three-season E1 `t+03-02`, seed 20261216).
 
 ## Direct exposure reads and linker dispatch in v17_fast (16 December 2026)
 
@@ -202,7 +202,7 @@ V10_DEVICE=metal .venv/bin/python -B scripts/decam_multi_season/v17_map_parity.p
 
 ## v17_fast parity on used Evaluation 3 tiles (16 December 2026) — stopped at 8 of 15 rounds
 
-A frozen sweep (`data/decam_multi_season/bench/v17_fast_parity/plan.json`, run with `scripts/decam_multi_season/v17_fast_parity.py`) compared the original v17 night search with `v17_fast` on Evaluation 3 tiles. These tiles were already used, so no fresh sky was spent. Each tile was to run three rounds: clean maps, then 150 raw-image gravity fakes with KBO colours at 250–2000 AU, then 150 at 180–250 AU. The fakes were also present in the shuffled controls. Both runners searched the same masked arrays with the same shuffle schedule. The checks covered real candidates, every control (each skipped control was rerun afterwards, outside the timing), the cutoff or early-stop bound, and the merged detections. Pass required all 15 rounds on five tiles to be exact.
+A frozen sweep (`data/decam_multi_season/bench/v17_fast_parity/plan.json`, run with `scripts/attic/v17_fast_parity.py`) compared the original v17 night search with `v17_fast` on Evaluation 3 tiles. These tiles were already used, so no fresh sky was spent. Each tile was to run three rounds: clean maps, then 150 raw-image gravity fakes with KBO colours at 250–2000 AU, then 150 at 180–250 AU. The fakes were also present in the shuffled controls. Both runners searched the same masked arrays with the same shuffle schedule. The checks covered real candidates, every control (each skipped control was rerun afterwards, outside the timing), the cutoff or early-stop bound, and the merged detections. Pass required all 15 rounds on five tiles to be exact.
 
 The user stopped the sweep after 8 rounds, while the C3 near round was running. The C3 near round and the X2 `t-03+01` and X1 `t+01+01` tiles did not run. Under the frozen rule the verdict is **incomplete, not a pass**. All 8 finished rounds were exact.
 
@@ -234,7 +234,7 @@ Both paths used indexed shuffles, identical masked arrays, the same early stoppi
 
 All 227,819 candidate records across the four comparisons matched exactly, including scores and ordering. Decisions, merged records, control counts and full cutoffs or early-stop bounds were identical. The five-season serial times varied from 14.70 to 17.83 s. An earlier pass with just pyramid reuse and CPU overlap took 10.58–10.63 s against 11.66–11.82 s on that input. Compare paired rows within each run. The measurements do not isolate the contribution of each change or predict whole-survey timing.
 
-After [preflight](data.md), run `V10_DEVICE=metal .venv/bin/python -B scripts/decam_multi_season/v17_fast_bench.py --batch t-04+02` and repeat with `t+03-02`. Omitting `--batch` compares to the original copying runner. The injection fixture tests exact decisions with shuffled injected maps. See below for recovery with clean calibration.
+After [preflight](data.md), run `V10_DEVICE=metal .venv/bin/python -B scripts/attic/v17_fast_bench.py --batch t-04+02` and repeat with `t+03-02`. Omitting `--batch` compares to the original copying runner. The injection fixture tests exact decisions with shuffled injected maps. See below for recovery with clean calibration.
 
 ## v17_fast on retired tiles (16 December 2026)
 
@@ -253,7 +253,7 @@ A separate five-season CLI run on t-04+02 took 46.3 s from map preparation throu
 
 The fast runner searches the real maps first. For the full planned control area A, set k = floor(5 × A) using the same rounding tolerance as `far_threshold`. Once k + 1 finite control scores exist, the score at that descending rank can only increase as further controls arrive. If the current rank plus the cutoff tolerance already excludes the highest real peak, no peak can pass. Otherwise run all controls and use the original cutoff. Indexed shuffling copies only the anchor maps.
 
-To reproduce after [image preflight](data.md), run `V10_DEVICE=metal .venv/bin/python -B scripts/decam_multi_season/v17_fast_bench.py t-04+02` and then repeat with `t+03-02`. The first uses cached clean gravity maps. The second builds disposable maps from local images. See the [night runner](../scripts/README.md) for output fields.
+To reproduce after [image preflight](data.md), run `V10_DEVICE=metal .venv/bin/python -B scripts/attic/v17_fast_bench.py t-04+02` and then repeat with `t+03-02`. The first uses cached clean gravity maps. The second builds disposable maps from local images. See the [night runner](../scripts/README.md) for output fields.
 
 ### Recovery diagnostic on the same speed fixture
 
@@ -285,7 +285,7 @@ Exploratory random pilot on E1 t+03-02, 2015–17, Apple M5, Metal. The first 15
 
 All three comparisons recovered the same 11/15 (73.3%). IDs 23, 127, 14 and 18 were missed in all three. The isolated misses stopped at 16 controls (40.6 s mean, no full cutoff). All 11 isolated hits used 31 controls (56.2 s mean). Their rounded cutoffs ranged from 7.731 to 7.756, median 7.731, close to 7.732 for clean controls and lower than 8.336 for packed controls. The 15 completed runner timings totalled 780 s. None of the three IDs gained by clean calibration on the full benchmark appeared in this sample. This pilot cannot rule out density effects near threshold or across other sky backgrounds.
 
-Read saved results with `.venv/bin/python -B scripts/decam_multi_season/v17_single_injection.py --limit 15 --report`. The comparison requires the local reference files under `bench/v17_misses_dz0j5bvj`. Per-object results stay in `data/decam_multi_season/bench/v17_single_e1_t+03-02_20261216/`.
+Read saved results with `.venv/bin/python -B scripts/attic/v17_single_injection.py --limit 15 --report`. The comparison requires the local reference files under `bench/v17_misses_dz0j5bvj`. Per-object results stay in `data/decam_multi_season/bench/v17_single_e1_t+03-02_20261216/`.
 
 ## Validation harness: 12.9 minutes instead of 15.7 (15 December 2026)
 
@@ -315,7 +315,7 @@ Three exact optimizations (verified bit/float-identical to `v17_tier1` on `e1_kb
    - `14`-night PSF-correlated map (`488,862` tracks): `5.567 s -> 1.137 s` (**4.9× faster**, `max_diff = 0.00`).
 2. **Multi-threaded C static-residual mask (`v17_kernel.c:mask_static_accum_layer` / `mask_static_apply_layer`, `v17_clean.py`):** Replaced the pure-NumPy night loop with 8-thread C row-chunks.
    - `e1_kbo` 3-layer clean map: `2.61 s -> 0.221 s` warm (**11.8× faster**).
-3. **GPU median map building (`scripts/common/v16_process.py`):** Used in `scripts/decam_multi_season/evaluate_v17.py` whenever all bands have `<= 32` exposures (all 8 Evaluation 2 tiles had `max_band <= 28`).
+3. **GPU median map building (`scripts/common/v16_process.py`):** Used in `scripts/attic/evaluate_v17.py` whenever all bands have `<= 32` exposures (all 8 Evaluation 2 tiles had `max_band <= 28`).
 
 Observed median per-search times in Evaluation 2 (`v17_tier1` vs `v10_baseline`, including map masking):
 - 1-season 9n (`s1 t+00+02`): `0.99 s` vs `3.84 s`
@@ -337,7 +337,7 @@ Two additional zero-approximation speed-ups cut the `57.0 min` Evaluation 2 runt
 
 **GPU star removal, used in Evaluations 2 and 3.** `scripts/common/v16_process.py`. `v10_process.py` silently uses the CPU above 16 exposures per filter, which affects X1, X2, X3 and C3. Maps are identical on X1 `t+02+01`, C3 `t+03-04` and E1 `t-04+04`. The 2015/2017 maps take 8 s instead of 19 s on X1 and 5 s instead of 11 s on C3. E1 does not change. Above 32 exposures it stops with an error. The current harness selects v16 directly. Tests: `test_v16_process.py`.
 
-**Five control runs per tile, pooled over similar tiles:** `scripts/decam_multi_season/pooled_controls_test.py`, with the rule fixed before the night run (`data/decam_multi_season/multiseason/pooled_controls_rule.json`). It passed all four checks, but it helps less than hoped:
+**Five control runs per tile, pooled over similar tiles:** `scripts/attic/pooled_controls_test.py`, with the rule fixed before the night run (`data/decam_multi_season/multiseason/pooled_controls_rule.json`). It passed all four checks, but it helps less than hoped:
 
 - 59 of 100 tiles can be pooled. Held-out false alarms are 3.4 per deg² (target 5), the median cutoff moves by +0.05, and one tile is above 15 per deg² (X1 `t+03+01`, 22).
 - It fails for the five-season E1 tiles: 29 of 30 keep their 31 runs, because one noisy tile in each group pushes the shared cutoff above 10.

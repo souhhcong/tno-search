@@ -130,7 +130,7 @@ The tile was picked on coverage alone: the best-covered unused five-season E1 ti
 
 ## Validation 4: X1 `t+02+00`, `v17_tier1_v2` (`v17_tier1_v2_d12`), 14 December 2026 — passed
 
-Fresh, 100%-local tile (`552/552` images, 3 seasons), frozen first (`data/decam_multi_season/bench/validate_x1_t+02+00_v17_v2/freeze.json`) and run once with `scripts/decam_multi_season/validate_v17_v2.py` in `4m 51s` (`288.1 s`). `600` KBO fakes at `250–2000 AU` + `150` at `180–250 AU`, `30` shuffles + anti-parallax, matched `far_5` cutoffs.
+Fresh, 100%-local tile (`552/552` images, 3 seasons), frozen first (`data/decam_multi_season/bench/validate_x1_t+02+00_v17_v2/freeze.json`) and run once with `scripts/attic/validate_v17_v2.py` in `4m 51s` (`288.1 s`). `600` KBO fakes at `250–2000 AU` + `150` at `180–250 AU`, `30` shuffles + anti-parallax, matched `far_5` cutoffs.
 
 | Search | Cutoff (`far_5`) | Fakes found (250–2000 AU) | 50% depth | Clean peaks |
 |---|---|---|---|---|

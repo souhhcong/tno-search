@@ -14,6 +14,7 @@ Do not start new work from these files. They are kept so that old results can be
 | `validation_gaia/horizons/sky/stamps.py`, `known_astrometry/compare/download.py`, `s2_compare.py`, `s1_blind_*.py` | checks from up to 12 December, described in [docs/archive/README_2026-12-12.md](../../docs/archive/README_2026-12-12.md) |
 | `v9_accuracy/link_test/replay/seasons/summary.py` | V9 checks, described in [scripts/common/v9/README.md](../common/v9/README.md) |
 | `e1_*`, `diagnose_recall.py`, `modal_compare.py`, `modal_patch.py` | one-off E1 and Modal checks |
+| `bench_verify.py`, `cascade.py`, `evaluate_v17.py`, `evaluate_v17_v2.py`, `fresh_c1.py`, `holdout.py`, `pooled_controls_test.py`, `real_sky_gpu.py`, `runner.py`, `test_cascade.py`, `test_v17_sparse_trial.py`, `v14_combined_5season.py`, `v15_anchors.py`, `v17_fast_bench.py`, `v17_fast_parity.py`, `v17_single_injection.py`, `v17_sparse_trial.py`, `v17_wide_bench.py`, `v20_parity.py`, `v27_validate.py`, `v28_bench.py`, `v29_near.py`, `v30_near.py`, `v31_validate.py`, `v35_audit.py`, `v35_c1.py`, `v36_c1_grid.py`, `validate_v17_v2.py` | finished multi-season experiments and past test runs from `decam_multi_season/`, moved on 21 December 2026 |
 
 ## Running one
 
@@ -22,3 +23,5 @@ Paths inside these files still say `scripts/NAME.py`, and many find their import
 ```sh
 git mv scripts/attic/NAME.py scripts/ && .venv/bin/python -B scripts/NAME.py ...
 ```
+
+Multi-season scripts go back to `scripts/decam_multi_season/` instead of `scripts/`. Commands for them in the docs and in their own docstrings assume that folder.

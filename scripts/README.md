@@ -161,7 +161,7 @@ All in `decam_multi_season/` unless a folder is given.
 
 ## History
 
-- **`attic/`**: 58 scripts from earlier searches that nothing live imports or runs (ZTF, Milky Way, Planet Nine region, candidate A, V9 checks). Do not start new work from them.
+- **`attic/`**: scripts from earlier searches that nothing live imports or runs (ZTF, Milky Way, Planet Nine region, candidate A, V9 checks), and finished multi-season experiments. Do not start new work from them.
 - `decam_single_season/` holds `v2/`–`v9` and the `validation_*`, `s2_*`, `a_tracks.py` and `v9_*` scripts from earlier searches. Something live still imports or runs some of them, such as `v5/measure.py`, `v4/long_search.py`, `v9_motion.py`, `v9_rank.py` and `v9_search.py`.
-- `decam_multi_season/evaluate.py`, `evaluate_v17*.py`, `validate_v17*.py`, `holdout.py` and `runner.py` ran the past tests. Use `harness.py` for new ones. Its scoring gives the same numbers as the old scripts on Evaluation 3 and Validation 4. Its `run` step was first used for Validation 5, after a rehearsal on the tuning tile.
+- The scripts that ran the past tests (`evaluate_v17*.py`, `validate_v17_v2.py`, `holdout.py`, `runner.py`, `v27_validate.py`, `v31_validate.py`) are in `attic/`. `decam_multi_season/evaluate.py` and `validate_v17.py` stay because live code imports them. Use `bench_run.py` for new tests.
 - Notes on the V10 speed-ups (`V10*.md`) are in [docs/archive/v10/](../docs/archive/v10/).

@@ -104,7 +104,7 @@ The `_local` versions first run `scripts/decam_multi_season/local_noise.py` on t
 
 `v13_local` misses 132 of the 600 fakes: 52 had no usable starting point in 2016, 47 were below the cutoff even on the true path, 22 started correctly but ended on the wrong path, and 11 had too few nights or seasons. All 52 were visible in at least one other season.
 
-`scripts/decam_multi_season/v15_anchors.py` can start from any season. Fakes found at the old fixed cutoff of 8.04, not a matched cutoff:
+`scripts/attic/v15_anchors.py` can start from any season. Fakes found at the old fixed cutoff of 8.04, not a matched cutoff:
 
 | Start from | Fakes found | Seconds per map for the added season |
 |---|---|---|
@@ -132,7 +132,7 @@ Faster settings that lost fakes, so do not retry them as they are: fewer paths p
 
 ## Sequential multi-season cascade on `e1_kbo` (14 December 2026)
 
-`scripts/decam_multi_season/cascade.py` runs a loose Stage-1 GPU search (`v13_d180`), then checks candidates sequentially on independent seasons (`2014 → 2018` in `bench`, or `12` unused 2016 nights / `47` exposures in `bench5`), refitting the orbit after each passed season and stopping immediately on rejection. Measured on `e1_kbo` (`600` KBO-colour fakes, `0.737 deg²` controls):
+`scripts/attic/cascade.py` runs a loose Stage-1 GPU search (`v13_d180`), then checks candidates sequentially on independent seasons (`2014 → 2018` in `bench`, or `12` unused 2016 nights / `47` exposures in `bench5`), refitting the orbit after each passed season and stopping immediately on rejection. Measured on `e1_kbo` (`600` KBO-colour fakes, `0.737 deg²` controls):
 
 | Setup | Stage-1 cutoff | Stage-1 ctrl peaks | Confirmed ctrl (FAR) | Confirmed fakes (`m50`) | Probable+confirmed (`m50`) | Clean peaks |
 |---|---|---:|---:|---:|---:|---:|
