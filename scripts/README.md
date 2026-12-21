@@ -62,6 +62,19 @@ With a local copy of the DES Y6 orbit table, flux index and per-object HDF5 file
 
 The offline command checks the release and file hashes, excludes positions within 1.3° of the sealed field centre and writes a new local file. It retains all dynamical classes and counts each exposure once per object. A season starts at MJD 56800 plus an integer multiple of 365.25 days. Nights change at 15:00 UTC. Compare `seasons` (any coverage), `repeat_seasons` (at least two exposures) and `repeat_night_seasons` (at least two nights). A strong season has at least one unclipped measurement with finite flux, finite positive uncertainty and flux divided by uncertainty ≥5. These catalogue measurements do not establish independent recovery or availability of local images and masks.
 
+## How the live search fits together
+
+All in `decam_multi_season/`. Version numbers in older names are history, not a ranking: this is what runs today.
+
+1. **Entry points:** `multiseason_search_v27.py` (DES fields) and `x2_three.py` (Planet X2 fields).
+2. **Maps:** `v20_builder.py` builds one tile at a time. `v33_field.py` (DES) and `x2_strip.py` (Planet X2) build field-wide strips instead.
+3. **One tile:** `multiseason_search_v17.py` masks the maps (`v17_clean.py`), runs the real search and up to 31 noise controls (`fast_search`), sets the cutoff and writes `result.json`.
+4. **One search:** `v17_search.search_v17` finds starting points in the anchor season, links them across seasons and vets the results. `v17_gpu.py` holds its GPU calls.
+5. **The detector:** `detector.py` holds the live settings (`THREE`). It reaches the search through `ControlBatch(masked, THREE)`; without it you get the plain v17 search.
+6. **Leads:** `verify_leads.py`, then `stage2_verify.py`. Nothing is a detection before that.
+
+Still patched at run time: the map builders (`v20_builder.py`, `v22_builder.py`), `x2_three.ported()` and the v24–v28 experiments.
+
 ## The detector loop
 
 See [Metal map parity and detector benchmarks](metal_maps.md) for the v19–v34 comparison procedures.
