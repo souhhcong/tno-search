@@ -111,7 +111,7 @@ V10_DEVICE=metal .venv/bin/python -B scripts/decam_multi_season/run/search_tile.
 
 Supply additional field_tile names to run them in sequence. Omitting names selects the full local plan. The runner resumes completed tiles under `data/decam_multi_season/multiseason_v17_fast/`, separate from the original results. It stops on errors. See [timings and limits](../docs/speed.md).
 
-Each tile builds its three layers in one worker process (`build_worker.py`), which exits after the tile; if it fails, the layer is rebuilt in a fresh process. The maps are read with `map_files.py` and masked in place, and the clean maps are read again only for cutouts. Each tile keeps one set of lower-resolution Metal maps and map wrappers for its real search and controls. The CPU refines single-season candidates while Metal links seasons. The batch ends before the next tile starts. The profiling and paired-timing scripts behind the [timings](../docs/speed.md) are [in git history](attic/README.md#deleted-experiments).
+Each tile builds its three layers in one worker process (`tile_builder.py`), which exits after the tile; a failed build stops the run. The maps are read with `map_files.py` and masked in place, and the clean maps are read again only for cutouts. Each tile keeps one set of lower-resolution Metal maps and map wrappers for its real search and controls. The CPU refines single-season candidates while Metal links seasons. The batch ends before the next tile starts. The profiling and paired-timing scripts behind the [timings](../docs/speed.md) are [in git history](attic/README.md#deleted-experiments).
 
 To check a speed change, run `V10_DEVICE=metal .venv/bin/python -B scripts/decam_multi_season/evaluate/parity_set.py check --quick` while iterating, and the full `check` before recording a timing claim. It compares the fast path with saved fingerprints of the plain search on 15 fixed rounds ([speed-parity set](../docs/speed.md#speed-parity-set)).
 
@@ -193,7 +193,7 @@ Until 21 December 2026 the multi-season files sat in one folder and carried the 
 | `v13_metal.m` | `detect/season_gpu.m` |
 | `v13_metal.metal` | `detect/season_gpu.metal` |
 | `v13_multiseason.py` | `detect/season_layers.py` |
-| `v17_build_worker.py` | `maps/build_worker.py` |
+| `v17_build_worker.py` | `maps/tile_builder.py` |
 | `v17_clean.py` | `maps/star_mask.py` |
 | `v17_gpu.py` | `detect/linker_gpu.py` |
 | `v17_kernel.c` | `detect/linker.c` |
@@ -209,12 +209,12 @@ Until 21 December 2026 the multi-season files sat in one folder and carried the 
 | `v18_kernel.c` | `detect/radial_linker.c` |
 | `v18_link.metal` | `detect/radial_gpu.metal` |
 | `v18_search.py` | `detect/radial_linker.py` |
-| `v19_builder.py` | `maps/metal_builder.py` |
+| `v19_builder.py` | `maps/tile_builder.py` |
 | `v20_builder.py` | `maps/tile_builder.py` |
 | `v22_builder.py` | `maps/strip_builder.py` |
-| `v23_gpu.py` | `detect/anchor_gpu.py` |
-| `v23_metal.m` | `detect/anchor_gpu.m` |
-| `v23_metal.metal` | `detect/anchor_gpu.metal` |
+| `v23_gpu.py` | `detect/linker_gpu.py` |
+| `v23_metal.m` | `detect/linker_gpu.m` |
+| `v23_metal.metal` | `detect/linker_gpu.metal` |
 | `v33_field.py` | `maps/des_strips.py` |
 | `verify_leads.py` | `verify/triage.py` |
 | `x2_strip.py` | `maps/x2_strips.py` |

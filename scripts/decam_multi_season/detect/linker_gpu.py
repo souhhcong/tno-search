@@ -78,12 +78,15 @@ class _LinkResult(ct.Structure):
 
 @lru_cache(None)
 def _load_metal():
-    here = Path(__file__).resolve()
-    src_m = here.with_name("linker_gpu.m")
-    src_metal = here.with_name("linker_gpu.metal")
+    here = Path(__file__)
+    return build(here.with_suffix(".m"), here.with_suffix(".metal"))
+
+
+def build(src_m: Path, src_metal: Path):
+    """Compile a Metal library with this module's C interface, or None if this machine cannot."""
     try:
         with tempfile.TemporaryDirectory() as tmp:
-            lib_path = Path(tmp) / "v17_metal.dylib"
+            lib_path = Path(tmp) / "linker.dylib"
             subprocess.run(
                 [
                     "cc", "-O3", "-fobjc-arc", "-dynamiclib",
@@ -95,10 +98,10 @@ def _load_metal():
             )
             lib = ct.CDLL(str(lib_path))
     except subprocess.CalledProcessError as exc:
-        print(f"v17 Metal host build failed:\n{exc.stderr.decode(errors='replace')}", file=sys.stderr, flush=True)
+        print(f"{src_m.name} build failed:\n{exc.stderr.decode(errors='replace')}", file=sys.stderr, flush=True)
         return None
     except Exception as exc:
-        print(f"v17 Metal host build failed: {exc}", file=sys.stderr, flush=True)
+        print(f"{src_m.name} build failed: {exc}", file=sys.stderr, flush=True)
         return None
 
     f32p = np.ctypeslib.ndpointer(dtype=np.float32, flags="C_CONTIGUOUS")
@@ -134,7 +137,7 @@ def _load_metal():
     sizes = (ct.c_uint32 * 3)()
     lib.v17_struct_sizes(sizes)
     if list(sizes) != [ct.sizeof(t) for t in (_LinkParams4, _Night4, _LinkResult)]:
-        raise RuntimeError("linker_gpu.py and linker_gpu.m disagree on a struct layout")
+        raise RuntimeError(f"linker_gpu.py and {src_m.name} disagree on a struct layout")
 
     if lib.v17_setup(src_metal.read_bytes()) != 0:
         return None
@@ -194,7 +197,7 @@ def link_seeds_gpu(
 ):
     """Run v17 4-stage Metal GPU linker supporting 2 or 3 layers and 2+/3+ seasons.
 
-    lib: a library with the same interface to use instead of v17's (detector.library()).
+    lib: a library with the same interface to use instead (detector.library()).
     """
     lib = lib or _load_metal()
     if lib is None:
@@ -435,7 +438,7 @@ def scan_anchor_gpu(
 
     perm: night k of the scan reads map perm[k], as if the maps had been reordered by psi[perm].
     map_token: nonzero only within one control batch whose maps stay the same; lets Metal keep their wrappers.
-    lib: a library with the same interface to use instead of v17's; then maps it cannot scan are an error, not a
+    lib: a library with the same interface to use instead; then maps it cannot scan are an error, not a
     fallback to the v13 scan. direct: that library scans every track, without window tables.
     """
     import season_gpu

@@ -41,7 +41,7 @@ OUT = REPO / "data/decam_multi_season/bench/parity_set"
 REF = OUT / "reference.json"
 CODE = ["run/search_tile.py", "detect/linker.py", "detect/linker_gpu.py", "maps/star_mask.py", "detect/presets.py",
         "detect/linker.c", "detect/linker_gpu.m", "detect/linker_gpu.metal", "evaluate/metrics.py"]
-WORKER = ["maps/build_worker.py", "maps/median_template.py", "maps/median_template.m", "maps/median_template.metal",
+WORKER = ["maps/tile_builder.py", "maps/median_template.py", "maps/median_template.m", "maps/median_template.metal",
           "maps/map_files.py"]
 
 
@@ -102,8 +102,6 @@ def prepare(row: dict, seed: int, dist, n_fakes: int, fast: bool = False):
     if fast:
         with night.Builder() as builder:
             paths = build(row, seed, dist, n_fakes, builder)
-        if builder.fallbacks:
-            raise RuntimeError("the build worker failed and fell back to fresh processes")
         layers = night.load_fast(paths)
         night.map_files.unlink_maps(paths)
         masked, _ = night.mask_static_residuals(layers, **how, in_place=True)

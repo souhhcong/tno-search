@@ -514,10 +514,9 @@ def _prepare_runtime(ref_arm: str, cand_arm: str) -> SimpleNamespace:
         raise SystemExit("V10_DEVICE=metal is required")
     import search_tile as night
     import season_gpu
-    import anchor_gpu
+    import linker_gpu
 
-    anchor_gpu.install()
-    if anchor_gpu.load() is None:
+    if linker_gpu._load_metal() is None:
         raise RuntimeError("Metal setup failed")
 
     def reject(*args, **kwargs):

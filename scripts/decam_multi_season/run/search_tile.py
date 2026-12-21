@@ -44,7 +44,7 @@ from presets import PRESETS  # noqa: E402
 from star_mask import mask_static_residuals  # noqa: E402
 from linker import ControlBatch, V17Config, search_v17  # noqa: E402
 import map_files  # noqa: E402
-from build_worker import Builder  # noqa: E402
+from tile_builder import Builder  # noqa: E402
 from image_cache import Cache, images  # noqa: E402
 
 DATA = t5.REPO_ROOT / "data"
@@ -183,7 +183,7 @@ def use(row: dict, seeds: tuple[int, ...] = (), folder: str = "") -> None:
 
 
 def _build_round(seed: int, truth: dict, others: tuple, builder=None) -> dict[str, Path]:
-    """Maps of every layer. builder (build_worker.Builder) keeps one build process for all layers and tiles."""
+    """Maps of every layer. builder (tile_builder.Builder) keeps one build process for all layers and tiles."""
     check_disk_reserve(20_000_000_000)
     exts = _extents_for(others)
     out_paths: dict[str, Path] = {}
@@ -695,14 +695,14 @@ def test() -> None:
     print(f"steady: {sum(c['steady'] for c, _ in real)} of {len(real)} fakes")
 
 
-def run_fast(only: list[str], output: Path | None = None, builder_class=None, detector=None) -> None:
+def run_fast(only: list[str], output: Path | None = None, detector=None) -> None:
     rows = json.loads((HOME / "tiles.json").read_text())
     selected = {f"{r['field']}_{r['tile']}": r for r in rows}
     if set(only) - selected.keys():
         raise SystemExit("Unknown tile in v17 plan")
     if detector is not None:
         detector.library()  # fail before building maps, not after
-    with (builder_class or Builder)(keep=True) as builder:  # CCD caches kept across tiles, GPU pool freed after each build
+    with Builder(keep=True) as builder:  # CCD caches kept across tiles, GPU pool freed after each build
         for name in only or selected:
             r = search(selected[name], fast=True, builder=builder, output=output, detector=detector)
             print(name, r["controls_run"], "controls,", len(r["found"]), "detections,", r["seconds"], "s", flush=True)

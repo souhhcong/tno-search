@@ -261,7 +261,6 @@ def main(
 ) -> None:
     if os.environ.get("V10_DEVICE") != "metal":
         raise SystemExit("V10_DEVICE=metal required")
-    from tile_builder import Builder  # byte-identical maps to the v17_fast worker (bench/v20_parity, v20_stream)
 
     import search_tile as night
     from detector import THREE
@@ -273,7 +272,7 @@ def main(
         run_v33_field(fname, group_rows, output=output)
 
     if tile_keys:
-        night.run_fast(tile_keys, output=output, builder_class=Builder, detector=THREE)
+        night.run_fast(tile_keys, output=output, detector=THREE)
 
 
 if __name__ == "__main__":

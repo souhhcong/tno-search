@@ -10,7 +10,7 @@ estimate is left out rather than given infinite weight.
 """
 import os
 
-import metal_builder
+import tile_builder
 
 BEFORE = '''    tick("headers")
     if not fwhms or np.median(fwhms) > TARGET_FWHM:'''
@@ -48,7 +48,7 @@ def patch(source):
     return source
 
 
-class Builder(metal_builder.Builder):
+class Builder(tile_builder.Builder):
     program = __file__
 
 
@@ -57,7 +57,6 @@ def serve():
         raise SystemExit("V10_DEVICE=metal required")
     from pathlib import Path
 
-    import tile_builder
     import v20_stream
 
     stage = v20_stream.stage

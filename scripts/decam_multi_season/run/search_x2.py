@@ -388,12 +388,11 @@ def run(name: str, tiles: list[str], *, skip_preflight: bool = False, mode: str 
 
         x2_strips.run_field(name, tiles or None, output=OUT / name / "search")
     else:
-        from tile_builder import Builder
 
         from detector import THREE
 
         with ported(name) as ns:
-            ns.run_fast(tiles, output=OUT / name / "search", builder_class=Builder, detector=THREE)
+            ns.run_fast(tiles, output=OUT / name / "search", detector=THREE)
     search_dir = OUT / name / "search"
     if search_dir.is_dir():
         import triage

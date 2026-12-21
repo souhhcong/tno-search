@@ -12,7 +12,7 @@ linker runs the search; a detector replaces three of its steps:
 A ControlBatch without a detector is the plain v17 search. Nothing is patched, so detectors can be used in any order
 and any number of times in one process.
 
-detector.m and detector.metal are v23_metal with a direct scan of the motion bank, the local rescoring and a
+detector.m and detector.metal are linker_gpu.m and linker_gpu.metal with a direct scan of the motion bank, the local rescoring and a
 three-plane linker.
 """
 from __future__ import annotations
@@ -27,7 +27,6 @@ import numpy as np
 
 import linker_gpu
 import linker
-import anchor_gpu
 
 HERE = Path(__file__).resolve().parent
 
@@ -89,7 +88,7 @@ def library():
     """The detector's Metal library, compiled once per process."""
     if os.environ.get("V10_DEVICE") != "metal":
         raise RuntimeError("the detector needs V10_DEVICE=metal")
-    lib = anchor_gpu.build(HERE / "detector.m", HERE / "detector.metal")
+    lib = linker_gpu.build(HERE / "detector.m", HERE / "detector.metal")
     if lib is None:
         raise RuntimeError("the detector's Metal library did not build")
     return lib

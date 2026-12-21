@@ -252,7 +252,7 @@ def build_strip(layer, job, builder, root: Path, truth, seed: int, log: list[dic
         builder.build("v10", code, args, work / "process.log")
         path = work / f"seed_{seed}" / (f"nightly_fakes{n}.npz" if n else "nightly.npz")
         profile = json.loads(path.with_name("profile.json").read_text())
-        if builder.fallbacks or profile["device"] != "metal" or profile.get("metal_restarted"):
+        if profile["device"] != "metal" or profile.get("metal_restarted"):
             raise RuntimeError("Metal worker failed or restarted")
         with np.load(path) as z:
             mjd = z["mjd"]

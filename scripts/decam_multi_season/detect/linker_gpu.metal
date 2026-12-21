@@ -85,7 +85,112 @@ kernel void win_v_u8(
     out[gid.y * w + gid.x] = uchar2(mx, mn);
 }
 
-/* Function-constant specialized tiled anchor scan (1 <= NIGHTS <= 24) */
+/* A second window bound. For any track, by Cauchy-Schwarz over nights with weight,
+   (sum p)^2 / sum f <= sum over nights of p+^2 / f, and an uncovered pixel has p = f = 0 and adds nothing.
+   So score^2 <= sum over nights of the window maximum of p+^2 / f. Unlike the (p, f) bound it stays finite
+   where windows reach uncovered pixels, which is where that bound passes every group. Quantized upwards. */
+kernel void win_h_s2(
+    device const float2 *pf [[buffer(0)]],
+    device uchar *tmp [[buffer(1)]],
+    constant uint4 &cfg [[buffer(2)]], /* {w, h, size, night} */
+    constant float &cap [[buffer(3)]],
+    uint2 gid [[thread_position_in_grid]]
+) {
+    uint w = cfg.x, h = cfg.y, sz = cfg.z;
+    if (gid.x >= w || gid.y >= h) return;
+    uint row = (cfg.w * h + gid.y) * w;
+    float mx = 0.0f;
+    for (uint dx = 0u; dx < sz; ++dx) {
+        float2 c = (gid.x + dx < w) ? pf[row + gid.x + dx] : float2(0.0f);
+        float s2 = (c.y > 0.0f && c.x > 0.0f) ? c.x * c.x / c.y : 0.0f;
+        mx = max(mx, s2);
+    }
+    /* p is clamped to cap * sqrt(f), so s2 <= cap^2 up to rounding; the 1.001 covers that rounding */
+    int q = int(ceil(mx * 1.001f * (255.0f / (cap * cap))));
+    tmp[gid.y * w + gid.x] = uchar(clamp(q, 0, 255));
+}
+
+kernel void win_v_s2(
+    device const uchar *tmp [[buffer(0)]],
+    device uchar *out [[buffer(1)]],
+    constant uint4 &cfg [[buffer(2)]],
+    uint2 gid [[thread_position_in_grid]]
+) {
+    uint w = cfg.x, h = cfg.y, sz = cfg.z;
+    if (gid.x >= w || gid.y >= h) return;
+    uchar mx = 0u;
+    for (uint dy = 0u; dy < sz; ++dy) {
+        uchar c = (gid.y + dy < h) ? tmp[(gid.y + dy) * w + gid.x] : uchar(0u);
+        mx = max(mx, c);
+    }
+    out[gid.y * w + gid.x] = mx;
+}
+
+/* Function-constant specialized tiled anchor scan (1 <= NIGHTS <= 24).
+
+   Each lane of a SIMD group owns one pixel of an 8 x 4 block and runs its coarse tests. The fine groups and
+   tracks that pass go into two per-SIMD queues and are taken 32 at a time, one item per lane, whichever pixel
+   it belongs to. Track sums are computed in parallel; each pixel then applies its own tracks in track order.
+
+   Exact: a group is skipped only if its bound is below 0.99995 of the pixel's best score so far (the 0.9999 in
+   k_scale), and that best only rises, so no skipped track could have won. */
+struct SegQ {
+    threadgroup uint *own;
+    threadgroup uint *beg;
+    threadgroup uint *cnt;
+    threadgroup uint *off;
+};
+
+/* Last of the n segments starting at or before item q (offsets strictly increase, off[0] == 0). */
+static inline uint seg_find(threadgroup const uint *off, uint n, uint q) {
+    uint j = 0u;
+    for (uint step = 32u; step > 0u; step >>= 1u) {
+        if (j + step < n && off[j + step] <= q) j += step;
+    }
+    return j;
+}
+
+/* Drop the first m items. Every lane of the SIMD group calls this with the same n, items and m. */
+static inline void seg_pop(SegQ s, thread uint &n, thread uint &items, uint m, uint lane) {
+    uint o[2], b[2], c[2], f[2];
+    bool keep[2], gone[2];
+    for (uint h = 0u; h < 2u; ++h) {
+        uint i = lane + 32u * h;
+        bool in = i < n;
+        o[h] = in ? s.own[i] : 0u; b[h] = in ? s.beg[i] : 0u; c[h] = in ? s.cnt[i] : 0u; f[h] = in ? s.off[i] : 0u;
+        keep[h] = in && f[h] + c[h] > m;
+        gone[h] = in && !keep[h];
+    }
+    uint removed = simd_sum(uint(gone[0]) + uint(gone[1]));
+    simdgroup_barrier(mem_flags::mem_threadgroup);
+    for (uint h = 0u; h < 2u; ++h) {
+        if (keep[h]) {
+            uint d = f[h] < m ? m - f[h] : 0u;
+            uint w = lane + 32u * h - removed;
+            s.own[w] = o[h]; s.beg[w] = b[h] + d; s.cnt[w] = c[h] - d; s.off[w] = f[h] + d - m;
+        }
+    }
+    simdgroup_barrier(mem_flags::mem_threadgroup);
+    n -= removed;
+    items -= m;
+}
+
+/* Append one segment per lane that has one, in lane order. */
+static inline void seg_push(SegQ s, thread uint &n, thread uint &items, bool has, uint o, uint b, uint c) {
+    uint cc = has ? c : 0u;
+    uint pre = simd_prefix_exclusive_sum(cc);
+    uint tot = simd_sum(cc);
+    uint r = simd_prefix_exclusive_sum(uint(has));
+    uint k = simd_sum(uint(has));
+    if (has) {
+        uint w = n + r;
+        s.own[w] = o; s.beg[w] = b; s.cnt[w] = c; s.off[w] = items + pre;
+    }
+    simdgroup_barrier(mem_flags::mem_threadgroup);
+    n += k;
+    items += tot;
+}
+
 kernel void score_pruned_u8_k(
     device const float2 *pf [[buffer(0)]],
     device const uint *shifts [[buffer(1)]],
@@ -101,11 +206,13 @@ kernel void score_pruned_u8_k(
     device const uint *ids [[buffer(11)]],
     constant float &least [[buffer(12)]],
     constant float &cap [[buffer(13)]],
+    device const uchar *wins [[buffer(14)]],
     uint2 tg [[threadgroup_position_in_grid]],
     uint tid [[thread_index_in_threadgroup]]
 ) {
     uint stride = cfg[0], width = cfg[1], height = cfg[3];
     uint sub = tid >> 5u;
+    uint lane = tid & 31u;
     uint x = tg.x * 16u + (sub & 1u) * 8u + (tid & 7u);
     uint y = tg.y * 8u + (sub >> 1u) * 4u + ((tid >> 3u) & 3u);
     bool active = (x < width && y < height);
@@ -117,63 +224,146 @@ kernel void score_pruned_u8_k(
 
     const float p_bias = 127.5f * float(NIGHTS);
     const float k_scale = (255.0f / (4.0f * cap * cap)) * 0.9999f;
+    const float s_scale = (255.0f / (cap * cap)) * 0.999f; /* snr^2 bound: prune if sum q < thr^2 * s_scale */
+    /* The snr^2 bound is tried only where at most 4 nights' windows have weight, as at and beyond the edge of
+       coverage. With more nights a noise window's maxima add up past any threshold, so it would not prune.
+       Not trying it only skips pruning. */
     float thr = least;
     float thr_sq = thr * thr;
     float thr_k = thr_sq * k_scale;
 
     threadgroup uint tg_c[64 * 24];
+    threadgroup uint q_mem[4 * 8 * 64];
+    threadgroup float2 ap_s[4 * 32];
+    threadgroup int ap_id[4 * 32];
+    threadgroup uint ap_own[4 * 32];
+    threadgroup uint *qm = q_mem + sub * 8u * 64u;
+    SegQ fq = {qm, qm + 64u, qm + 128u, qm + 192u};       /* fine groups: owner lane, first group, count */
+    SegQ tq = {qm + 256u, qm + 320u, qm + 384u, qm + 448u}; /* tracks: owner lane, first track, count */
+    threadgroup float2 *my_s = ap_s + sub * 32u;
+    threadgroup int *my_id = ap_id + sub * 32u;
+    threadgroup uint *my_own = ap_own + sub * 32u;
+    uint fn = 0u, fitems = 0u, tn = 0u, titems = 0u;
+
+    /* Take m <= 32 tracks: sums in parallel, then each owner applies its own that may pass, in queue order. */
+    #define TRACK_ROUND(m) { \
+        uint m_ = (m); \
+        uint q_ = min(lane, m_ - 1u); \
+        uint j_ = seg_find(tq.off, tn, q_); \
+        uint o_ = tq.own[j_]; \
+        uint t_ = tq.beg[j_] + (q_ - tq.off[j_]); \
+        uint st_ = simd_shuffle(start, ushort(o_)); \
+        float2 s_ = float2(0.0f); \
+        uint bs_ = t_ * NIGHTS; \
+        _Pragma("clang loop unroll(full)") \
+        for (uint k = 0u; k < NIGHTS; ++k) s_ += pf[st_ + shifts[bs_ + k]]; \
+        /* a track failing its owner's squared test now fails it later too: thresholds only rise */ \
+        float tsq_ = simd_shuffle(thr_sq, ushort(o_)); \
+        bool cand_ = lane < m_ && s_.y > 0.0f && s_.x > 0.0f && s_.x * s_.x >= tsq_ * s_.y; \
+        uint mask_ = uint(static_cast<simd_vote::vote_t>(simd_ballot(cand_))); \
+        my_s[lane] = s_; my_id[lane] = int(ids[t_]); my_own[lane] = o_; \
+        seg_pop(tq, tn, titems, m_, lane); \
+        while (mask_ != 0u) { \
+            uint e = ctz(mask_); \
+            mask_ &= mask_ - 1u; \
+            if (my_own[e] == lane) { \
+                float2 s = my_s[e]; \
+                if (s.y > 0.0f && s.x > 0.0f && s.x * s.x >= thr_sq * s.y) { \
+                    float sp = s.x * rsqrt(s.y); \
+                    int id = my_id[e]; \
+                    if (sp > bh || (sp == bh && id < wh)) { \
+                        bh = sp; wh = id; \
+                        thr = max(least, bh); \
+                        thr_sq = thr * thr; \
+                        thr_k = thr_sq * k_scale; \
+                    } \
+                } \
+            } \
+        } \
+        simdgroup_barrier(mem_flags::mem_threadgroup); \
+    }
+
+    /* Take m <= 32 fine groups: bounds in parallel with the owner's current threshold; queue the tracks of those that pass. */
+    #define FINE_ROUND(m) { \
+        uint m_f = (m); \
+        uint q_f = min(lane, m_f - 1u); \
+        uint j_f = seg_find(fq.off, fn, q_f); \
+        uint o_f = fq.own[j_f]; \
+        uint c_f = fq.beg[j_f] + (q_f - fq.off[j_f]); \
+        uint st_f = simd_shuffle(start, ushort(o_f)); \
+        float tk_f = simd_shuffle(thr_k, ushort(o_f)); \
+        float ts_f = simd_shuffle(thr_sq, ushort(o_f)) * s_scale; \
+        uint fb = c_f * NIGHTS; \
+        uint fp_q = 0u, ff_q = 0u; \
+        uint used_f = 0u; \
+        _Pragma("clang loop unroll(full)") \
+        for (uint k = 0u; k < NIGHTS; ++k) { \
+            uchar2 wv = win[st_f + fine[fb + k]]; \
+            fp_q += uint(wv.x); \
+            ff_q += uint(wv.y); \
+            used_f += uint(wv.y != 0u); \
+        } \
+        float dfp = float(fp_q) - p_bias; \
+        bool pass_f = lane < m_f && !(dfp <= 0.0f || dfp * dfp < tk_f * float(ff_q)); \
+        if (pass_f && used_f <= 4u) { \
+            uint sq_f = 0u; \
+            _Pragma("clang loop unroll(full)") \
+            for (uint k = 0u; k < NIGHTS; ++k) sq_f += uint(wins[st_f + fine[fb + k]]); \
+            pass_f = float(sq_f) >= ts_f; \
+        } \
+        uint b_f = begin[c_f], e_f = begin[c_f + 1u]; \
+        seg_pop(fq, fn, fitems, m_f, lane); \
+        seg_push(tq, tn, titems, pass_f, o_f, b_f, e_f - b_f); \
+        while (titems >= 32u) TRACK_ROUND(32u) \
+    }
+
     for (uint gb = 0u; gb < n_coarse; gb += 64u) {
         uint gc = min(64u, n_coarse - gb);
         uint tot = gc * NIGHTS;
         for (uint i = tid; i < tot; i += 128u) tg_c[i] = coarse[gb * NIGHTS + i];
         threadgroup_barrier(mem_flags::mem_threadgroup);
-        if (active) {
-            for (uint lg = 0u; lg < gc; ++lg) {
-                uint cb = lg * NIGHTS;
+        /* Four coarse groups are tested together so their loads overlap. A later group may be tested before
+           the tracks of an earlier one are applied: a lower threshold, so again only more work. */
+        for (uint lg0 = 0u; lg0 < gc; lg0 += 4u) {
+            uint votes = 0u;
+            #pragma clang loop unroll(full)
+            for (uint u = 0u; u < 4u; ++u) {
+                uint cb = min(lg0 + u, gc - 1u) * NIGHTS;
                 uint sp_q = 0u, sf_q = 0u;
+                uint used = 0u;
                 #pragma clang loop unroll(full)
                 for (uint k = 0u; k < NIGHTS; ++k) {
                     uchar2 wv = win[start + tg_c[cb + k]];
                     sp_q += uint(wv.x);
                     sf_q += uint(wv.y);
+                    used += uint(wv.y != 0u);
                 }
                 float dp = float(sp_q) - p_bias;
-                if (dp <= 0.0f || dp * dp < thr_k * float(sf_q)) continue;
-
-                uint g = gb + lg;
-                for (uint c = first[g]; c < first[g + 1u]; ++c) {
-                    uint fb = c * NIGHTS;
-                    uint fp_q = 0u, ff_q = 0u;
+                bool pass = active && lg0 + u < gc && !(dp <= 0.0f || dp * dp < thr_k * float(sf_q));
+                if (pass && used <= 4u) {
+                    uint sq = 0u;
                     #pragma clang loop unroll(full)
-                    for (uint k = 0u; k < NIGHTS; ++k) {
-                        uchar2 wv = win[start + fine[fb + k]];
-                        fp_q += uint(wv.x);
-                        ff_q += uint(wv.y);
-                    }
-                    float dfp = float(fp_q) - p_bias;
-                    if (dfp <= 0.0f || dfp * dfp < thr_k * float(ff_q)) continue;
-
-                    for (uint t = begin[c]; t < begin[c + 1u]; ++t) {
-                        float2 s = float2(0.0f);
-                        uint bs = t * NIGHTS;
-                        #pragma clang loop unroll(full)
-                        for (uint k = 0u; k < NIGHTS; ++k) s += pf[start + shifts[bs + k]];
-                        if (s.y > 0.0f && s.x > 0.0f && s.x * s.x >= thr_sq * s.y) {
-                            float sp = s.x * rsqrt(s.y);
-                            int id = int(ids[t]);
-                            if (sp > bh || (sp == bh && id < wh)) {
-                                bh = sp; wh = id;
-                                thr = max(least, bh);
-                                thr_sq = thr * thr;
-                                thr_k = thr_sq * k_scale;
-                            }
-                        }
-                    }
+                    for (uint k = 0u; k < NIGHTS; ++k) sq += uint(wins[start + tg_c[cb + k]]);
+                    pass = float(sq) >= thr_sq * s_scale;
                 }
+                votes |= uint(pass) << u;
+            }
+            if (!simd_any(votes != 0u)) continue;
+            for (uint u = 0u; u < 4u; ++u) {
+                bool pass = (votes >> u) & 1u;
+                if (!simd_any(pass)) continue;
+                uint g = gb + lg0 + u;
+                uint f0 = first[g];
+                seg_push(fq, fn, fitems, pass, lane, f0, first[g + 1u] - f0);
+                while (fitems >= 32u) FINE_ROUND(32u)
             }
         }
         threadgroup_barrier(mem_flags::mem_threadgroup);
     }
+    while (fitems > 0u) FINE_ROUND(min(fitems, 32u))
+    while (titems > 0u) TRACK_ROUND(min(titems, 32u))
+    #undef FINE_ROUND
+    #undef TRACK_ROUND
     if (active) { high[out_i] = bh; hi[out_i] = wh; }
 }
 

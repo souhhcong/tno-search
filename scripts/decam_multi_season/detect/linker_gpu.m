@@ -67,6 +67,7 @@ static id<MTLComputePipelineState> g_link_stage23_direct = nil;
 static id<MTLComputePipelineState> g_prep_crop_anchor = nil;
 static id<MTLComputePipelineState> g_win_h_u8 = nil;
 static id<MTLComputePipelineState> g_win_v_u8 = nil;
+static id<MTLComputePipelineState> g_win_h_s2 = nil, g_win_v_s2 = nil;
 static id<MTLComputePipelineState> g_score_u8_cache[25] = {nil};
 
 /* Optional GPU time per linker stage, for profiling only: V17_STAGE_TIMES=1 commits each stage in its own
@@ -214,11 +215,13 @@ int v17_setup(const char *source) {
         g_prep_crop_anchor = make_pipe(lib, @"prep_crop_anchor");
         g_win_h_u8 = make_pipe(lib, @"win_h_u8");
         g_win_v_u8 = make_pipe(lib, @"win_v_u8");
+        g_win_h_s2 = make_pipe(lib, @"win_h_s2");
+        g_win_v_s2 = make_pipe(lib, @"win_v_s2");
         for (int i = 0; i <= 24; ++i) g_score_u8_cache[i] = nil;
         g_queue = [g_gpu newCommandQueue];
         if (!g_prep_ds_blur_h_tiled || !g_blur_v_tiled_half2 ||
             !g_maxpool_2x_3x3 || !g_link_stage1ab || !g_link_stage1b_fast || !g_link_stage23_direct ||
-            !g_prep_crop_anchor || !g_win_h_u8 || !g_win_v_u8 ||
+            !g_prep_crop_anchor || !g_win_h_u8 || !g_win_v_u8 || !g_win_h_s2 || !g_win_v_s2 ||
             !g_queue) {
             return 3;
         }
@@ -479,7 +482,7 @@ int v17_scan_anchor_u8(
         uint32_t pixels = width * height;
 
         static id<MTLBuffer> s_psi = nil, s_phi = nil, s_bpf = nil, s_bfmax = nil;
-        static id<MTLBuffer> s_btmp = nil, s_bwin = nil, s_bs = nil, s_bh = nil, s_bhi = nil;
+        static id<MTLBuffer> s_btmp = nil, s_bwin = nil, s_bwins = nil, s_bs = nil, s_bh = nil, s_bhi = nil;
         static id<MTLBuffer> s_extra[5] = {nil, nil, nil, nil, nil};
         static uint64_t last_group_id = 0;
 
@@ -505,6 +508,7 @@ int v17_scan_anchor_u8(
         id<MTLBuffer> b_fmax = ensure_buf(&s_bfmax, sizeof(uint32_t), MTLResourceStorageModeShared);
         id<MTLBuffer> b_tmp = ensure_buf(&s_btmp, slab_bytes, MTLResourceStorageModePrivate);
         id<MTLBuffer> b_win = ensure_buf(&s_bwin, slab_bytes * n_slabs, MTLResourceStorageModePrivate);
+        id<MTLBuffer> b_wins = ensure_buf(&s_bwins, slab_bytes / 2 * n_slabs, MTLResourceStorageModePrivate); /* snr^2 windows, 1 byte */
         size_t shifts_bytes = (size_t)tracks * (size_t)n_n * sizeof(uint32_t);
         int need_upload = (group_id == 0 || group_id != last_group_id || !s_bs || s_bs.length < shifts_bytes);
         for (int i = 0; i < 5; ++i) {
@@ -513,7 +517,7 @@ int v17_scan_anchor_u8(
         id<MTLBuffer> b_s = ensure_buf(&s_bs, shifts_bytes, MTLResourceStorageModeShared);
         id<MTLBuffer> b_high = ensure_buf(&s_bh, (size_t)pixels * sizeof(float), MTLResourceStorageModeShared);
         id<MTLBuffer> b_hi = ensure_buf(&s_bhi, (size_t)pixels * sizeof(int32_t), MTLResourceStorageModeShared);
-        if (!b_psi || !b_phi || !b_pf || !b_fmax || !b_tmp || !b_win || !b_s || !b_high || !b_hi) return 3;
+        if (!b_psi || !b_phi || !b_pf || !b_fmax || !b_tmp || !b_win || !b_wins || !b_s || !b_high || !b_hi) return 3;
 
         id<MTLBuffer> extra[5];
         for (int i = 0; i < 5; ++i) {
@@ -566,6 +570,20 @@ int v17_scan_anchor_u8(
                 [enc setBytes:wcfg length:sizeof(wcfg) atIndex:2];
                 [enc dispatchThreads:MTLSizeMake((uint32_t)w_c, (uint32_t)h_c, 1)
                     threadsPerThreadgroup:MTLSizeMake(16, 16, 1)];
+
+                [enc setComputePipelineState:g_win_h_s2];
+                [enc setBuffer:b_pf offset:0 atIndex:0];
+                [enc setBuffer:b_tmp offset:0 atIndex:1];
+                [enc setBytes:wcfg length:sizeof(wcfg) atIndex:2];
+                [enc setBytes:&cap length:sizeof(cap) atIndex:3];
+                [enc dispatchThreads:MTLSizeMake((uint32_t)w_c, (uint32_t)h_c, 1)
+                    threadsPerThreadgroup:MTLSizeMake(16, 16, 1)];
+                [enc setComputePipelineState:g_win_v_s2];
+                [enc setBuffer:b_tmp offset:0 atIndex:0];
+                [enc setBuffer:b_wins offset:(size_t)k * (slab_bytes / 2) atIndex:1];
+                [enc setBytes:wcfg length:sizeof(wcfg) atIndex:2];
+                [enc dispatchThreads:MTLSizeMake((uint32_t)w_c, (uint32_t)h_c, 1)
+                    threadsPerThreadgroup:MTLSizeMake(16, 16, 1)];
             }
             [enc endEncoding];
         }
@@ -584,6 +602,7 @@ int v17_scan_anchor_u8(
             for (int i = 0; i < 5; ++i) [enc setBuffer:extra[i] offset:0 atIndex:7 + i];
             [enc setBytes:&least length:sizeof(least) atIndex:12];
             [enc setBytes:&cap length:sizeof(cap) atIndex:13];
+            [enc setBuffer:b_wins offset:0 atIndex:14];
             [enc dispatchThreadgroups:MTLSizeMake((width + 15u) / 16u, (height + 7u) / 8u, 1)
                 threadsPerThreadgroup:MTLSizeMake(128, 1, 1)];
             [enc endEncoding];

@@ -144,7 +144,7 @@ Exact speed-ups on top of the batched v17_fast runner. Apple M5, 16 GB, Metal. T
 
 What changed (no change to thresholds, grids, controls, precision or outputs):
 
-- **One build worker per tile.** `build_worker.py` builds a tile's three layers in one process that keeps the v10 Metal backend and native decoder between layers, runs with `MallocLargeCache=0`, and exits after the tile. If it fails, that layer is rebuilt in a fresh process and the worker log is kept as `.failed.log`. `search_tile.py v17_fast` uses it; the original runner does not.
+- **One build worker per tile.** `tile_builder.py` builds a tile's three layers in one process that keeps the v10 Metal backend and native decoder between layers, runs with `MallocLargeCache=0`, and exits after the tile. A failed build stops the run and shows the end of the worker log. `search_tile.py v17_fast` uses it; the original runner does not.
 - **CCD centres from header cards.** `fake_tiles.ccd_centre` reads `CENRA1`/`CENDEC1` from the raw header blocks, falls back to astropy when they are missing, and memoizes on path, size and mtime. On 1,645 cross-season files the values and types matched astropy exactly; cold reading took 0.14 s instead of 2.47 s.
 - **Map handoff.** `map_files.read_npz` reads each array once into its final buffer, without `np.load`'s extra copy and without the zip CRC check; the files were written by `np.savez` moments earlier. Cleanup drops the one-second pause.
 - **Masking in place.** `mask_static_residuals(..., in_place=True)` masks the loaded maps instead of copies. The clean maps are read again only when a peak passes the cutoff, after the masked maps are freed, so one set of maps is in memory at a time.
