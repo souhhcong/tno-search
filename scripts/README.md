@@ -77,7 +77,7 @@ Still patched at run time: the map builders (`v20_builder.py`, `v22_builder.py`)
 
 ## The detector loop
 
-To try a new detector, write a `detector.Detector` with your settings and compare it with the live one: `bench_run.py dev --cand module:NAME`. The procedures of the finished v19–v34 experiments are in [attic/metal_maps.md](attic/metal_maps.md).
+To try a new detector, write a `detector.Detector` with your settings and compare it with the live one: `bench_run.py dev --cand module:NAME`. The finished v19–v34 experiments are [in git history](attic/README.md#deleted-experiments).
 
 See the [experiment protocol](../docs/experiments.md) for development tiles, inventory, preflight and read-only rescoring.
 
@@ -104,7 +104,7 @@ V10_DEVICE=metal .venv/bin/python -B scripts/decam_multi_season/multiseason_sear
 
 Supply additional field_tile names to run them in sequence. Omitting names selects the full local plan. The runner resumes completed tiles under `data/decam_multi_season/multiseason_v17_fast/`, separate from the original results. It stops on errors. See [timings and limits](../docs/speed.md).
 
-Each tile builds its three layers in one worker process (`v17_build_worker.py`), which exits after the tile; if it fails, the layer is rebuilt in a fresh process. The maps are read with `v17_maps.py` and masked in place, and the clean maps are read again only for cutouts. Each tile keeps one set of lower-resolution Metal maps and map wrappers for its real search and controls. The CPU refines single-season candidates while Metal links seasons. The batch ends before the next tile starts. The profiling and paired-timing scripts behind the [timings](../docs/speed.md) are in `attic/`.
+Each tile builds its three layers in one worker process (`v17_build_worker.py`), which exits after the tile; if it fails, the layer is rebuilt in a fresh process. The maps are read with `v17_maps.py` and masked in place, and the clean maps are read again only for cutouts. Each tile keeps one set of lower-resolution Metal maps and map wrappers for its real search and controls. The CPU refines single-season candidates while Metal links seasons. The batch ends before the next tile starts. The profiling and paired-timing scripts behind the [timings](../docs/speed.md) are [in git history](attic/README.md#deleted-experiments).
 
 To check a speed change, run `V10_DEVICE=metal .venv/bin/python -B scripts/decam_multi_season/parity_set.py check --quick` while iterating, and the full `check` before recording a timing claim. It compares the fast path with saved fingerprints of the plain search on 15 fixed rounds ([speed-parity set](../docs/speed.md#speed-parity-set)).
 
@@ -171,5 +171,5 @@ All in `decam_multi_season/` unless a folder is given.
 
 - **`attic/`**: scripts from earlier searches that nothing live imports or runs (ZTF, Milky Way, Planet Nine region, candidate A, V9 checks), and finished multi-season experiments. Do not start new work from them.
 - `decam_single_season/` holds `v2/`–`v9` and the `validation_*`, `s2_*`, `a_tracks.py` and `v9_*` scripts from earlier searches. Something live still imports or runs some of them, such as `v5/measure.py`, `v4/long_search.py`, `v9_motion.py`, `v9_rank.py` and `v9_search.py`.
-- The scripts that ran the past tests (`evaluate*.py`, `validate_v17*.py`, `harness.py`, `holdout.py`, `runner.py`, `v27_validate.py`, `v31_validate.py`) are in `attic/`. Use `bench_run.py` for new tests.
+- Most scripts that ran the past tests (`evaluate_v17*.py`, `validate_v17_v2.py`, `holdout.py`, `runner.py`, `v27_validate.py`, `v31_validate.py`) are in `attic/`. `evaluate.py`, `validate_v17.py` and `harness.py` are [in git history](attic/README.md#deleted-experiments). Use `bench_run.py` for new tests.
 - Notes on the V10 speed-ups (`V10*.md`) are in [docs/archive/v10/](../docs/archive/v10/).

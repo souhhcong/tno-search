@@ -30,7 +30,7 @@ V10_DEVICE=metal .venv/bin/python -B scripts/decam_multi_season/bench_run.py hol
 
 `holdout` validates the plan, checks retired tiles and disk reserve, records Git provenance (`HEAD`, branch, clean/dirty status) in `freeze.json`, runs alternating paired arms with per-round resume, and writes `report.json` and `report.md`. Commit code changes before running so `freeze.json` points to a clean Git commit (or pass `--allow-dirty` for exploratory runs). Keep `README.md` as the short current-state dashboard and rely on each run's generated `report.md`/`report.json` rather than manually transcribing tables across multiple `.md` files.
 
-Older plans (like [Validation 5](../scripts/decam_multi_season/plans/validation_5.json)) ran with `harness.py`, now [archived](../scripts/attic/README.md#running-one).
+Older plans (like [Validation 5](../scripts/decam_multi_season/plans/validation_5.json)) ran with `harness.py`, now [deleted](../scripts/attic/README.md#deleted-experiments).
 
 Resume interrupted work with the same command. Completed runs are locked. Record every frozen check and both gains and losses. Release pins after use and leave eviction to the cache. Complete [image preflight](data.md) if a tile needs a Drive restore or archive download.
 
