@@ -47,7 +47,7 @@ codepaths.add()
 from decam_multi_season import multiseason_search_v17 as ms17  # noqa: E402
 from decam_multi_season import verify_leads as vl  # noqa: E402
 from decam_multi_season.v13_multiseason import CAP, PIX  # noqa: E402
-from decam_multi_season.v17_bench import PRESETS  # noqa: E402
+from decam_multi_season.presets import PRESETS  # noqa: E402
 
 DEFAULT_CUTS_DIR = REPO_ROOT / "data" / "kbo68" / "cuts"
 DEFAULT_HDR_DIR = REPO_ROOT / "data" / "kbo68" / "hdr"

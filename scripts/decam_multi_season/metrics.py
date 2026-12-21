@@ -643,3 +643,16 @@ def format_pooled_md(pooled: dict) -> str:
         "",
     ])
     return "\n".join(lines)
+
+
+def paired(base: np.ndarray, new: np.ndarray, mag: np.ndarray) -> dict:
+    gained, lost = int((new & ~base).sum()), int((base & ~new).sum())
+
+    def p(x: int, y: int) -> float:
+        return float(binomtest(x, x + y, 0.5, alternative="greater").pvalue) if x + y else 1.0
+
+    depth = [fit_m50(mag, a.astype(float)) if len(a) else None for a in (base, new)]
+    depth = [None if d is None else round(float(d), 3) for d in depth]
+    return dict(fakes=len(base), base=int(base.sum()), new=int(new.sum()), gained=gained, lost=lost, p=p(gained, lost),
+                p_worse=p(lost, gained), m50_base=depth[0], m50_new=depth[1],
+                dm50=None if None in depth else round(depth[1] - depth[0], 3))

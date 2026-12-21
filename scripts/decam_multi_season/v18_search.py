@@ -26,7 +26,7 @@ import codepaths; codepaths.add()  # noqa: E401,E402
 
 from decam_multi_season import v18_gpu
 from decam_multi_season.v13_multiseason import CAP, SeasonLayer, _dedup_candidates_grid, _get_earth_xyz
-from decam_multi_season.v17_bench import PRESETS
+from decam_multi_season.presets import PRESETS
 from decam_multi_season.v17_clean import mask_static_residuals
 from decam_multi_season.v17_search import (  # s2_common is the V9 one; a plain import can find an older one
     V17Config,
@@ -187,3 +187,12 @@ def search_v18(layers: list[SeasonLayer], cfg: V18Config = V18Config(), *, anti_
         for c, a, d in zip(kept, ra, dec, strict=True):
             c["ra"], c["dec"] = float(a), float(d)
     return kept
+
+
+def unmasked(cfg: V18Config) -> V18Config:
+    return replace(cfg, v17=replace(cfg.v17, static_mask=False))
+
+
+def mask_settings(cfg: V18Config) -> dict | None:
+    v17 = cfg.v17
+    return dict(z_thr=v17.static_z_thr, dilate_px=v17.static_dilate_px, var_slack=v17.static_var_slack) if v17.static_mask else None

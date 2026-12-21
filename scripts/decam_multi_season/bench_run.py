@@ -1,6 +1,7 @@
 """Single pluggable paired runner for DECam dev benchmarks and frozen holdouts.
 
     .venv/bin/python -B scripts/decam_multi_season/bench_run.py arms
+    .venv/bin/python -B scripts/decam_multi_season/bench_run.py inventory
     .venv/bin/python -B scripts/decam_multi_season/bench_run.py retire TILE_OR_FIELD... --reason TEXT
     V10_DEVICE=metal .venv/bin/python -B scripts/decam_multi_season/bench_run.py dev --cand v27_three
     V10_DEVICE=metal .venv/bin/python -B scripts/decam_multi_season/bench_run.py holdout PLAN.json
@@ -14,7 +15,7 @@ into one command for holdouts, and emits a Markdown summary table.
 from __future__ import annotations
 
 import argparse
-from contextlib import contextmanager
+from dataclasses import replace
 import hashlib
 import importlib
 import json
@@ -25,6 +26,7 @@ import statistics
 import subprocess
 import sys
 import time
+from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
@@ -59,15 +61,7 @@ CRITERION_KEYS = (
     "min_speedup",
 )
 
-BUILTIN_ARMS = (
-    "v23",
-    "v27_three",
-    "v27_split",
-    "v26_fast",
-    "v26_local",
-    "v26_quick",
-    "v26_deep",
-)
+BUILTIN_ARMS = ("v23", "v27_three")
 
 
 def atomic_write_json(path: Path, data: Any) -> None:
@@ -258,34 +252,21 @@ def load_or_create_freeze(
     return freeze
 
 
-def resolve_arm(name: str) -> dict[str, Any]:
+def resolve_arm(name: str) -> Any:
+    """The Detector an arm searches with. None is the plain v17 search with the v23 anchor scan."""
+    from decam_multi_season.detector import THREE, Detector
+
     if name == "v23":
-        return {}
-    if name in ("v27_three", "v27_split"):
-        import v27_bands
-
-        key = name.split("_", 1)[1]
-        return dict(v27_bands.ARMS[key])
-    if name in ("v26_fast", "v26_local", "v26_quick", "v26_deep"):
-        import v26_bench
-
-        key = name.split("_", 1)[1]
-        return dict(v26_bench.ARMS[key])
-    if name.startswith("v24:"):
-        import v24_dev
-
-        key = name.split(":", 1)[1]
-        if key not in v24_dev.VARIANTS:
-            raise SystemExit(f"unknown v24 variant: {key}")
-        return dict(v24_dev.VARIANTS[key])
+        return None
+    if name == "v27_three":
+        return THREE
     if ":" in name:
-        mod_name, attr = name.split(":", 1)
-        mod = importlib.import_module(mod_name)
-        obj = getattr(mod, attr)
-        if isinstance(obj, dict):
-            return dict(obj)
-        raise SystemExit(f"custom arm {name!r} must resolve to a dict of settings")
-    raise SystemExit(f"unknown arm: {name!r} (available: {', '.join(BUILTIN_ARMS)}, v24:<name>, module:attr)")
+        module, attr = name.split(":", 1)
+        arm = getattr(importlib.import_module(module), attr)
+        if isinstance(arm, Detector):
+            return arm
+        raise SystemExit(f"custom arm {name!r} must resolve to a detector.Detector")
+    raise SystemExit(f"unknown arm: {name!r} (available: {', '.join(BUILTIN_ARMS)}, module:attr)")
 
 
 def evaluate_criteria(
@@ -333,7 +314,7 @@ def score_run(
     cached_ref_tiles: list[str] | None = None,
 ) -> dict[str, Any]:
     from decam_multi_season.metrics import BOX_AREA_DEG2, far_threshold
-    from decam_multi_season.harness import paired as paired_stats
+    from decam_multi_season.metrics import paired as paired_stats
 
     found = {a: {"main": [], "near": []} for a in (ref_arm, cand_arm)}
     mags: dict[str, list[float]] = {"main": [], "near": []}
@@ -460,20 +441,10 @@ def _run_tile_rounds(
     ref_cache_dir: Path | None = None,
     cached_ref_tiles: set[str] | None = None,
 ) -> None:
-    import v27_bands
-    from decam_multi_season.detector import THREE
-
     rows = {f"{r['field']}_{r['tile']}": r for r in json.loads((dev.night.HOME / "tiles.json").read_text())}
     row = rows[tile]
     folder = out_dir / tile
     dev.night.use(row, folder=str(folder / "rounds"))
-    regular = dev.knobs
-
-    @contextmanager
-    def knobs(setting):
-        with regular(setting) as cfg, v27_bands.enabled(setting):
-            yield cfg
-
     draw = dev.night.draw_population
 
     def population(**kwargs):
@@ -516,18 +487,14 @@ def _run_tile_rounds(
             covered = float(dev.night._covered_fraction(row, masked[0]))
             perms = dev.t5.layer_perms(masked)[:shuffles]
             for arm in todo:
-                setting = dev.VARIANTS[arm]
-                # The live detector as the live search runs it; other arms patch v17 at run time.
-                live = THREE if setting == v27_bands.ARMS["three"] else None
-                with knobs({} if live else setting) as cfg:
-                    t0 = time.perf_counter()
-                    with dev.night.ControlBatch(masked, live) as batch:
-                        parts = {"real": dev.rows(dev.night._run_v17(masked, cfg, batch=batch))}
-                        if seed == 0:
-                            parts["anti"] = dev.rows(dev.night._run_v17(masked, cfg, anti=True, batch=batch))
-                            for i, order in enumerate(perms):
-                                parts[f"shuffle_{i}"] = dev.rows(dev.night._run_v17(masked, cfg, order=order, batch=batch))
-                    sec = time.perf_counter() - t0
+                t0 = time.perf_counter()
+                with dev.night.ControlBatch(masked, dev.arms[arm]) as batch:
+                    parts = {"real": lead_rows(dev.night._run_v17(masked, dev.cfg, batch=batch))}
+                    if seed == 0:
+                        parts["anti"] = lead_rows(dev.night._run_v17(masked, dev.cfg, anti=True, batch=batch))
+                        for i, order in enumerate(perms):
+                            parts[f"shuffle_{i}"] = lead_rows(dev.night._run_v17(masked, dev.cfg, order=order, batch=batch))
+                sec = time.perf_counter() - t0
                 payload = {"seconds": round(sec, 2), "covered": covered, "parts": parts}
                 atomic_write_json(folder / arm / f"round_{seed}.json", payload)
                 if arm == ref_arm and ref_cache_dir is not None:
@@ -542,20 +509,32 @@ def _run_tile_rounds(
         cached_ref_tiles.add(tile)
 
 
-def _prepare_runtime(ref_arm: str, cand_arm: str) -> Any:
+def _prepare_runtime(ref_arm: str, cand_arm: str) -> SimpleNamespace:
     if os.environ.get("V10_DEVICE") != "metal":
         raise SystemExit("V10_DEVICE=metal is required")
-    import v26_bench
-    from decam_multi_season import v13_gpu
+    import multiseason_search_v17 as night
+    from decam_multi_season import v13_gpu, v23_gpu
 
-    dev = v26_bench.configure()
-    if v13_gpu.scan_anchor_gpu.__name__ != "reject":
-        raise RuntimeError("CPU anchor fallback is still reachable")
-    dev.VARIANTS = {
-        ref_arm: resolve_arm(ref_arm),
-        cand_arm: resolve_arm(cand_arm),
-    }
-    return dev
+    v23_gpu.install()
+    if v23_gpu.load() is None:
+        raise RuntimeError("Metal setup failed")
+
+    def reject(*args, **kwargs):
+        raise RuntimeError("unexpected fallback from the Metal anchor scan")
+
+    v13_gpu.scan_anchor_gpu = reject
+    return SimpleNamespace(
+        night=night,
+        t5=night.t5,
+        cfg=replace(night.CFG, static_mask=False),  # the maps are masked before the search
+        arms={arm: resolve_arm(arm) for arm in (ref_arm, cand_arm)},
+    )
+
+
+def lead_rows(cands: list[dict]) -> list[dict[str, float]]:
+    return [
+        dict(score=round(float(c["score"]), 4), e0=round(float(c["e0"]), 3), n0=round(float(c["n0"]), 3)) for c in cands
+    ]
 
 
 def _collect_fakes(dev: Any, out_dir: Path, tiles_spec: dict[str, dict[str, list[int]]]) -> dict[str, dict[str, list[dict[str, Any]]]]:
@@ -571,7 +550,22 @@ def cmd_arms(_args: argparse.Namespace) -> None:
     print("Built-in arms:")
     for name in BUILTIN_ARMS:
         print(f"  {name}")
-    print("Also accepted: v24:<variant>, <module>:<dict_attr>")
+    print("Also accepted: <module>:<attribute>, naming a detector.Detector")
+
+
+def cmd_inventory(_args: argparse.Namespace) -> None:
+    """Coverage metadata only. Verify independence before freezing."""
+    from decam_multi_season import tile5
+
+    reg = dev_tiles.load()
+    used = set(other_freeze_tiles(BENCH, "")) | {f"{t.field}_{t.name}" for t in tile5.TILES.values()}
+    print("Potential multi-season tiles at >=60% coverage (verify independence and local files)")
+    for row in json.loads((BENCH.parent / "multiseason_v17" / "tiles.json").read_text()):
+        key = f"{row['field']}_{row['tile']}"
+        if _is_e2_tile(key) or key in used or dev_tiles.is_retired(key, reg):
+            continue
+        if row["seasons"] > 1 and row["coverage"] >= 0.6:
+            print(f"{key}  {row['seasons']} seasons  {row['coverage']:.0%}")
 
 
 def cmd_retire(args: argparse.Namespace) -> None:
@@ -719,7 +713,6 @@ def cmd_report(args: argparse.Namespace) -> None:
     meta_path = folder / "freeze.json" if (folder / "freeze.json").is_file() else folder / "meta.json"
     meta = json.loads(meta_path.read_text())
     import multiseason_search_v17 as night
-    from types import SimpleNamespace
 
     dev = SimpleNamespace(night=night, t5=night.t5)
     fakes = _collect_fakes(dev, folder, meta["tiles"])
@@ -753,6 +746,8 @@ def main(argv: list[str] | None = None) -> None:
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     sub.add_parser("arms", help="list registered arm names").set_defaults(func=cmd_arms)
+
+    sub.add_parser("inventory", help="list unused multi-season tiles worth a holdout").set_defaults(func=cmd_inventory)
 
     p_ret = sub.add_parser("retire", help="add tiles or fields to development.json")
     p_ret.add_argument("keys", nargs="+")

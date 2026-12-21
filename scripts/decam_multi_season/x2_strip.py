@@ -48,14 +48,14 @@ def serve_worker() -> None:
     """Block-writing v20_builder worker (uses v38_process zero-copy Metal median up to depth 256)."""
     import v20_builder
     import v20_stream
-    import v22_blocks
+    import field_strips
 
     write = v20_stream.save_maps
 
     def blocked(path, *, psi, phi, **metadata):
         trim = json.loads((Path(path).parent.parent / "trim.json").read_text())
         metadata["ny"] -= sum(trim)
-        write(path, psi=v22_blocks.Planes(psi, trim), phi=v22_blocks.Planes(phi, trim), **metadata)
+        write(path, psi=field_strips.Planes(psi, trim), phi=field_strips.Planes(phi, trim), **metadata)
 
     v20_stream.save_maps = blocked
     v20_builder.serve()
@@ -83,16 +83,16 @@ def block_builder():
 
 def schedule(layer, wanted, strip_pixels: int = STRIP_PIXELS):
     """Yield (strip_idx, (y_lo, y_hi), rect) covering all wanted tiles using full-field strip boundaries."""
-    import v22_field
+    import field_strips
 
     y0, y1 = map(int, layer.rows())
     rects = [v[0] for v in layer.windows.values()]
-    width = max(r[1] for r in rects) - min(r[0] for r in rects) + 2 * v22_field.HALO
-    core = max(64, int(strip_pixels // width) // 2 * 2 - 2 * v22_field.HALO)
-    for i, ((a, b), _) in enumerate(v22_field.strips(y1 - y0, core)):
+    width = max(r[1] for r in rects) - min(r[0] for r in rects) + 2 * field_strips.HALO
+    core = max(64, int(strip_pixels // width) // 2 * 2 - 2 * field_strips.HALO)
+    for i, ((a, b), _) in enumerate(field_strips.strips(y1 - y0, core)):
         a, b = a + y0, b + y0
         if any(layer.windows[t][0][2] < b and layer.windows[t][0][3] > a for t in wanted):
-            rect = layer.rect((max(0, a - v22_field.HALO), min(layer.dims[1], b + v22_field.HALO)))
+            rect = layer.rect((max(0, a - field_strips.HALO), min(layer.dims[1], b + field_strips.HALO)))
             if rect is None:
                 raise ValueError("missing strip footprint")
             yield i, (a, b), rect
@@ -104,22 +104,21 @@ def _manifest_hash(plan: dict) -> str:
 
 
 def _make_x2_block_layer_class():
-    import v21_grid
-    import v22_blocks
-    import v22_field
+    import field_strips
+    import sky_grid
     import x2_three as x3
 
-    class X2BlockLayer(v22_blocks.BlockLayer):
+    class X2BlockLayer(field_strips.Layer):
         def __init__(self, field_name: str, layer_name: str, rows_for_layer: list[dict], tiles: list[dict], centre, pad):
             self.field_name = field_name
             self.name = layer_name
             self.centre = centre
             self.size = DIMS_3[layer_name]
             self.dims = tuple(int(n) for n in np.array(self.size) + 2 * pad)
-            self.target = v21_grid.grid(centre, self.dims)
+            self.target = sky_grid.grid(centre, self.dims)
             self.windows = {}
             for row in tiles:
-                (ys, xs), origin = v21_grid.window(centre, self.dims, (row["ra"], row["dec"]), self.size)
+                (ys, xs), origin = sky_grid.window(centre, self.dims, (row["ra"], row["dec"]), self.size)
                 self.windows[row["tile"]] = tuple(int(v) for v in (xs.start, xs.stop, ys.start, ys.stop)), origin
             plan: dict[str, tuple[dict, dict, dict]] = {}
             for r in rows_for_layer:
@@ -127,7 +126,7 @@ def _make_x2_block_layer_class():
                 _, _, chips = plan.setdefault(r["key"], (im, {}, {}))
                 chips[r["ccd"]] = (x3.REPO / r["path"]).resolve(strict=True)
             self.plan = plan
-            v22_field.check_inputs(self.plan)
+            field_strips.check_inputs(self.plan)
 
             cache_key = {
                 "field": field_name,
@@ -154,7 +153,7 @@ def _make_x2_block_layer_class():
             if not loaded:
                 jobs = [(key, chip, path) for key, (_, _, chips) in self.plan.items() for chip, path in chips.items()]
                 with ThreadPoolExecutor(8) as pool:
-                    found = list(pool.map(lambda j: v22_field.footprint(j[2], self.target), jobs))
+                    found = list(pool.map(lambda j: field_strips.footprint(j[2], self.target), jobs))
                 self.boxes = {(key, chip): box for (key, chip, _), (box, _) in zip(jobs, found)}
                 self.seeing = defaultdict(list)
                 for (key, chip, _), (_, s) in zip(jobs, found):
@@ -231,13 +230,13 @@ def _make_x2_block_layer_class():
                 keep_dq7=False,
                 d_min=night.D_MIN if self.name != "2016" else None,
             )
-            origin, extent = v22_field.map_origin(self.dims, rect)
+            origin, extent = field_strips.map_origin(self.dims, rect)
             with (code / "fields.py").open("a") as f:
                 f.write(f"MAP_ORIGIN = {origin!r}\nMAP_EXTENT = {extent!r}\n")
             lo, hi = self.rows()
             trim = (
-                min(v22_field.HALO, lo) if rect[2] == 0 else v22_field.HALO,
-                min(v22_field.HALO, self.dims[1] - hi) if rect[3] == self.dims[1] else v22_field.HALO,
+                min(field_strips.HALO, lo) if rect[2] == 0 else field_strips.HALO,
+                min(field_strips.HALO, self.dims[1] - hi) if rect[3] == self.dims[1] else field_strips.HALO,
             )
             (work / "trim.json").write_text(json.dumps(trim))
             return code, sum(len(r[3]) for r in plan)
@@ -293,7 +292,7 @@ def build_strip(layer, job, builder, root: Path, truth, seed: int, log: list[dic
 def drop_empty_nights(layer, meta: dict):
     """Keep only nights with at least one valid pixel in this tile's window.
 
-    Strips span the whole field width, so v22_field.assemble hands every tile each night found anywhere in the
+    Strips span the whole field width, so field_strips.assemble hands every tile each night found anywhere in the
     strips it overlaps, as all-zero planes when that night misses the tile. Those planes count as anchor nights
     in covered_fraction (min(5, max(3, nights - 1)) valid nights), which zeroed the search area of f219-02 t-04+02
     (4 real anchor nights, 7 counted), and enter the night shuffles. The per-tile builder only has nights that
@@ -389,8 +388,7 @@ def run_field(
     """Run a 3-layer blocked-strip search on Planet X2 field `name`, writing standard tile result.json files."""
     if os.environ.get("V10_DEVICE") != "metal":
         raise SystemExit("V10_DEVICE=metal required")
-    import v21_compare
-    import v21_grid
+    import sky_grid
     import v33_field
     import x2_three as x3
     from decam_multi_season.detector import THREE
@@ -408,7 +406,7 @@ def run_field(
         return dict(wall_s=0.0, tiles_run=0, peak_strip_bytes=0, strips=[])
 
     THREE.library()  # fail before building maps, not after
-    centre, pad = v21_grid.layout([(r["ra"], r["dec"]) for r in all_tiles])
+    centre, pad = sky_grid.layout([(r["ra"], r["dec"]) for r in all_tiles])
     X2BlockLayer = _make_x2_block_layer_class()
     t_start = clock()
     with x3.ported(name) as ns, block_builder() as builder:
@@ -437,7 +435,7 @@ def run_field(
             if disable_early_stop_tiles and tile in disable_early_stop_tiles:
                 ns.can_stop = lambda *a: None
             try:
-                with v21_compare.parallax(local, centre):
+                with sky_grid.parallax(local, centre):
                     cands, thr, cinfo = ns.fast_search(row, masked, orders, THREE)
                     mjd = np.concatenate([L.mjd for L in masked])
                     passed = ns.merge([c for c in cands if thr is not None and c["score"] > thr], mjd)
@@ -449,7 +447,7 @@ def run_field(
                         ]
             finally:
                 ns.can_stop = stop
-            found = v33_field.localize(passed, local, centre)
+            found = sky_grid.localize(passed, local, centre)
             elapsed = clock() - t0
             res = dict(
                 row,

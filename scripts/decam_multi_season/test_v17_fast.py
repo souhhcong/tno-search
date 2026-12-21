@@ -91,9 +91,7 @@ class TestReadNpz(unittest.TestCase):
                 path.write_bytes(data[:200])
                 v17_maps.read_npz(path)
 
-    def test_load_layers_matches_reference_loader(self):
-        from decam_multi_season import validate_v17
-
+    def test_load_layers_matches_numpy(self):
         rng = np.random.default_rng(3)
         with tempfile.TemporaryDirectory() as d:
             paths = {}
@@ -102,19 +100,14 @@ class TestReadNpz(unittest.TestCase):
                 np.savez(paths[name], mjd=np.sort(rng.uniform(57300, 57800, n)),
                          psi=rng.normal(size=(n, 9, 11)).astype(np.float32),
                          phi=rng.uniform(size=(n, 9, 11)).astype(np.float32), nx=11, ny=9, pix=0.263, ref=57500.)
-            old_layers = validate_v17.t5.LAYERS
-            try:
-                validate_v17.t5.LAYERS = ["2016", "15_17"]
-                want = validate_v17._load_layers_from_paths(paths)
-            finally:
-                validate_v17.t5.LAYERS = old_layers
             got = v17_maps.load_layers(paths, ["2016", "15_17"])
-            for a, b in zip(got, want, strict=True):
-                self.assertEqual((a.name, a.pix, a.origin_e, a.origin_n), (b.name, b.pix, b.origin_e, b.origin_n))
-                for k in ("mjd", "psi", "phi", "season_ids"):
-                    x, y = getattr(a, k), getattr(b, k)
-                    self.assertEqual((x.dtype, x.shape), (y.dtype, y.shape))
-                    self.assertEqual(x.tobytes(), y.tobytes())
+            for layer, name in zip(got, paths, strict=True):
+                self.assertEqual((layer.name, layer.pix, layer.origin_e, layer.origin_n), (name, 0.263, 0.0, 0.0))
+                with np.load(paths[name]) as saved:
+                    for k in ("mjd", "psi", "phi"):
+                        x, y = getattr(layer, k), saved[k]
+                        self.assertEqual((x.dtype, x.shape), (y.dtype, y.shape))
+                        self.assertEqual(x.tobytes(), y.tobytes())
 
 
 class TestNightIndexed(unittest.TestCase):

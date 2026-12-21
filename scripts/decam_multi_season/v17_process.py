@@ -34,7 +34,7 @@ from decam_multi_season.fields import check_disk_reserve
 from decam_multi_season.metrics import BOX_AREA_DEG2, _summarize_pooled_op, far_threshold
 from common.psf_stamps import extract_star_library, render_star_stamp
 from decam_multi_season.v13_multiseason import SeasonLayer, _season_id_from_mjd
-from decam_multi_season.v17_bench import PRESETS
+from decam_multi_season.presets import PRESETS
 from decam_multi_season.v17_clean import mask_static_residuals
 from decam_multi_season.v17_search import V17Config, search_v17
 from resample import SIGMA, project

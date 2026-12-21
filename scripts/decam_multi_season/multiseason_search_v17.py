@@ -32,18 +32,15 @@ import codepaths  # noqa: E402
 os.environ["V10_DEVICE"] = "metal"
 
 codepaths.add()
-codepaths.add()
 
-from decam_multi_season import evaluate as ev# noqa: E402
 from decam_multi_season import prepare as bp# noqa: E402
 from decam_multi_season import tile5 as t5# noqa: E402
 from decam_multi_season.fields import check_disk_reserve  # noqa: E402
 from decam_multi_season.metrics import BOX_AREA_DEG2, far_threshold  # noqa: E402
 from common.orbits import draw_population  # noqa: E402
 from decam_multi_season.prepare import _run_process  # noqa: E402
-from decam_multi_season.validate_v17 import _load_layers_from_paths, _unlink_npz  # noqa: E402
 from decam_multi_season.v13_multiseason import SeasonLayer  # noqa: E402
-from decam_multi_season.v17_bench import PRESETS  # noqa: E402
+from decam_multi_season.presets import PRESETS  # noqa: E402
 from decam_multi_season.v17_clean import mask_static_residuals  # noqa: E402
 from decam_multi_season.v17_search import ControlBatch, V17Config, search_v17  # noqa: E402
 from decam_multi_season import v17_maps  # noqa: E402
@@ -58,13 +55,21 @@ D_MIN = 180.0
 MERGE_ARCSEC = 3.0
 MIN_COVER = 0.35
 
+
+def _wide_layer(field: str, plan: str) -> tuple[tuple[str, str, str], ...]:
+    return (("15_17", f"decam_single_season/overnight/seasons/{plan}", f"decam_single_season/overnight/seasons/{field}/raw"),)
+
+
 X2_ADJ = t5.TILES["x2_d180"].others
 E1_15_17 = ("15_17", "decam_single_season/cross_season/t-04+02_0_adjacent.json", "decam_single_season/cross_season/raw")
 E1_14_18 = ("14_18", "decam_single_season/cross_season/t-04+02_0_reserve.json", "decam_single_season/cross_season/raw")
 # c2: a fresh field, 2015/2017 CCDs for the whole field from fresh_field.py
 C2 = (("15_17", "decam_single_season/overnight/seasons/wide_c2_field/adjacent.json", "decam_single_season/overnight/seasons/c2/raw"),)
 C1 = (("15_17", "decam_single_season/overnight/seasons/wide_c1_field/adjacent.json", "decam_single_season/overnight/seasons/c1/raw"),)
-OTHERS = dict(x1=ev.X1, x2=X2_ADJ, x3=ev.X3, c3=ev.C3, c2=C2, c1=C1)
+X1 = _wide_layer("x1", "wide_x1_t+02+01_0/t+02+01_0_adjacent.json")
+X3 = _wide_layer("x3", "wide_x3_t+05-01_0/t+05-01_0_adjacent.json")
+C3 = _wide_layer("c3", "wide_c3_t+03-04_1/t+03-04_1_adjacent.json")
+OTHERS = dict(x1=X1, x2=X2_ADJ, x3=X3, c3=C3, c2=C2, c1=C1)
 FIELDS = ("e1", "x1", "x2", "x3", "c3")  # the first night search; c2 is added with plan --fields c2
 
 
@@ -490,10 +495,7 @@ def build_maps(row: dict, *, local_only: bool = True, fixture_seed: int = 0, bui
 
 
 def load_fast(paths: dict[str, Path], mmap: bool = False) -> list[SeasonLayer]:
-    """The clean layers for v17_fast: the same bytes as _load_layers_from_paths, read once with no second copy.
-
-    mmap maps the files read-only instead of reading them.
-    """
+    """The clean layers of the current tile. mmap maps the files read-only instead of reading them."""
     return v17_maps.load_layers(paths, list(t5.LAYERS), mmap=mmap)
 
 
@@ -565,7 +567,7 @@ def search(row: dict, *, fast=False, builder=None, output: Path | None = None, d
         masked_ls, mask_stats = mask_static_residuals(load_fast(paths0), **how, in_place=True)
         clean_ls = masked_ls  # the nights and their dates, which masking leaves as they were
     else:
-        clean_ls = _load_layers_from_paths(paths0)
+        clean_ls = load_fast(paths0)
         masked_ls, mask_stats = mask_static_residuals(clean_ls, **how)
     perms_all = t5.layer_perms(clean_ls)
     if fast:
@@ -595,7 +597,7 @@ def search(row: dict, *, fast=False, builder=None, output: Path | None = None, d
     part = out.with_suffix(".part")
     part.write_text(json.dumps(res, indent=1) + "\n")
     part.replace(out)
-    (v17_maps.unlink_maps if fast else _unlink_npz)(paths0)
+    v17_maps.unlink_maps(paths0)
     shutil.rmtree(t5.ROOT / "raw", ignore_errors=True)
     del clean_ls, masked_ls
     gc.collect()
@@ -667,16 +669,16 @@ def test() -> None:
     )
     truth0 = draw_population(n=0, seed=0, dist_range=(250.0, 2000.0), **common)
     paths0 = _build_round(0, truth0, t5.T.others)
-    clean_ls = _load_layers_from_paths(paths0)
+    clean_ls = load_fast(paths0)
     masked0, _ = mask_static_residuals(
         clean_ls, z_thr=CFG.static_z_thr, dilate_px=CFG.static_dilate_px, var_slack=CFG.static_var_slack,
     )
     thr, info = cutoff(row, masked0, t5.layer_perms(clean_ls))
-    _unlink_npz(paths0)
+    v17_maps.unlink_maps(paths0)
 
     truth_s = draw_population(n=150, seed=seed, dist_range=(250.0, 2000.0), **common)
     paths_s = _build_round(seed, truth_s, t5.T.others)
-    ls_s = _load_layers_from_paths(paths_s)
+    ls_s = load_fast(paths_s)
     cands = [c for c in _run_v17(ls_s, CFG, anti=False) if c["score"] > thr]
     mjd = np.concatenate([L.mjd for L in ls_s])
     fakes = truth_s["fakes"]
@@ -684,7 +686,7 @@ def test() -> None:
     one = merge(cands, mjd)
     seen = [look(c, ls_s, HOME / "test/cutouts" / f"{i}.png" if i in (0, len(one) - 1) else None) for i, c in enumerate(one)]
     real = [(c, near(c, 2.0)[0]) for c in seen if near(c, 2.0)]
-    _unlink_npz(paths_s)
+    v17_maps.unlink_maps(paths_s)
     print(f"cutoff {thr:.2f} {info['controls_above']} controls above, covered {info['covered']:.2f}")
     print(
         f"above cutoff {len(cands)}, fakes hit {len({f['id'] for c in cands for f in near(c, 2.0)})}; "

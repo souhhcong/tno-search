@@ -28,13 +28,13 @@ import os
 from pathlib import Path
 import sys
 import time
-from unittest.mock import patch
 
 import numpy as np
 
 HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
+DAMAGED_C2_EXPOSURE = "c4d_151105_021918"  # 2015 exposure left out of every C2 search
 OUTPUT = HERE.parents[1] / "data" / "decam_multi_season" / "multiseason_v27"
 
 
@@ -153,10 +153,10 @@ def run_v33_field(field_name: str, rows: list[dict], output: Path = OUTPUT) -> l
     if not pending:
         return cached
 
-    import v22_field
+    import field_strips
+    import sky_grid
     import v33_field
     from decam_multi_season.detector import THREE
-    from v21_compare import parallax
 
     with v33_field.engine() as (night, worker):
         adj_name, adj_plan, adj_raw = night.E1_15_17 if field_name == "e1" else night.OTHERS[field_name][0]
@@ -177,7 +177,7 @@ def run_v33_field(field_name: str, rows: list[dict], output: Path = OUTPUT) -> l
 
             wide_doc = json.loads((night.DATA / adj_plan).read_text())
             wide_entries = wide_doc["plan"] if isinstance(wide_doc, dict) else wide_doc
-            drop = {v22_field.WIDE_DROP} if field_name == "c2" else frozenset()
+            drop = {DAMAGED_C2_EXPOSURE} if field_name == "c2" else frozenset()
             wide: dict = {}
             for entry in wide_entries:
                 key, im, mask, chips = entry
@@ -196,10 +196,9 @@ def run_v33_field(field_name: str, rows: list[dict], output: Path = OUTPUT) -> l
                             raise ValueError(f"inconsistent exposure metadata for {key}")
                         paths.update(found_chips)
 
-            centre, pad = v33_field.field.layout([(r["ra"], r["dec"]) for r in pending])
+            centre, pad = sky_grid.layout([(r["ra"], r["dec"]) for r in pending])
             plans = {"2016": anchor, adj_name: wide}
-            with patch.object(v33_field.field, "union", lambda name, _rows: plans[name]):
-                layers = [v33_field.blocks.BlockLayer(name, pending, centre, pad) for name in ("2016", adj_name)]
+            layers = [field_strips.Layer(name, pending, centre, pad, plan) for name, plan in plans.items()]
 
             by_tile = {r["tile"]: r for r in pending}
             results: list[dict] = []
@@ -219,7 +218,7 @@ def run_v33_field(field_name: str, rows: list[dict], output: Path = OUTPUT) -> l
                     in_place=True,
                 )
                 perms_all = night.t5.layer_perms(masked)
-                with parallax(local, centre):
+                with sky_grid.parallax(local, centre):
                     cands, thr, info = night.fast_search(row, masked, perms_all, THREE)
                     mjd = np.concatenate([L.mjd for L in maps])
                     passed = night.merge([c for c in cands if thr is not None and c["score"] > thr], mjd)
@@ -229,7 +228,7 @@ def run_v33_field(field_name: str, rows: list[dict], output: Path = OUTPUT) -> l
                             night.look(c, clean, output / "cutouts" / f"{field_name}_{tile}_{i}.png")
                             for i, c in enumerate(passed)
                         ]
-                found = v33_field.localize(passed, local, centre)
+                found = sky_grid.localize(passed, local, centre)
                 res = dict(
                     row,
                     builder="v33_field",

@@ -12,9 +12,8 @@ v17_search runs the search; a detector replaces three of its steps:
 A ControlBatch without a detector is the plain v17 search. Nothing is patched, so detectors can be used in any order
 and any number of times in one process.
 
-detector.m and detector.metal are v23_metal with the v26 direct scan (v26_direct.metal), the v26 local rescoring
-(v26_local.m) and a three-plane linker. The experiments that led here are v26_search.py and v27_bands.py, which use
-the functions below.
+detector.m and detector.metal are v23_metal with a direct scan of the motion bank, the local rescoring and a
+three-plane linker.
 """
 from __future__ import annotations
 

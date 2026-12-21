@@ -1,7 +1,6 @@
 """Hand nightly maps from the builder to the v17_fast search without extra copies.
 
-np.load on a saved npz reads each member through zipfile: a CRC pass, a bytes copy, then the array, and
-validate_v17._load_layers_from_paths copies that array once more. read_npz reads the stored (uncompressed)
+np.load on a saved npz reads each member through zipfile: a CRC pass, a bytes copy, then the array. read_npz reads the stored (uncompressed)
 .npy members straight into their final arrays with one readinto, or maps them read-only from the page cache.
 The bytes are the same either way. Compressed members, object arrays and anything unexpected fall back to np.load.
 """
@@ -76,7 +75,7 @@ def read_npz(path: str | Path, mmap: bool = False) -> dict[str, np.ndarray]:
 
 
 def load_layers(paths: dict[str, Path], names: list[str], mmap: bool = False) -> list[SeasonLayer]:
-    """Same SeasonLayers as validate_v17._load_layers_from_paths, without the second copy of every map."""
+    """The maps of each named layer, read once with no second copy in memory."""
     layers = []
     for name in names:
         z = read_npz(paths[name], mmap=mmap)
@@ -87,7 +86,6 @@ def load_layers(paths: dict[str, Path], names: list[str], mmap: bool = False) ->
 
 
 def unlink_maps(paths: dict[str, Path]) -> None:
-    """validate_v17._unlink_npz without its one-second pause."""
     for p in paths.values():
         if p.is_file():
             p.unlink()

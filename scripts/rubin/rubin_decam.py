@@ -32,7 +32,6 @@ import codepaths  # noqa: E402
 ROOT_DIR = Path(__file__).resolve().parents[2]
 codepaths.add()
 
-from decam_multi_season import harness as hn# noqa: E402
 from decam_multi_season import tile5 as t5# noqa: E402
 from common.orbits import basis as tile_basis  # noqa: E402
 from common.orbits import ARC, integrate_gravity  # noqa: E402
@@ -55,7 +54,8 @@ OUT = ROOT_DIR / "data" / "rubin" / "rubin_decam"
 
 
 def use_tile() -> None:
-    hn.use("e1_gravity", TILE)
+    t5.TILES["e1_gravity"] = TILE
+    t5.use("e1_gravity")
 
 
 def sigma_for(mag: float) -> float:

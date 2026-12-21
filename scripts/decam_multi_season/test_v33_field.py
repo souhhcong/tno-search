@@ -1,11 +1,9 @@
-"""CPU-only checks for the two-layer strip scheduler and sky projection."""
+"""CPU-only checks for the two-layer strip scheduler."""
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
-
-import numpy as np
 
 import v33_field as grid
 
@@ -41,16 +39,6 @@ class Streaming(unittest.TestCase):
             self.assertEqual(list(Path(root).iterdir()), [])
         self.assertEqual(list(result["tiles"]), list("abc"))
         self.assertCountEqual(result["strips"], [(l.name,i) for l in layers for i,*_ in grid.schedule(l,"abc")])
-
-    def test_projection(self):
-        from v21_compare import transport
-        local, centre = (359.7, -42.), (0.45, -43.)
-        project = transport(local, centre)
-        xy, v = np.array([215., -196.]), np.array([.031, -.105])
-        e, n = project(xy)
-        ve, vn = (project(xy+v)-project(xy-v))/2
-        c, = grid.localize([dict(e0=e, n0=n, ve=ve, vn=vn)], local, centre)
-        np.testing.assert_allclose([c[k] for k in ("e0","n0","ve","vn")], [*xy,*v], atol=1e-8, rtol=0)
 
 
 if __name__ == "__main__":

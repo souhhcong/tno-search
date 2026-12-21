@@ -35,7 +35,7 @@ REPO = t5.REPO_ROOT
 SET = Path(__file__).with_name("parity_set.json")
 OUT = REPO / "data/decam_multi_season/bench/parity_set"
 REF = OUT / "reference.json"
-CODE = ["multiseason_search_v17.py", "v17_search.py", "v17_gpu.py", "v17_clean.py", "v17_bench.py",
+CODE = ["multiseason_search_v17.py", "v17_search.py", "v17_gpu.py", "v17_clean.py", "presets.py",
         "v17_kernel.c", "v17_metal.m", "v17_metal.metal", "metrics.py"]
 
 
@@ -103,8 +103,8 @@ def prepare(row: dict, seed: int, dist, n_fakes: int, fast: bool = False):
         masked, _ = night.mask_static_residuals(layers, **how, in_place=True)
     else:
         paths = build(row, seed, dist, n_fakes)
-        layers = night._load_layers_from_paths(paths)
-        night._unlink_npz(paths)
+        layers = night.load_fast(paths)
+        night.v17_maps.unlink_maps(paths)
         masked, _ = night.mask_static_residuals(layers, **how)
     return masked, t5.layer_perms(layers), map_digest(masked)
 

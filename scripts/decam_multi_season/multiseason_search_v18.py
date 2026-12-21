@@ -27,11 +27,10 @@ os.environ["V10_DEVICE"] = "metal"
 
 import multiseason_search_v17 as night
 from decam_multi_season import tile5 as t5
-from decam_multi_season.harness import mask_settings, unmasked
 from decam_multi_season.metrics import BOX_AREA_DEG2, far_threshold
 from common.orbits import draw_population
 from decam_multi_season.v17_clean import mask_static_residuals
-from decam_multi_season.v18_search import V18Config, path, search_v18
+from decam_multi_season.v18_search import V18Config, mask_settings, path, search_v18, unmasked
 from image_cache import Cache, images
 
 CFG = V18Config()
@@ -57,7 +56,7 @@ def search(row: dict) -> dict:
                                  mjds=np.array([p[1]["mjd_obs"] for p in plans], dtype=float), bands=[p[1]["ifilter"][0] for p in plans],
                                  mag_range=t5.MAG_RANGE, dist_range=(250.0, 2000.0), color_mode="kbo")
         paths = night._build_round(0, nobody, t5.T.others)
-    clean = night._load_layers_from_paths(paths)
+    clean = night.load_fast(paths)
     masked, mask_stats = mask_static_residuals(clean, **mask_settings(CFG))
     cfg = unmasked(CFG)
     where = dict(tile_ra=t5.RA, tile_dec=t5.DEC, ref_mjd=t5.REF, box_e=(-300.0, 300.0), box_n=(-300.0, 300.0), d_min=night.D_MIN)
@@ -80,7 +79,7 @@ def search(row: dict) -> dict:
     part = out.with_suffix(".part")
     part.write_text(json.dumps(res, indent=1) + "\n")
     part.replace(out)
-    night._unlink_npz(paths)
+    night.v17_maps.unlink_maps(paths)
     shutil.rmtree(t5.ROOT / "raw", ignore_errors=True)
     del clean
     gc.collect()
