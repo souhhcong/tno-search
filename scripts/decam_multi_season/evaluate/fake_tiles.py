@@ -42,6 +42,71 @@ BENCH = REPO_ROOT / "data" / "decam_multi_season" / "bench"
 SEASON_RAW = REPO_ROOT / "data"
 
 
+class Field:
+    """Where a field's images are and how its nights are used. These are the DES rules; a survey with another cadence
+    replaces what differs (search_x2.X2Field). use() makes the chosen tile's field current."""
+
+    lo, hi = 57680.0, 57724.0  # MJD window of the anchor layer, "2016"
+
+    @property
+    def ref(self) -> float:
+        return 0.5 * (self.lo + self.hi)
+
+    def season_ids(self, mjd) -> np.ndarray:
+        from season_layers import _season_id_from_mjd
+
+        return _season_id_from_mjd(mjd)
+
+    def nights_needed(self, nights: int) -> int:
+        """Valid anchor nights that make a pixel count as searched."""
+        return 5
+
+    def raw_dir(self, layer: str, extent: tuple[int, int] | None = None) -> Path:
+        if layer == "2016":
+            return SEASON_RAW / T.raw_2016
+        ext = EXTENT if extent is None else extent
+        sub = layer if ext == EXTENT else f"{layer}_{ext[0]}x{ext[1]}"
+        folder = ROOT / "raw" / sub
+        if (folder / "plan.json").is_file():
+            return folder
+        _, plan_file, source = next(o for o in T.others if o[0] == layer)
+        plan = json.loads((SEASON_RAW / plan_file).read_text())["plan"]
+        folder.mkdir(parents=True, exist_ok=True)
+        out = []
+        for key, im, mk, _ in plan:
+            want = []
+            for path in sorted((SEASON_RAW / source).glob(f"{key}_*_img.fits")):
+                ra, dec = ccd_centre(path)
+                e = (ra - RA) * np.cos(np.radians(DEC)) * 3600
+                n = (dec - DEC) * 3600
+                # half a CCD is 537" east-west and 269" north-south
+                if abs(e) > ext[0] + 537 or abs(n) > ext[1] + 269:
+                    continue
+                ext_name = path.name.split("_")[3]
+                mask = path.with_name(f"{key}_{ext_name}_dqm.fits")
+                if not mask.is_file():
+                    raise FileNotFoundError(mask)
+                for src in (path, mask):
+                    link = folder / src.name
+                    if not link.is_symlink():
+                        link.symlink_to(src.resolve())
+                want.append([0, ext_name])
+            if want:
+                out.append([key, im, mk, want])
+        (folder / "plan.json").write_text(json.dumps(out))
+        return folder
+
+    def shuffles(self, layers: list) -> list[list[list[int]]]:
+        """Night shuffles per control run; the 2016 ones are those the single-season run uses."""
+        per_layer = [
+            make_derangements(L.mjd, SHUFFLES, seed=SHUFFLE_SEED + 97 * i) for i, L in enumerate(layers)
+        ]
+        return [list(p) for p in zip(*per_layer)]
+
+
+DES = Field()
+
+
 @dataclass(frozen=True)
 class Tile:
     field: str
@@ -57,6 +122,7 @@ class Tile:
     new: str = "v13_local"  # the version being validated
     d_min: float = 250.0  # nearest distance that version searches
     color_mode: str = "realistic"  # "kbo": colours and brightness matched to real KBOs; the old mode is too red
+    source: Field = DES
 
 
 TILES = {
@@ -95,17 +161,16 @@ TILES = {
         near_seeds=(20280305, 20280306), new="v13_d180", d_min=180.0, color_mode="kbo",
     ),
 }
-LO, HI = 57680.0, 57724.0
-REF = 0.5 * (LO + HI)
 
 
 def use(key: str) -> None:
     """Point the module at one tile."""
-    global T, TILE, RA, DEC, ROOT, LAYERS, SEEDS
+    global T, TILE, RA, DEC, ROOT, LAYERS, SEEDS, LO, HI, REF
     T = TILES[key]
     TILE, RA, DEC, SEEDS = T.name, T.ra, T.dec, T.seeds
     ROOT = BENCH / T.folder
     LAYERS = ("2016", *(o[0] for o in T.others))
+    LO, HI, REF = T.source.lo, T.source.hi, T.source.ref
 
 
 use("e1")
@@ -172,40 +237,8 @@ def ccd_centre(path: Path) -> tuple[float, float]:
 
 
 def raw_dir(layer: str, extent: tuple[int, int] | None = None) -> Path:
-    """Folder with plan.json and links to every raw CCD of one layer that reaches the map."""
-    if layer == "2016":
-        return SEASON_RAW / T.raw_2016
-    ext = EXTENT if extent is None else extent
-    sub = layer if ext == EXTENT else f"{layer}_{ext[0]}x{ext[1]}"
-    folder = ROOT / "raw" / sub
-    if (folder / "plan.json").is_file():
-        return folder
-    _, plan_file, source = next(o for o in T.others if o[0] == layer)
-    plan = json.loads((SEASON_RAW / plan_file).read_text())["plan"]
-    folder.mkdir(parents=True, exist_ok=True)
-    out = []
-    for key, im, mk, _ in plan:
-        want = []
-        for path in sorted((SEASON_RAW / source).glob(f"{key}_*_img.fits")):
-            ra, dec = ccd_centre(path)
-            e = (ra - RA) * np.cos(np.radians(DEC)) * 3600
-            n = (dec - DEC) * 3600
-            # half a CCD is 537" east-west and 269" north-south
-            if abs(e) > ext[0] + 537 or abs(n) > ext[1] + 269:
-                continue
-            ext_name = path.name.split("_")[3]
-            mask = path.with_name(f"{key}_{ext_name}_dqm.fits")
-            if not mask.is_file():
-                raise FileNotFoundError(mask)
-            for src in (path, mask):
-                link = folder / src.name
-                if not link.is_symlink():
-                    link.symlink_to(src.resolve())
-            want.append([0, ext_name])
-        if want:
-            out.append([key, im, mk, want])
-    (folder / "plan.json").write_text(json.dumps(out))
-    return folder
+    """Folder with plan.json and links to every raw CCD of one layer of the current tile that reaches the map."""
+    return T.source.raw_dir(layer, extent)
 
 
 def stage(folder: Path, layer: str, truth: dict, d_min: float = 250.0, extent: tuple[int, int] | None = None) -> Path:
@@ -281,7 +314,7 @@ def build(d_min: float = 250.0) -> None:
 
 
 def load_layers(seed: int) -> list:
-    from season_layers import SeasonLayer, _season_id_from_mjd
+    from season_layers import SeasonLayer
 
     layers = []
     for name in LAYERS:
@@ -289,17 +322,14 @@ def load_layers(seed: int) -> list:
             mjd = z["mjd"].copy()
             layers.append(SeasonLayer(
                 name=name, mjd=mjd, psi=z["psi"], phi=z["phi"], origin_e=0.0, origin_n=0.0,
-                pix=float(z["pix"]), season_ids=_season_id_from_mjd(mjd),
+                pix=float(z["pix"]), season_ids=T.source.season_ids(mjd),
             ))
     return layers
 
 
 def layer_perms(layers: list) -> list[list[list[int]]]:
-    """Night shuffles per control run; the 2016 ones are those the single-season run uses."""
-    per_layer = [
-        make_derangements(L.mjd, SHUFFLES, seed=SHUFFLE_SEED + 97 * i) for i, L in enumerate(layers)
-    ]
-    return [list(p) for p in zip(*per_layer)]
+    """Night shuffles of the current tile's layers, one list per control run."""
+    return T.source.shuffles(layers)
 
 
 def three_layers(layers: list) -> list:

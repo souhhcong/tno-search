@@ -5,13 +5,13 @@
     V10_DEVICE=metal .venv/bin/python -B scripts/decam_multi_season/run/search_x2.py run f209-01 [--mode tile|strip] [--skip-preflight] [TILE ...]
 
 The DES fields three was built for have about 7 nights per season spread over months, with the 2016 season as the
-anchor layer (fake_tiles.LO/HI, REF) and seasons split in late May (season_layers._season_id_from_mjd). These fields have
-3-5 night bursts each April. The port, applied only inside ported():
+anchor layer and seasons split in late May (fake_tiles.Field). These fields have 3-5 night bursts each April.
+X2Field holds what differs, and is passed to the search as its source:
   - anchor layer: the season whose densest 15-day window holds most nights, that window only;
   - other layers by distance in years from the anchor season: 1 -> "15_17", 2 -> "14_18" (their map extents);
-  - fake_tiles.LO/HI/REF set to the anchor window; seasons split on 1 November instead of 23 May;
+  - reference date in the middle of the anchor window; seasons split on 1 November instead of 23 May;
   - night-shuffle controls cycle through the available derangements of short bursts (burst_perms);
-  - search area counts pixels seen on min(5, max(3, anchor nights - 1)) anchor nights instead of 5 (covered_fraction);
+  - search area counts pixels seen on min(5, max(3, anchor nights - 1)) anchor nights instead of 5 (nights_needed);
   - CCD centres from each file's WCS (CENRA1/CENDEC1 are missing from about a third of these files).
 Everything else (maps, motion bank, linker, controls, cutoff) is the v27_three code path of search_des.py.
 Images: data/planet_x2/fields/<field>/raw/s<year>V_*; layout and results under data/planet_x2/three/<field>.
@@ -19,9 +19,8 @@ Nothing found here is more than a lead.
 """
 from __future__ import annotations
 
-from collections import Counter, defaultdict
+from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
 import csv
 import json
 from pathlib import Path
@@ -34,6 +33,7 @@ import numpy as np
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(next(p for p in Path(__file__).resolve().parents if p.name == "scripts")))
 import codepaths; codepaths.add()  # noqa: E401,E402
+import fake_tiles as t5  # noqa: E402
 REPO = HERE.parents[2]
 DATA = REPO / "data"
 FIELDS_CSV = DATA / "planet_x2" / "band_coverage" / "next_fields.csv"
@@ -45,6 +45,7 @@ TILE = 600.0                             # arcsec, as the DES tiles
 RADIUS = 0.98 * 3600                     # a 3 deg^2 field
 HALF_CCD = (537.0, 269.0)
 MIN_COVER = 0.35
+D_MIN = 180.0                            # AU, as search_tile.D_MIN
 
 
 def season(mjd):
@@ -137,12 +138,7 @@ def layout(name: str) -> dict:
     rows = inventory(name)
     ra0, dec0 = field_centre(name)
     y0, lo, hi = anchor(rows)
-    layers = {"2016": [r for r in rows if lo <= r["mjd"] <= hi]}
-    for r in rows:
-        y = int(season(r["mjd"]))
-        if y == y0:
-            continue
-        layers.setdefault({1: "15_17", 2: "14_18"}[abs(y - y0)], []).append(r)
+    layers = split_layers(rows, y0, lo, hi)
     g = np.linspace(-295, 295, 30)
     gx, gy = np.meshgrid(g, g)
     n = int(RADIUS // TILE) + 1
@@ -202,61 +198,50 @@ def _link_folder(folder: Path, rows: list[dict], ra: float, dec: float, ext: tup
     return folder
 
 
-@contextmanager
-def ported(name: str):
-    """Point the v17/v27 night search at one Planet X2 field, and restore everything afterwards."""
-    import search_tile as ns
-    import fake_tiles as t5
-    import season_layers as v13
-    import map_files
-
-    info = json.loads((OUT / name / "layout.json").read_text())
-    rows = inventory(name)
-    lo, hi = info["lo"], info["hi"]
-    by_layer: dict[str, list] = {"2016": [r for r in rows if lo <= r["mjd"] <= hi]}
+def split_layers(rows: list[dict], anchor_season: int, lo: float, hi: float) -> dict[str, list[dict]]:
+    """The anchor window's rows as "2016", other seasons by their distance in years from the anchor season."""
+    layers = {"2016": [r for r in rows if lo <= r["mjd"] <= hi]}
     for r in rows:
         y = int(season(r["mjd"]))
-        if y != info["anchor_season"]:
-            by_layer.setdefault({1: "15_17", 2: "14_18"}[abs(y - info["anchor_season"])], []).append(r)
-    home = OUT / name / "tiles"
-    tiles = {r["tile"]: r for r in json.loads((OUT / name / "tiles.json").read_text())}
-    others = tuple((L, "", str((OUT / name / "layers" / L).relative_to(DATA))) for L in ("15_17", "14_18") if L in by_layer)
-    for L, _, rel in others:  # one folder of links per layer, so the image cache pins exactly these files
-        _link_folder(DATA / rel, by_layer[L], info["ra"], info["dec"], (RADIUS + 2000, RADIUS + 2000))
+        if y != anchor_season:
+            layers.setdefault({1: "15_17", 2: "14_18"}[abs(y - anchor_season)], []).append(r)
+    return layers
 
-    def raw_dir(layer, extent=None):
-        row = tiles[t5.TILE]
-        if layer == "2016":
-            return _link_folder(home / t5.TILE / "raw", by_layer["2016"], row["ra"], row["dec"], t5.layer_extent("2016", ns.D_MIN))
-        ext = extent or t5.layer_extent(layer, ns.D_MIN)
-        return _link_folder(home / t5.TILE / f"{layer}_{ext[0]}x{ext[1]}", by_layer[layer], row["ra"], row["dec"], ext)
 
-    def season_id(mjd):
+class X2Field(t5.Field):
+    """One Planet X2 field as laid out by layout(): its own dates, season split, shuffles and coverage rule."""
+
+    def __init__(self, name: str):
+        info = json.loads((OUT / name / "layout.json").read_text())
+        self.name, self.ra, self.dec, self.lo, self.hi = name, info["ra"], info["dec"], info["lo"], info["hi"]
+        self.tiles = json.loads((OUT / name / "tiles.json").read_text())
+        self.home = OUT / name / "tiles"
+        self.by_layer = split_layers(inventory(name), info["anchor_season"], self.lo, self.hi)
+        self.others = tuple((L, "", str((OUT / name / "layers" / L).relative_to(DATA))) for L in ("15_17", "14_18") if L in self.by_layer)
+
+    def link(self) -> X2Field:
+        """Link the images of every layer and tile, so the image cache pins exactly these files."""
+        for L, _, rel in self.others:
+            _link_folder(DATA / rel, self.by_layer[L], self.ra, self.dec, (RADIUS + 2000, RADIUS + 2000))
+        for row in self.tiles:
+            _link_folder(self.home / row["tile"] / "raw", self.by_layer["2016"], row["ra"], row["dec"], t5.layer_extent("2016", D_MIN))
+        return self
+
+    def season_ids(self, mjd) -> np.ndarray:
         return np.floor((np.asarray(mjd) - EPOCH) / 365.25).astype(int)
 
-    for row in tiles.values():
-        t5.TILE = row["tile"]
-        raw_dir("2016")
-    saved = dict(home=ns.home, HOME=ns.HOME, raw=t5.raw_dir, LO=t5.LO, HI=t5.HI, REF=t5.REF, perms=t5.layer_perms, cover=ns._covered_fraction,
-                 sid=v13._season_id_from_mjd, sid_maps=map_files._season_id_from_mjd, others=dict(ns.OTHERS))
-    old_home = ns.home
-    ns.home = lambda f: home if f == name else old_home(f)
-    ns.HOME = OUT / name
-    ns.OTHERS[name] = others
-    t5.raw_dir = raw_dir
-    t5.layer_perms = burst_perms
-    ns._covered_fraction = covered_fraction
-    t5.LO, t5.HI, t5.REF = lo, hi, 0.5 * (lo + hi)
-    v13._season_id_from_mjd = map_files._season_id_from_mjd = season_id
-    try:
-        yield ns
-    finally:
-        ns.home, ns.HOME, t5.raw_dir, t5.layer_perms = saved["home"], saved["HOME"], saved["raw"], saved["perms"]
-        ns._covered_fraction = saved["cover"]
-        t5.LO, t5.HI, t5.REF = saved["LO"], saved["HI"], saved["REF"]
-        v13._season_id_from_mjd, map_files._season_id_from_mjd = saved["sid"], saved["sid_maps"]
-        ns.OTHERS.clear()
-        ns.OTHERS.update(saved["others"])
+    def nights_needed(self, nights: int) -> int:
+        return min(5, max(3, nights - 1))
+
+    def raw_dir(self, layer: str, extent: tuple[int, int] | None = None) -> Path:
+        folder = self.home / t5.TILE
+        if layer == "2016":
+            return folder / "raw"
+        ext = extent or t5.layer_extent(layer, D_MIN)
+        return _link_folder(folder / f"{layer}_{ext[0]}x{ext[1]}", self.by_layer[layer], t5.RA, t5.DEC, ext)
+
+    def shuffles(self, layers: list) -> list[list[list[int]]]:
+        return burst_perms(layers)
 
 
 def derangement_count(n: int) -> int:
@@ -267,14 +252,13 @@ def derangement_count(n: int) -> int:
 
 
 def burst_perms(layers: list) -> list[list[list[int]]]:
-    """Night shuffles for burst cadence (rework of fake_tiles.layer_perms, 20 Dec 2026).
+    """Night shuffles for burst cadence (rework of fake_tiles.Field.shuffles, 20 Dec 2026).
 
-    fake_tiles.layer_perms needs SHUFFLES distinct derangements in every layer; a 4-night burst has only 9. Here each layer
+    Field.shuffles needs SHUFFLES distinct derangements in every layer; a 4-night burst has only 9. Here each layer
     has min(SHUFFLES, all) distinct derangements from the same generator and seeds, and the SHUFFLES controls are
     distinct combinations across layers, chosen so each layer's derangements are used as evenly as possible.
-    With SHUFFLES derangements in every layer this is exactly fake_tiles.layer_perms.
+    With SHUFFLES derangements in every layer this is exactly Field.shuffles.
     """
-    import fake_tiles as t5
     from controls import make_derangements
     import itertools
 
@@ -299,18 +283,6 @@ def burst_perms(layers: list) -> list[list[list[int]]]:
             rng = np.random.default_rng(t5.SHUFFLE_SEED)
             chosen += [rest[j] for j in rng.permutation(len(rest))[: k - len(chosen)]]
     return [[lists[i][j] for i, j in enumerate(t)] for t in chosen]
-
-
-def covered_fraction(row: dict, L16) -> float:
-    """search_tile._covered_fraction with the night count scaled to the anchor layer:
-    covered = at least min(5, max(3, nights - 1)) valid anchor nights (5 as before once there are six or more)."""
-    need = min(5, max(3, len(L16.mjd) - 1))
-    h, w = L16.psi.shape[1], L16.psi.shape[2]
-    e = (np.arange(w, dtype=np.float64) - (0.5 * w - 0.5)) * L16.pix
-    n = (np.arange(h, dtype=np.float64) - (0.5 * h - 0.5)) * L16.pix
-    in_box = (np.abs(n)[:, None] <= 300.0) & (np.abs(e)[None, :] <= 300.0)
-    valid_n = np.sum((L16.phi > 0.0) & np.isfinite(L16.phi), axis=0)
-    return float(np.mean(valid_n[in_box] >= need))
 
 
 def select_preflight_tiles(tiles: list[dict], n: int = 2) -> list[str]:
@@ -388,11 +360,10 @@ def run(name: str, tiles: list[str], *, skip_preflight: bool = False, mode: str 
 
         x2_strips.run_field(name, tiles or None, output=OUT / name / "search")
     else:
-
         from detector import THREE
+        import search_tile
 
-        with ported(name) as ns:
-            ns.run_fast(tiles, output=OUT / name / "search", detector=THREE)
+        search_tile.run_fast(tiles, output=OUT / name / "search", detector=THREE, source=X2Field(name).link())
     search_dir = OUT / name / "search"
     if search_dir.is_dir():
         import triage

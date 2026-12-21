@@ -13,7 +13,7 @@ from pathlib import Path
 
 import numpy as np
 
-from season_layers import SeasonLayer, _season_id_from_mjd
+from season_layers import SeasonLayer
 
 _LOCAL = struct.Struct("<4s5H3L2H")  # zip local file header, 30 bytes
 
@@ -74,14 +74,14 @@ def read_npz(path: str | Path, mmap: bool = False) -> dict[str, np.ndarray]:
     return out
 
 
-def load_layers(paths: dict[str, Path], names: list[str], mmap: bool = False) -> list[SeasonLayer]:
-    """The maps of each named layer, read once with no second copy in memory."""
+def load_layers(paths: dict[str, Path], names: list[str], season_ids, mmap: bool = False) -> list[SeasonLayer]:
+    """The maps of each named layer, read once with no second copy in memory. season_ids: see fake_tiles.Field."""
     layers = []
     for name in names:
         z = read_npz(paths[name], mmap=mmap)
         mjd = np.array(z["mjd"])
         layers.append(SeasonLayer(name=name, mjd=mjd, psi=z["psi"], phi=z["phi"], origin_e=0.0, origin_n=0.0,
-                                  pix=float(z["pix"]), season_ids=_season_id_from_mjd(mjd)))
+                                  pix=float(z["pix"]), season_ids=season_ids(mjd)))
     return layers
 
 

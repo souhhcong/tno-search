@@ -121,6 +121,11 @@ class Layer:
                 nights[im["ifilter"][0]].add(int(np.floor(im["mjd_obs"] - 0.625)))
         self.band_nights = {band: len(n) for band, n in sorted(nights.items())}
 
+    def season_ids(self, mjd):
+        from fake_tiles import DES
+
+        return DES.season_ids(mjd)
+
     def sharp(self, key):
         """The script's seeing cut on the field-wide value (TARGET_FWHM 1.6 arcsec)."""
         seen = self.seeing.get(key)
@@ -185,7 +190,7 @@ class Layer:
         (work / "fakes_input.json").write_text(json.dumps([
             {k: f[k] for k in ("e0", "n0", "ra0", "dec0", "inv_d", "ve", "vn", "mag")} | {"ra": f["ra0"], "dec": f["dec0"]}
             for f in fakes]))
-        cfg = t5.FieldConfig("c2", *self.centre, t5.LO, t5.HI, raw)
+        cfg = t5.FieldConfig("c2", *self.centre, t5.DES.lo, t5.DES.hi, raw)
         code = t5._stage_code(work, cfg, work / "truth.json", keep_dq7=False,
                               d_min=night.D_MIN if self.name != "2016" else None)
         origin, extent = map_origin(self.dims, rect)

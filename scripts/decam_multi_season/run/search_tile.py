@@ -159,25 +159,33 @@ def plan(fields: tuple[str, ...] = FIELDS) -> None:
         )
 
 
-def use(row: dict, seeds: tuple[int, ...] = (), folder: str = "") -> None:
-    """Point fake_tiles at one real tile, with its output under data/multiseason_v17."""
+def use(row: dict, seeds: tuple[int, ...] = (), folder: str = "", source=None) -> None:
+    """Point fake_tiles at one real tile, with its output under data/multiseason_v17. source: see search()."""
     field, name = row["field"], row["tile"]
     if field == "e2":
         raise SystemExit("field E2 is sealed")
-    others = OTHERS.get(field) or ((E1_15_17, E1_14_18) if row["seasons"] == 5 else (E1_15_17,))
+    if source is not None:
+        tiles, others = source.home, source.others
+    elif field == "e1":
+        tiles, others = home(field), (E1_15_17, E1_14_18) if row["seasons"] == 5 else (E1_15_17,)
+    elif field in OTHERS:
+        tiles, others = home(field), OTHERS[field]
+    else:
+        raise ValueError(f"{field} is not a DES field; pass its source")
     t5.BENCH = HOME
     t5.TILES["search"] = t5.Tile(
         field,
         name,
         row["ra"],
         row["dec"],
-        str((home(field) / name / "raw").relative_to(DATA)),
+        str((tiles / name / "raw").relative_to(DATA)),
         others,
         seeds,
         folder or f"{field}_{name}",
         new="v17_tier1_v2",
         d_min=D_MIN,
         color_mode="kbo",
+        source=source or t5.DES,
     )
     t5.use("search")
 
@@ -217,7 +225,8 @@ def _build_round(seed: int, truth: dict, others: tuple, builder=None) -> dict[st
 
 
 def _covered_fraction(row: dict, L16: SeasonLayer) -> float:
-    done_p = home(row["field"]) / row["tile"] / "done.json"
+    """Share of the current tile seen on enough anchor nights."""
+    done_p = (DATA / t5.T.raw_2016).with_name("done.json")
     if done_p.is_file():
         d = json.loads(done_p.read_text())
         if "covered" in d:
@@ -228,7 +237,7 @@ def _covered_fraction(row: dict, L16: SeasonLayer) -> float:
     n = (np.arange(h, dtype=np.float64) - cy) * L16.pix
     in_box = (np.abs(n)[:, None] <= 300.0) & (np.abs(e)[None, :] <= 300.0)
     valid_n = np.sum((L16.phi > 0.0) & np.isfinite(L16.phi), axis=0)
-    return float(np.mean(valid_n[in_box] >= 5))
+    return float(np.mean(valid_n[in_box] >= t5.T.source.nights_needed(len(L16.mjd))))
 
 
 def track(c: dict, mjd: np.ndarray) -> np.ndarray:
@@ -470,7 +479,7 @@ def cutoff(row: dict, masked_layers: list[SeasonLayer], perms_all: list[list[np.
 
 
 def build_maps(row: dict, *, local_only: bool = True, fixture_seed: int = 0, builder=None) -> dict[str, Path]:
-    sources = [str(home(row["field"]) / row["tile"] / "raw"), *{str(DATA / o[2]) for o in t5.T.others}]
+    sources = [str(DATA / t5.T.raw_2016), *{str(DATA / o[2]) for o in t5.T.others}]
     cache = Cache()
     if not local_only:
         cache.make_room(6_000_000_000)
@@ -496,7 +505,7 @@ def build_maps(row: dict, *, local_only: bool = True, fixture_seed: int = 0, bui
 
 def load_fast(paths: dict[str, Path], mmap: bool = False) -> list[SeasonLayer]:
     """The clean layers of the current tile. mmap maps the files read-only instead of reading them."""
-    return map_files.load_layers(paths, list(t5.LAYERS), mmap=mmap)
+    return map_files.load_layers(paths, list(t5.LAYERS), t5.T.source.season_ids, mmap=mmap)
 
 
 def can_stop(best: float, scores: list[float], area: float) -> float | None:
@@ -510,13 +519,15 @@ def can_stop(best: float, scores: list[float], area: float) -> float | None:
     return bound if best <= bound else None
 
 
-def fast_search(row: dict, masked_layers: list[SeasonLayer], perms_all: list, detector=None) -> tuple[list[dict], float | None, dict]:
-    """Return unfiltered candidates and either the full cutoff or proof of no detections. detector: see ControlBatch."""
+def fast_search(row: dict, masked_layers: list[SeasonLayer], perms_all: list, detector=None, *,
+                early_stop: bool = True) -> tuple[list[dict], float | None, dict]:
+    """Return unfiltered candidates and either the full cutoff or proof of no detections. detector: see ControlBatch.
+    early_stop=False always runs every control, for work that needs the full cutoff."""
     with ControlBatch(masked_layers, detector) as batch:
-        return _fast_search(row, masked_layers, perms_all, batch)
+        return _fast_search(row, masked_layers, perms_all, batch, early_stop)
 
 
-def _fast_search(row, masked_layers, perms_all, batch):
+def _fast_search(row, masked_layers, perms_all, batch, early_stop):
     if len(perms_all) != t5.SHUFFLES:
         raise ValueError("incomplete shuffle schedule")
     cfg = V17Config(**(asdict(CFG) | {"static_mask": False}))
@@ -531,7 +542,7 @@ def _fast_search(row, masked_layers, perms_all, batch):
         run = [float(c["score"]) for c in noise]
         scores.extend(run)
         runs.append([round(x, 3) for x in sorted(run, reverse=True)[:12]])
-        if len(runs) < 1 + len(perms_all):
+        if early_stop and len(runs) < 1 + len(perms_all):
             bound = can_stop(best, scores, area)
             if bound is not None:
                 break
@@ -550,12 +561,13 @@ def _fast_search(row, masked_layers, perms_all, batch):
     return cands, thr, dict(info, controls_above=int(above))
 
 
-def search(row: dict, *, fast=False, builder=None, output: Path | None = None, detector=None) -> dict:
-    """output overrides the result folder. detector (fast only): see ControlBatch."""
+def search(row: dict, *, fast=False, builder=None, output: Path | None = None, detector=None, source=None) -> dict:
+    """output overrides the result folder. detector (fast only): see ControlBatch.
+    source: the fake_tiles.Field of a field outside DES, with its tile folder (home) and other layers (others)."""
     if detector is not None and not fast:
         raise ValueError("a detector needs the fast search")
     output = output or (HOME.with_name("multiseason_v17_fast") if fast else HOME)
-    use(row, folder=str(output / f"{row['field']}_{row['tile']}"))
+    use(row, folder=str(output / f"{row['field']}_{row['tile']}"), source=source)
     out = t5.ROOT / "result.json"
     if out.is_file():
         return json.loads(out.read_text())
@@ -695,16 +707,16 @@ def test() -> None:
     print(f"steady: {sum(c['steady'] for c, _ in real)} of {len(real)} fakes")
 
 
-def run_fast(only: list[str], output: Path | None = None, detector=None) -> None:
-    rows = json.loads((HOME / "tiles.json").read_text())
+def run_fast(only: list[str], output: Path | None = None, detector=None, source=None) -> None:
+    rows = source.tiles if source else json.loads((HOME / "tiles.json").read_text())
     selected = {f"{r['field']}_{r['tile']}": r for r in rows}
     if set(only) - selected.keys():
-        raise SystemExit("Unknown tile in v17 plan")
+        raise SystemExit("unknown tile")
     if detector is not None:
         detector.library()  # fail before building maps, not after
     with Builder(keep=True) as builder:  # CCD caches kept across tiles, GPU pool freed after each build
         for name in only or selected:
-            r = search(selected[name], fast=True, builder=builder, output=output, detector=detector)
+            r = search(selected[name], fast=True, builder=builder, output=output, detector=detector, source=source)
             print(name, r["controls_run"], "controls,", len(r["found"]), "detections,", r["seconds"], "s", flush=True)
 
 

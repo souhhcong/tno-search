@@ -102,19 +102,19 @@ def _make_x2_block_layer_class():
     import search_x2 as x3
 
     class X2BlockLayer(field_strips.Layer):
-        def __init__(self, field_name: str, layer_name: str, rows_for_layer: list[dict], tiles: list[dict], centre, pad):
-            self.field_name = field_name
+        def __init__(self, source: x3.X2Field, layer_name: str, centre, pad):
+            self.source = source
             self.name = layer_name
             self.centre = centre
             self.size = DIMS_3[layer_name]
             self.dims = tuple(int(n) for n in np.array(self.size) + 2 * pad)
             self.target = sky_grid.grid(centre, self.dims)
             self.windows = {}
-            for row in tiles:
+            for row in source.tiles:
                 (ys, xs), origin = sky_grid.window(centre, self.dims, (row["ra"], row["dec"]), self.size)
                 self.windows[row["tile"]] = tuple(int(v) for v in (xs.start, xs.stop, ys.start, ys.stop)), origin
             plan: dict[str, tuple[dict, dict, dict]] = {}
-            for r in rows_for_layer:
+            for r in source.by_layer[layer_name]:
                 im = dict(mjd_obs=r["mjd"], ifilter=r["filter"], exposure=r["exptime"])
                 _, _, chips = plan.setdefault(r["key"], (im, {}, {}))
                 chips[r["ccd"]] = (x3.REPO / r["path"]).resolve(strict=True)
@@ -122,14 +122,14 @@ def _make_x2_block_layer_class():
             field_strips.check_inputs(self.plan)
 
             cache_key = {
-                "field": field_name,
+                "field": source.name,
                 "layer": layer_name,
                 "dims": list(self.dims),
                 "centre": [round(float(c), 8) for c in centre],
                 "n_exps": len(self.plan),
                 "manifest_sha1": _manifest_hash(self.plan),
             }
-            cache_path = x3.OUT / field_name / f"strip_footprints_{layer_name}.json"
+            cache_path = x3.OUT / source.name / f"strip_footprints_{layer_name}.json"
             loaded = False
             if cache_path.is_file():
                 try:
@@ -165,6 +165,9 @@ def _make_x2_block_layer_class():
                 if self.sharp(key):
                     nights[im["ifilter"][0]].add(int(np.floor(im["mjd_obs"] - 0.625)))
             self.band_nights = {band: len(n) for band, n in sorted(nights.items())}
+
+        def season_ids(self, mjd):
+            return self.source.season_ids(mjd)
 
         def stage(self, work: Path, rect, truth=None):
             import search_tile as night
@@ -215,7 +218,7 @@ def _make_x2_block_layer_class():
                     ]
                 )
             )
-            cfg = t5.FieldConfig(self.field_name, *self.centre, t5.LO, t5.HI, raw)
+            cfg = t5.FieldConfig(self.source.name, *self.centre, self.source.lo, self.source.hi, raw)
             code = t5._stage_code(
                 work,
                 cfg,
@@ -287,7 +290,7 @@ def drop_empty_nights(layer, meta: dict):
 
     Strips span the whole field width, so field_strips.assemble hands every tile each night found anywhere in the
     strips it overlaps, as all-zero planes when that night misses the tile. Those planes count as anchor nights
-    in covered_fraction (min(5, max(3, nights - 1)) valid nights), which zeroed the search area of f219-02 t-04+02
+    in X2Field.nights_needed (min(5, max(3, nights - 1)) valid nights), which zeroed the search area of f219-02 t-04+02
     (4 real anchor nights, 7 counted), and enter the night shuffles. The per-tile builder only has nights that
     touch the tile.
     """
@@ -355,21 +358,6 @@ def stream_layers(
     return dict(tiles=stats, strips=logs, peak_strip_bytes=peak)
 
 
-def _split_layers(name: str):
-    import search_x2 as x3
-
-    info = json.loads((x3.OUT / name / "layout.json").read_text())
-    all_tiles = json.loads((x3.OUT / name / "tiles.json").read_text())
-    rows = x3.inventory(name)
-    lo, hi = info["lo"], info["hi"]
-    by_layer: dict[str, list[dict]] = {"2016": [r for r in rows if lo <= r["mjd"] <= hi]}
-    for r in rows:
-        y = int(x3.season(r["mjd"]))
-        if y != info["anchor_season"]:
-            by_layer.setdefault({1: "15_17", 2: "14_18"}[abs(y - info["anchor_season"])], []).append(r)
-    return info, all_tiles, rows, by_layer
-
-
 def run_field(
     name: str,
     tiles: list[str] | None = None,
@@ -382,6 +370,7 @@ def run_field(
     if os.environ.get("V10_DEVICE") != "metal":
         raise SystemExit("V10_DEVICE=metal required")
     import sky_grid
+    import search_tile as ns
     import search_x2 as x3
     from detector import THREE
 
@@ -389,7 +378,8 @@ def run_field(
     output.mkdir(parents=True, exist_ok=True)
     (output / "cutouts").mkdir(parents=True, exist_ok=True)
 
-    info, all_tiles, _, by_layer = _split_layers(name)
+    source = x3.X2Field(name).link()
+    all_tiles = source.tiles
     tiles_by_name = {r["tile"]: r for r in all_tiles}
     requested = list(tiles) if tiles else [r["tile"] for r in all_tiles]
     wanted = [t for t in requested if not (output / f"{name}_{t}" / "result.json").is_file()]
@@ -401,9 +391,9 @@ def run_field(
     centre, pad = sky_grid.layout([(r["ra"], r["dec"]) for r in all_tiles])
     X2BlockLayer = _make_x2_block_layer_class()
     t_start = clock()
-    with x3.ported(name) as ns, block_builder() as builder:
+    with block_builder() as builder:
         t_setup = clock()
-        layers = [X2BlockLayer(name, k, by_layer[k], all_tiles, centre, pad) for k in LAYER_ORDER]
+        layers = [X2BlockLayer(source, k, centre, pad) for k in LAYER_ORDER]
         setup_s = clock() - t_setup
         print(f"strip setup ({name}): {setup_s:.2f}s | CCDs={[len(x.boxes) for x in layers]} | wanted={len(wanted)}", flush=True)
 
@@ -412,7 +402,7 @@ def run_field(
             local = (row["ra"], row["dec"])
             tile_dir = output / f"{name}_{tile}"
             tile_dir.mkdir(parents=True, exist_ok=True)
-            ns.use(row, folder=str(tile_dir))
+            ns.use(row, folder=str(tile_dir), source=source)
             t0 = clock()
             cfg = ns.CFG
             masked, mask_stats = ns.mask_static_residuals(
@@ -422,23 +412,18 @@ def run_field(
                 var_slack=cfg.static_var_slack,
                 in_place=True,
             )
-            orders = x3.burst_perms(masked)
-            stop = ns.can_stop
-            if disable_early_stop_tiles and tile in disable_early_stop_tiles:
-                ns.can_stop = lambda *a: None
-            try:
-                with sky_grid.parallax(local, centre):
-                    cands, thr, cinfo = ns.fast_search(row, masked, orders, THREE)
-                    mjd = np.concatenate([L.mjd for L in masked])
-                    passed = ns.merge([c for c in cands if thr is not None and c["score"] > thr], mjd)
-                    if passed:
-                        clean = [p[0] for p in load()]
-                        passed = [
-                            ns.look(c, clean, output / "cutouts" / f"{name}_{tile}_{i}.png")
-                            for i, c in enumerate(passed)
-                        ]
-            finally:
-                ns.can_stop = stop
+            orders = source.shuffles(masked)
+            early_stop = tile not in (disable_early_stop_tiles or ())
+            with sky_grid.parallax(local, centre):
+                cands, thr, cinfo = ns.fast_search(row, masked, orders, THREE, early_stop=early_stop)
+                mjd = np.concatenate([L.mjd for L in masked])
+                passed = ns.merge([c for c in cands if thr is not None and c["score"] > thr], mjd)
+                if passed:
+                    clean = [p[0] for p in load()]
+                    passed = [
+                        ns.look(c, clean, output / "cutouts" / f"{name}_{tile}_{i}.png")
+                        for i, c in enumerate(passed)
+                    ]
             found = sky_grid.localize(passed, local, centre)
             elapsed = clock() - t0
             res = dict(

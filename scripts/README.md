@@ -76,11 +76,11 @@ The offline command checks the release and file hashes, excludes positions withi
 
 One tile goes through them like this:
 
-1. `run/search_tile.py` gets the maps, masks star residuals (`maps/star_mask.py`), runs the real search and up to 31 noise controls (`fast_search`), sets the cutoff and writes `result.json`. Both entry points use it.
+1. `run/search_tile.py` gets the maps, masks star residuals (`maps/star_mask.py`), runs the real search and up to 31 noise controls (`fast_search`), sets the cutoff and writes `result.json`. Both entry points use it. A field outside DES is passed in as its `source`, a `fake_tiles.Field` that says where its images are and how its nights are used (`search_x2.X2Field`).
 2. Each search is `linker.search_v17`: it finds starting points in the anchor season, links them across seasons and vets the results. `linker_gpu.py` holds its GPU calls.
 3. The detector reaches the search through `ControlBatch(masked, THREE)`. Without it you get the plain v17 search.
 
-Still patched at run time: the map builders (`tile_builder.py`, `strip_builder.py`) and `search_x2.ported()`.
+Still patched at run time: the map builders (`tile_builder.py`, `strip_builder.py`) and `search_radial.py`, which replaces parts of `search_tile`.
 
 ## The detector loop
 

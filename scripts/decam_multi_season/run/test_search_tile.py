@@ -101,7 +101,7 @@ class TestReadNpz(unittest.TestCase):
                 np.savez(paths[name], mjd=np.sort(rng.uniform(57300, 57800, n)),
                          psi=rng.normal(size=(n, 9, 11)).astype(np.float32),
                          phi=rng.uniform(size=(n, 9, 11)).astype(np.float32), nx=11, ny=9, pix=0.263, ref=57500.)
-            got = map_files.load_layers(paths, ["2016", "15_17"])
+            got = map_files.load_layers(paths, ["2016", "15_17"], np.zeros_like)
             for layer, name in zip(got, paths, strict=True):
                 self.assertEqual((layer.name, layer.pix, layer.origin_e, layer.origin_n), (name, 0.263, 0.0, 0.0))
                 with np.load(paths[name]) as saved:

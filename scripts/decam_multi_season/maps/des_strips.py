@@ -67,12 +67,12 @@ def build(layer, job, builder, root, truth, seed, log):
 
 
 def assemble(layer, tile, active):
-    from season_layers import SeasonLayer, _season_id_from_mjd
+    from season_layers import SeasonLayer
 
     mjd, psi, phi, info = strips.assemble(tile, layer, active)
     if info["covered"] <= 0:
         raise ValueError("empty map")
-    return SeasonLayer(layer.name, mjd, psi, phi, *info["origin"], PIX, _season_id_from_mjd(mjd)), info
+    return SeasonLayer(layer.name, mjd, psi, phi, *info["origin"], PIX, layer.season_ids(mjd)), info
 
 
 def stream(layers, wanted, builder, folder, visit, truth=None, seed=0):
