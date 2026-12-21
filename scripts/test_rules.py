@@ -21,6 +21,7 @@ import codepaths  # noqa: E402
 codepaths.add()
 import drive_bundles  # noqa: E402
 
+HAS_AGENT_HOOKS = (ROOT / ".agents").is_dir()
 E2_PLAN_RE = re.compile(r"(?i)(?:^|[/_])e2(?:$|[/_])")
 
 
@@ -79,6 +80,7 @@ class RuleTests(unittest.TestCase):
         ]
         self.assertEqual(bad, [])
 
+    @unittest.skipUnless(HAS_AGENT_HOOKS, "no local agent hooks")
     def test_hooks_config_valid(self):
         hooks_path = ROOT / ".agents/hooks.json"
         self.assertTrue(hooks_path.is_file(), ".agents/hooks.json missing")
@@ -95,6 +97,7 @@ class RuleTests(unittest.TestCase):
                 self.assertIn("guard.py", h["command"])
         self.assertTrue((ROOT / ".agents/hooks/guard.py").is_file())
 
+    @unittest.skipUnless(HAS_AGENT_HOOKS, "no local agent hooks")
     def test_guard_hook_rules(self):
         guard = _load_guard()
         with tempfile.TemporaryDirectory() as tmp:

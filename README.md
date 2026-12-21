@@ -37,12 +37,12 @@ The C code needs a C compiler.
 
 ```sh
 uv venv --python 3.14
-uv pip install numpy scipy astropy requests reproject pandas pyvo astropy-healpix h5py pillow
+uv pip install -r requirements.txt
 .venv/bin/python -B scripts/check.py
 ```
 
-The quick suite runs on CPU. Some checks require external data and skip on a fresh checkout. Two checks in `test_rules` fail there, because they
-need local agent hooks (`.agents/`) that are not in the repository. Use `scripts/check.py --gpu` on a configured Metal host.
+The quick suite runs on CPU. Checks that need external data or local agent hooks (`.agents/`) skip on a
+fresh checkout. GitHub runs this suite on every pull request and every push to `main`; it does not run the GPU tests. Use `scripts/check.py --gpu` on a configured Metal host.
 
 Run scripts from the project root. Most explain their use in the first lines of the file.
 
