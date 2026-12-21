@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Runs</title>
+<style>
+:root{color-scheme:light dark;--bg:#f6f6f5;--card:#fff;--ink:#191919;--soft:#666;--line:#e3e3e1;--fill:#2a78d6;--track:#dbe8f8;--good:#0aac23;--warn:#fbb315;--bad:#dc3c3d}
+@media(prefers-color-scheme:dark){:root{--bg:#111;--card:#191919;--ink:#efefef;--soft:#9c9c9c;--line:#2e2e2e;--fill:#4a90e2;--track:#1f3149}}
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:860px;padding:28px 20px 60px;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
+header{display:flex;flex-wrap:wrap;gap:4px 20px;align-items:baseline;margin-bottom:20px}
+h1{font-size:22px;margin:0;flex:1}
+h2{font-size:15px;margin:32px 0 8px}
+.soft{color:var(--soft);font-size:13px}
+article{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:18px 20px;margin-bottom:14px}
+.top{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 16px}
+.top strong{font-size:17px}
+.state::before{content:attr(data-icon);margin-right:6px;font-weight:700}
+.good::before{color:var(--good)}.warn::before{color:var(--warn)}.bad::before{color:var(--bad)}.busy::before{color:var(--fill)}
+.eta{font-size:26px;font-weight:600;margin:10px 0 2px}
+.stage{margin-top:14px}
+.stage div:first-child{display:flex;justify-content:space-between;gap:12px}
+.num,td{font-variant-numeric:tabular-nums}
+progress{appearance:none;display:block;width:100%;height:8px;border:0;border-radius:4px;overflow:hidden;background:var(--track);margin:5px 0 3px}
+progress::-webkit-progress-bar{background:var(--track)}
+progress::-webkit-progress-value{background:var(--fill);border-radius:4px}
+progress::-moz-progress-bar{background:var(--fill);border-radius:4px}
+details{margin-top:14px}summary{cursor:pointer;color:var(--soft);font-size:13px}
+pre{overflow-x:auto;font-size:12px;margin:8px 0 0}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%}td{padding:6px 12px 6px 0;border-top:1px solid var(--line)}td:last-child{padding-right:0;text-align:right}
+</style>
+<header><h1>Runs</h1><span id="disk" class="soft"></span><span id="fresh" class="soft" role="status">Loading</span></header>
+<main id="runs"></main>
+<section id="more"></section>
+<script>
+const STATES={running:['busy','●','Running'],finishing:['busy','●','All results in, finishing'],finished:['good','✓','Finished'],
+  stopped:['warn','■','Stopped before the end'],quiet:['warn','!','Running, but no new result for a while'],
+  'not started':['','○','Not started'],unreadable:['bad','✕','Cannot read progress.json']}
+const open=new Set()
+function el(tag,props={},...kids){const e=Object.assign(document.createElement(tag),props);e.append(...kids);return e}
+function span(s){if(s<90)return `${Math.round(s)} s`;const m=Math.round(s/60);return m<90?`${m} min`:`${Math.floor(m/60)} h ${m%60} min`}
+const clock=t=>new Date(t*1000).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})
+const day=t=>new Date(t*1000).toLocaleString([],{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})
+function badge([kind,icon,text]){const e=el('span',{className:`state ${kind}`,textContent:text});e.dataset.icon=icon;return e}
+
+function estimate(run,now){
+  const left=run.stages.filter(s=>s.done<s.total)
+  if(!left.length||!['running','quiet'].includes(run.state))return null
+  const timed=left.filter(s=>s.seconds_each)
+  if(!timed.length)return ['Timing the first results','']
+  const seconds=timed.reduce((sum,s)=>sum+s.seconds_each*(s.total-s.done),0)
+  const waiting=left.filter(s=>!s.seconds_each).map(s=>s.name.toLowerCase())
+  return [`About ${span(seconds)} left`,waiting.length?`Not counting ${waiting.join(', ')}, which has no timing yet`:`Done around ${clock(now+seconds)}`]
+}
+function card(run,now,free){
+  const box=el('article',{},el('div',{className:'top'},el('strong',{textContent:run.name}),badge(STATES[run.state])))
+  const eta=estimate(run,now)
+  if(eta)box.append(el('div',{className:'eta',textContent:eta[0]}),el('div',{className:'soft',textContent:eta[1]}))
+  for(const s of run.stages){
+    const bar=el('progress',{max:s.total,value:s.done});bar.setAttribute('aria-label',s.name)
+    const speed=s.seconds_each?`${s.seconds_each.toFixed(1)} s each`:s.done?'':'Waiting'
+    box.append(el('div',{className:'stage'},
+      el('div',{},el('span',{textContent:s.name}),el('span',{className:'num',textContent:`${s.done} of ${s.total} · ${Math.floor(100*s.done/s.total)}%`})),
+      bar,el('div',{className:'soft num',textContent:speed})))
+  }
+  const facts=[]
+  if(run.latest)facts.push(`Last result ${now-run.latest<86400?span(now-run.latest)+' ago':day(run.latest)}`)
+  if(run.reserve_gb&&run.state!=='finished')facts.push(`Stops itself below ${run.reserve_gb} GB free, ${(free-run.reserve_gb).toFixed(1)} GB above that now`)
+  box.append(el('p',{className:'soft',textContent:facts.join(' · ')}))
+  if(run.log.length){
+    const d=el('details',{open:open.has(run.folder)},el('summary',{textContent:'Latest log lines'}),el('pre',{textContent:run.log.join('\n')}))
+    d.addEventListener('toggle',()=>d.open?open.add(run.folder):open.delete(run.folder))
+    box.append(d)
+  }
+  return box
+}
+function table(title,rows){
+  if(!rows.length)return []
+  return [el('h2',{textContent:title}),el('div',{className:'scroll'},el('table',{},el('tbody',{},...rows.map(r=>el('tr',{},...r.map(c=>el('td',{},c)))))))]
+}
+function show(d){
+  document.getElementById('disk').textContent=`${d.free_gb.toFixed(1)} GB free`
+  const runs=d.runs.map(r=>card(r,d.now,d.free_gb))
+  document.getElementById('runs').replaceChildren(...(runs.length?runs:[el('p',{textContent:'No runs yet. A run shows up here once its folder has a progress.json.'})]))
+  document.getElementById('more').replaceChildren(
+    ...table('Helper processes and other jobs',d.jobs.map(j=>[j.command.slice(0,90),`for ${j.age}`])),
+    ...table('Validations and evaluations',d.tests.map(t=>[t.name,day(t.time),
+      t.done?badge(t.passed===true?['good','✓','Passed']:t.passed===false?['bad','✕',`Failed${t.failed.length?`: ${t.failed.join(', ')}`:''}`]:['','○','No verdict'])
+            :badge(['warn','■',`${t.tiles[0]} of ${t.tiles[1]} tiles, no report`])])),
+    ...table('Night searches',d.searches.map(s=>[s.name,s.done>=s.total?badge(STATES.finished):badge(['warn','■','Incomplete']),`${s.done} of ${s.total} tiles`])))
+  const live=d.runs.find(r=>r.state==='running'&&r.stages.length)
+  const s=live&&live.stages.find(s=>s.done<s.total)
+  document.title=s?`${Math.floor(100*s.done/s.total)}% ${s.name}`:'Runs'
+}
+let seen=null
+async function refresh(){
+  const note=document.getElementById('fresh')
+  try{
+    const reply=await fetch('/runs')
+    if(!reply.ok)throw Error(reply.status)
+    show(await reply.json());seen=Date.now()/1000;note.textContent=`Updated ${new Date().toLocaleTimeString()}`
+  }catch{note.textContent=seen?`Lost contact with progress.py. Last update ${clock(seen)}`:'Cannot reach progress.py'}
+  setTimeout(refresh,5000)
+}
+refresh()
+</script>
+</html>

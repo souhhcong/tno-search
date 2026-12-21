@@ -44,6 +44,8 @@ def parse_jobs(text: str, own: int) -> list[tuple[int, str, str]]:
             continue
         if not re.search(r"(^|[\s/])scripts[/.]|\bunittest\b", parts[2]):
             continue
+        if "progress.py" in parts[2]:  # the web page only reads
+            continue
         jobs.append((int(parts[0]), parts[1], " ".join(w for w in words[1:] if w not in ("-B", "-I")).replace(f"{ROOT}/", "")))
     return jobs
 

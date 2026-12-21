@@ -76,9 +76,14 @@ def inject_ccd(data, w_in, key, ext, band, mjd_obs, zp, h, fm, level, gain, nati
     ras = np.array([f["exposures"][key][0] for f in _FAKES], dtype=float)
     decs = np.array([f["exposures"][key][1] for f in _FAKES], dtype=float)
     mags = np.array([f["exposures"][key][2] for f in _FAKES], dtype=float)
-    xs, ys = w_in.all_world2pix(ras, decs, 0, quiet=True)
-
+    # Inverting the chip's distortion is slow, so skip fakes further away than its corners (0.17 degrees).
     h_img, w_img = data.shape[:2]
+    ra0, dec0 = w_in.all_pix2world([[w_img / 2, h_img / 2]], 0)[0]
+    near = np.hypot(((ras - ra0 + 180.0) % 360.0 - 180.0) * np.cos(np.radians(dec0)), decs - dec0) < 0.25
+    xs, ys = np.full(len(ras), np.nan), np.full(len(ras), np.nan)
+    if near.any():
+        xs[near], ys[near] = w_in.all_world2pix(ras[near], decs[near], 0, quiet=True)
+
     in_ccd = np.isfinite(xs) & np.isfinite(ys) & (xs >= -20.0) & (xs < w_img + 20.0) & (ys >= -20.0) & (ys < h_img + 20.0)
     if not np.any(in_ccd):
         return

@@ -98,6 +98,12 @@ class BlockWindows(unittest.TestCase):
             mjd, got_psi, got_phi, info = assemble("tile", layer, built)
             np.testing.assert_array_equal(got_psi, psi[:, y_lo:y_hi, x_lo:x_hi])
             np.testing.assert_array_equal(got_phi, phi[:, y_lo:y_hi, x_lo:x_hi])
+            buffers = (np.full_like(got_psi, np.nan), np.full_like(got_phi, np.nan))
+            _, p, f, _ = assemble("tile", layer, built, dest=buffers)
+            self.assertIs(p, buffers[0])
+            self.assertIs(f, buffers[1])
+            np.testing.assert_array_equal(p, got_psi)
+            np.testing.assert_array_equal(f, got_phi)
             expected = [sum(t*w for t, w in times[k]) / sum(w for _, w in times[k]) for k in range(3)]
             np.testing.assert_allclose(mjd, expected, rtol=0, atol=1e-9)
             self.assertEqual((info["nights"], info["strips"], info["empty_rows"], info["origin"]), (3, 4, 2, [.125, -.25]))

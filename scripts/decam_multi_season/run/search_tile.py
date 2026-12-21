@@ -42,7 +42,7 @@ from prepare import _run_process  # noqa: E402
 from season_layers import SeasonLayer  # noqa: E402
 from presets import PRESETS  # noqa: E402
 from star_mask import mask_static_residuals  # noqa: E402
-from linker import ControlBatch, V17Config, search_v17  # noqa: E402
+from linker import ControlBatch, DEFAULT_D_MAX, V17Config, search_v17  # noqa: E402
 import map_files  # noqa: E402
 from tile_builder import Builder  # noqa: E402
 from image_cache import Cache, images  # noqa: E402
@@ -235,9 +235,10 @@ def _covered_fraction(row: dict, L16: SeasonLayer) -> float:
     cx, cy = 0.5 * w - 0.5, 0.5 * h - 0.5
     e = (np.arange(w, dtype=np.float64) - cx) * L16.pix
     n = (np.arange(h, dtype=np.float64) - cy) * L16.pix
-    in_box = (np.abs(n)[:, None] <= 300.0) & (np.abs(e)[None, :] <= 300.0)
-    valid_n = np.sum((L16.phi > 0.0) & np.isfinite(L16.phi), axis=0)
-    return float(np.mean(valid_n[in_box] >= t5.T.source.nights_needed(len(L16.mjd))))
+    rows, columns = (slice(i[0], i[-1] + 1) for i in (np.flatnonzero(np.abs(n) <= 300.0), np.flatnonzero(np.abs(e) <= 300.0)))
+    box = L16.phi[:, rows, columns]
+    valid_n = np.sum((box > 0.0) & np.isfinite(box), axis=0)
+    return float(np.mean(valid_n >= t5.T.source.nights_needed(len(L16.mjd))))
 
 
 def track(c: dict, mjd: np.ndarray) -> np.ndarray:
@@ -434,6 +435,8 @@ def look(c: dict, layers: list[SeasonLayer], png: Path | None = None) -> dict:
 
 
 def _run_v17(layers: list[SeasonLayer], cfg: V17Config, anti: bool = False, *, order=None, batch=None) -> list[dict]:
+    detector = batch.detector if batch is not None else None
+    lower, upper = getattr(detector, "distance_range", (D_MIN, DEFAULT_D_MAX))
     return search_v17(
         layers,
         cfg=cfg,
@@ -445,7 +448,8 @@ def _run_v17(layers: list[SeasonLayer], cfg: V17Config, anti: bool = False, *, o
         ref_mjd=t5.REF,
         box_e=(-300.0, 300.0),
         box_n=(-300.0, 300.0),
-        d_min=D_MIN,
+        d_min=lower,
+        d_max=upper,
         device="gpu",
     )
 
@@ -536,12 +540,18 @@ def _fast_search(row, masked_layers, perms_all, batch, early_stop):
     covered = _covered_fraction(row, masked_layers[0])
     area = (1 + len(perms_all)) * covered * BOX_AREA_DEG2
     scores, runs = [], []
+    control_seconds = []
     bound = None
-    for order in [None, *perms_all]:
+    # A shuffled control reuses the real motion bank. Delay building the mirrored bank until needed.
+    shuffles_first = getattr(batch.detector, "shuffles_first", False)
+    for order in ([*perms_all, None] if shuffles_first else [None, *perms_all]):
+        started = time.monotonic()
         noise = _run_v17(masked_layers, cfg, anti=order is None, order=order, batch=batch)
+        control_seconds.append(time.monotonic() - started)
         run = [float(c["score"]) for c in noise]
         scores.extend(run)
-        runs.append([round(x, 3) for x in sorted(run, reverse=True)[:12]])
+        top = sorted(run, reverse=True)
+        runs.append(top if shuffles_first else [round(x, 3) for x in top[:12]])
         if early_stop and len(runs) < 1 + len(perms_all):
             bound = can_stop(best, scores, area)
             if bound is not None:
@@ -555,6 +565,9 @@ def _fast_search(row, masked_layers, perms_all, batch, early_stop):
         cutoff_lower_bound=bound,
         control_area_deg2=round(len(runs) * covered * BOX_AREA_DEG2, 3),
     )
+    if shuffles_first:
+        info["control_seconds"] = control_seconds
+        info["anti_control_index"] = len(perms_all) if bound is None else None
     if bound is not None:
         return cands, None, dict(info, controls_above=None)
     thr, _, above = far_threshold(scores, area, OP_FAR, floor=6.0)

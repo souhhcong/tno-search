@@ -2,6 +2,7 @@
 #import <Metal/Metal.h>
 #include <dispatch/dispatch.h>
 #include <mach/mach.h>
+#include <stdatomic.h>
 #include <mach/mach_vm.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -64,7 +65,7 @@ static id<MTLComputePipelineState> g_maxpool_2x_3x3 = nil;
 static id<MTLComputePipelineState> g_link_stage1ab = nil;
 static id<MTLComputePipelineState> g_link_stage1b_fast = nil;
 static id<MTLComputePipelineState> g_link_stage23_direct = nil;
-static id<MTLComputePipelineState> g_prep_crop_anchor = nil;
+static id<MTLComputePipelineState> g_prep_crop_anchor = nil, g_crop_packed = nil;
 static id<MTLComputePipelineState> g_win_h_u8 = nil;
 static id<MTLComputePipelineState> g_win_v_u8 = nil;
 static id<MTLComputePipelineState> g_win_h_s2 = nil, g_win_v_s2 = nil; /* v23 */
@@ -213,6 +214,7 @@ int v17_setup(const char *source) {
         g_link_stage1b_fast = make_pipe(lib, @"link_stage1b_fast");
         g_link_stage23_direct = make_pipe(lib, @"link_stage23_direct");
         g_prep_crop_anchor = make_pipe(lib, @"prep_crop_anchor");
+        g_crop_packed = make_pipe(lib, @"crop_packed");
         g_win_h_u8 = make_pipe(lib, @"win_h_u8");
         g_win_v_u8 = make_pipe(lib, @"win_v_u8");
         g_win_h_s2 = make_pipe(lib, @"win_h_s2");
@@ -221,7 +223,7 @@ int v17_setup(const char *source) {
         g_queue = [g_gpu newCommandQueue];
         if (!g_prep_ds_blur_h_tiled || !g_blur_v_tiled_half2 ||
             !g_maxpool_2x_3x3 || !g_link_stage1ab || !g_link_stage1b_fast || !g_link_stage23_direct ||
-            !g_prep_crop_anchor || !g_win_h_u8 || !g_win_v_u8 || !g_win_h_s2 || !g_win_v_s2 ||
+            !g_prep_crop_anchor || !g_crop_packed || !g_win_h_u8 || !g_win_v_u8 || !g_win_h_s2 || !g_win_v_s2 ||
             !g_queue) {
             return 3;
         }
@@ -458,8 +460,9 @@ static id<MTLComputePipelineState> get_score_u8_pipe(uint32_t nights) {
     return pipe;
 }
 
-int v17_scan_anchor_u8(
-    const float *psi, const float *phi, const uint32_t *perm, uint64_t map_token,
+/* packed: half2 (psi, phi) maps already on the GPU, capped and cut to the scan grid. They replace psi and phi. */
+static int scan_anchor(
+    id<MTLBuffer> packed, const float *psi, const float *phi, const uint32_t *perm, uint64_t map_token,
     int32_t n_n, int32_t h_hi, int32_t w_hi,
     int32_t h_c, int32_t w_c, int32_t ox_s, int32_t oy_s, int32_t step, float cap,
     const uint32_t *shifts, uint32_t tracks, uint32_t width, uint32_t height,
@@ -488,7 +491,9 @@ int v17_scan_anchor_u8(
 
         /* map_token != 0 names one live control batch whose source maps never change (linker_gpu.py). */
         id<MTLBuffer> b_psi, b_phi;
-        if (map_token != 0 && map_token == g_anchor_wrap_token && g_anchor_wrap_psi && g_anchor_wrap_phi &&
+        if (packed) {
+            b_psi = b_phi = packed;
+        } else if (map_token != 0 && map_token == g_anchor_wrap_token && g_anchor_wrap_psi && g_anchor_wrap_phi &&
             g_anchor_wrap_ptr[0] == psi && g_anchor_wrap_ptr[1] == phi && g_anchor_wrap_bytes == in_bytes) {
             b_psi = g_anchor_wrap_psi;
             b_phi = g_anchor_wrap_phi;
@@ -538,7 +543,7 @@ int v17_scan_anchor_u8(
         {
             int32_t pcfg[10] = {n_n, h_hi, w_hi, h_s, w_s, h_c, w_c, ox_s, oy_s, step};
             id<MTLComputeCommandEncoder> enc = [cmd computeCommandEncoder];
-            [enc setComputePipelineState:g_prep_crop_anchor];
+            [enc setComputePipelineState:packed ? g_crop_packed : g_prep_crop_anchor];
             [enc setBuffer:b_psi offset:0 atIndex:0];
             [enc setBuffer:b_phi offset:0 atIndex:1];
             [enc setBuffer:b_pf offset:0 atIndex:2];
@@ -582,6 +587,31 @@ int v17_scan_anchor_u8(
         return 0;
     }
 }
+int v17_scan_anchor_u8(
+    const float *psi, const float *phi, const uint32_t *perm, uint64_t map_token,
+    int32_t n_n, int32_t h_hi, int32_t w_hi,
+    int32_t h_c, int32_t w_c, int32_t ox_s, int32_t oy_s, int32_t step, float cap,
+    const uint32_t *shifts, uint32_t tracks, uint32_t width, uint32_t height,
+    uint32_t n_slabs, const uint32_t *slabs,
+    uint32_t n_coarse, const void **lists, const size_t *sizes,
+    uint64_t group_id, float least, float *high, int32_t *hi
+) {
+    return scan_anchor(nil, psi, phi, perm, map_token, n_n, h_hi, w_hi, h_c, w_c, ox_s, oy_s, step, cap, shifts,
+                       tracks, width, height, n_slabs, slabs, n_coarse, lists, sizes, group_id, least, high, hi);
+}
+
+/* Direct scan of the packed maps. nights picks n of them, in the order of the tracks. */
+int near_scan(void *maps, const uint32_t *nights, int32_t n, int32_t rows, int32_t columns,
+              int32_t h_c, int32_t w_c, int32_t ox, int32_t oy, float cap,
+              const uint32_t *shifts, uint32_t tracks, uint32_t width, uint32_t height,
+              uint64_t group_id, float least, float *high, int32_t *hi) {
+    if (!maps) return 1;
+    uint32_t slabs[2] = {0, 1}, stub = 0;
+    const void *lists[5] = {&stub, &stub, &stub, &stub, &stub};
+    size_t sizes[5] = {4, 4, 4, 4, 4};
+    return scan_anchor((__bridge id<MTLBuffer>)maps, NULL, NULL, nights, 0, n, rows, columns, h_c, w_c, ox, oy, 1, cap,
+                       shifts, tracks, width, height, 1, slabs, tracks, lists, sizes, group_id, least, high, hi);
+}
 // Appended to the isolated experimental v23 Metal driver.
 int v26_local(uint32_t count, const uint32_t *shape, const float *xy, const float *dt,
               const uint32_t *order, float *out) {
@@ -613,4 +643,177 @@ int v26_local(uint32_t count, const uint32_t *shape, const float *xy, const floa
         memcpy(out, results.contents, count*8u);
         return 0;
     }
+}
+
+typedef struct {
+    int n, H, W, x0, y0, w, h;
+    float least;
+} NearBox;
+void *near_upload(const void *a, long bytes) {
+    @autoreleasepool {
+        return (void *)CFBridgingRetain([g_gpu newBufferWithBytes:a
+                                                           length:bytes
+                                                          options:MTLResourceStorageModeShared]);
+    }
+}
+void near_release(void *b) {
+    @autoreleasepool { CFBridgingRelease(b); }
+}
+long near_allocated(void) { return g_gpu.currentAllocatedSize; }
+int complete_tracks(void *pf, const int *perm, const int *chunk, long chunks, void *gt, void *mu,
+                    void *offs, unsigned long *best, NearBox c) {
+    @autoreleasepool {
+        static id<MTLComputePipelineState> pso = nil;
+        if (!pso)
+            pso = make_pipe(g_lib, @"complete_tracks");
+        if (!pso || !pf || !gt || !mu || !offs)
+            return 1;
+        if (!chunks)
+            return 0;
+        long nb = (long)c.w * c.h * 8;
+        id<MTLBuffer> ch = [g_gpu newBufferWithBytes:chunk
+                                              length:chunks * 16
+                                             options:MTLResourceStorageModeShared],
+                      bb = [g_gpu newBufferWithBytes:best length:nb options:MTLResourceStorageModeShared];
+        if (!ch || !bb)
+            return 2;
+        /* split so that no single command runs long enough to be stopped */
+        for (long a = 0; a < chunks; a += 200000) {
+            long k = MIN(200000, chunks - a);
+            id<MTLCommandBuffer> cb = [g_queue commandBuffer];
+            id<MTLComputeCommandEncoder> e = [cb computeCommandEncoder];
+            [e setComputePipelineState:pso];
+            [e setBuffer:(__bridge id<MTLBuffer>)pf offset:0 atIndex:0];
+            [e setBytes:perm length:c.n * 4 atIndex:1];
+            [e setBuffer:ch offset:a * 16 atIndex:2];
+            [e setBuffer:(__bridge id<MTLBuffer>)gt offset:0 atIndex:3];
+            [e setBuffer:(__bridge id<MTLBuffer>)mu offset:0 atIndex:4];
+            [e setBuffer:(__bridge id<MTLBuffer>)offs offset:0 atIndex:5];
+            [e setBuffer:bb offset:0 atIndex:6];
+            [e setBytes:&c length:sizeof c atIndex:7];
+            [e dispatchThreads:MTLSizeMake(k, 1, 1)
+                threadsPerThreadgroup:MTLSizeMake(MIN(64, pso.maxTotalThreadsPerThreadgroup), 1, 1)];
+            [e endEncoding];
+            [cb commit];
+            [cb waitUntilCompleted];
+            if (cb.status != MTLCommandBufferStatusCompleted) {
+                NSLog(@"%@", cb.error);
+                return 3;
+            }
+        }
+        memcpy(best, bb.contents, nb);
+        return 0;
+    }
+}
+
+// Some rows of the maps, stored in blocks of columns, with their masks (see strip_tiles.py). Whole maps are one block.
+typedef struct {
+    int top, rows, left, block, mask_columns, half;  // half: the maps are half precision, not float
+    const uint16_t *zeroed;       // one bit per night, NULL for maps without separate masks
+    const float *scale;
+    const void *psi[16], *phi[16];  // NULL for a night without data here
+} NearPart;
+
+static const NearPart *find_part(const NearPart *parts, int count, int y) {
+    for (int i = 0; i < count; ++i)
+        if (y >= parts[i].top && y < parts[i].top + parts[i].rows) return parts + i;
+    return NULL;
+}
+
+static inline float stored(const NearPart *part, const void *map, size_t at) {
+    return part->half ? ((const __fp16 *)map)[at] : ((const float *)map)[at];
+}
+
+static inline void masked_pixel(const NearPart *part, int k, int y, int x, float *p, float *f) {
+    *p = *f = 0;
+    if (!part->psi[k]) return;
+    size_t at = ((size_t)(x / part->block) * part->rows + y) * part->block + x % part->block;
+    float a = stored(part, part->psi[k], at), b = stored(part, part->phi[k], at);
+    if (part->zeroed) {
+        size_t m = (size_t)y * part->mask_columns + x;
+        float s = part->scale[m];
+        // The bits also mark empty pixels, whose psi is kept as stored.
+        if (s == 0 || ((part->zeroed[m] >> k & 1) && b != 0)) return;
+        if (s < 1) { a *= s; b *= s; }
+    }
+    *p = a;
+    *f = b;
+}
+
+// Every second pixel of a tile at (left, top), capped and in half precision, inside rects[k] = {x0, y0, x1, y1}
+// of the packed map of each night.
+void near_pack(const NearPart *parts, int count, int left, int top, int nights, int height, int width,
+               const int *rects, float cap, __fp16 *packed) {
+    dispatch_apply((size_t)nights * height, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^(size_t job) {
+        int k = job / height, y = job % height;
+        const int *r = rects + 4*k;
+        const NearPart *part = y >= r[1] && y < r[3] ? find_part(parts, count, top + 2*y) : NULL;
+        if (!part) return;
+        __fp16 *out = packed + 2 * job * width;
+        for (int x = r[0]; x < r[2]; ++x) {
+            float a, b;
+            masked_pixel(part, k, top + 2*y - part->top, left + 2*x - part->left, &a, &b);
+            if (!isfinite(a) || !isfinite(b) || b <= 6.104e-5f) a = b = 0;
+            float limit = cap * sqrtf(b);
+            out[2*x] = fminf(limit, fmaxf(-limit, a));
+            out[2*x+1] = b;
+        }
+    });
+}
+
+// Single masked pixels of psi or phi at field positions. Returns how many no part holds.
+long near_points(const NearPart *parts, int count, int phi, long n, const int *k, const int *y, const int *x, float *out) {
+    __block _Atomic long missing = 0;
+    long size = 2048;
+    dispatch_apply((n + size - 1) / size, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^(size_t job) {
+        long lost = 0, end = MIN(n, (long)(job + 1) * size);
+        for (long i = job * size; i < end; ++i) {
+            const NearPart *part = find_part(parts, count, y[i]);
+            if (!part) { ++lost; continue; }
+            float a, b;
+            masked_pixel(part, k[i], y[i] - part->top, x[i] - part->left, &a, &b);
+            out[i] = phi ? b : a;
+        }
+        missing += lost;
+    });
+    return missing;
+}
+
+// Python threads never drain an autorelease pool, so each function that touches a buffer needs its own.
+void *near_zeros(long bytes) {
+    @autoreleasepool {
+        id<MTLBuffer> b = [g_gpu newBufferWithLength:bytes options:MTLResourceStorageModeShared];
+        return b ? (void *)CFBridgingRetain(b) : NULL;
+    }
+}
+void *near_contents(void *b) {
+    @autoreleasepool { return ((__bridge id<MTLBuffer>)b).contents; }
+}
+
+// Count, then fill, the same exact radius query. Adjacent bins in three axes suffice
+// to find all neighbours. Check the full five-dimensional distance before accepting.
+void near_groups(int count, const double *points, const int *tracks, const double *centres,
+                 const int *cells, const int *starts, int stride, int plane, double radius,
+                 int64_t *bounds, int *members) {
+    dispatch_apply(count, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^(size_t i) {
+        int64_t next = members ? bounds[i] : 0;
+        const double *centre = centres + 5*i;
+        for (int a = -1; a <= 1; ++a) {
+            for (int b = -1; b <= 1; ++b) {
+                int cell = cells[i] + a*plane + b*stride;
+                for (int j = starts[cell-1]; j < starts[cell+2]; ++j) {
+                    double d = 0;
+                    for (int k = 0; k < 5; ++k) {
+                        double delta = points[5*j+k] - centre[k];
+                        d += delta*delta;
+                    }
+                    if (d <= radius*radius) {
+                        if (members) members[next] = tracks[j];
+                        ++next;
+                    }
+                }
+            }
+        }
+        if (!members) bounds[i+1] = next;
+    });
 }

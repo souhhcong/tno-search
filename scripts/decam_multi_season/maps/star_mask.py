@@ -21,6 +21,7 @@ import codepaths; codepaths.add()  # noqa: E401,E402
 from season_layers import SeasonLayer
 
 _CLEAN_LIB: ct.CDLL | None = None
+PATCH_WIN, PATCH_DILATE = 33, 4  # pixels
 
 
 def _load_v17_clean_kernel() -> ct.CDLL:
@@ -201,6 +202,36 @@ def _mask_broad_patches_layers(
     return float(tot_bad / max(tot_ok, 1)), float(max_hi)
 
 
+def mask_reach(cfg) -> int:
+    """How far, in pixels, a map value can influence the mask of another pixel."""
+    return PATCH_WIN // 2 + PATCH_DILATE + int(cfg.static_dilate_px)
+
+
+def static_masks(layer: SeasonLayer, **settings) -> tuple[np.ndarray, np.ndarray]:
+    """The masks of one layer, for maps that are masked later. Its broad patches are zeroed in place.
+
+    zeroed: per pixel, one bit for each night whose weight is zero after the broad-patch step.
+    scale: factor for every night of a pixel, 0 where it is masked.
+    """
+    if len(layer.mjd) > 16:
+        raise ValueError("one bit per night, at most sixteen")
+    record: dict = {}
+    mask_static_residuals([layer], in_place=True, record=record, **settings)
+    return record["zeroed"], record["scale"]
+
+
+def _zero_nights(phi: np.ndarray) -> np.ndarray:
+    out = np.zeros(phi.shape[1:], np.uint16)
+
+    def rows(part):
+        for k in range(len(phi)):
+            out[part] |= (phi[k, part] == 0).astype(np.uint16) << k
+
+    with ThreadPoolExecutor(8) as pool:
+        list(pool.map(rows, [slice(y, y + 64) for y in range(0, phi.shape[1], 64)]))
+    return out
+
+
 def mask_static_residuals(
     layers: list[SeasonLayer],
     z_thr: float = 3.5,
@@ -209,10 +240,11 @@ def mask_static_residuals(
     dilate_px: int = 0,
     var_slack: float | None = None,
     in_place: bool = False,
-    patch_win: int = 33,
+    patch_win: int = PATCH_WIN,
     patch_frac: float = 0.20,
     patch_min_hi: int = 80,
-    patch_dilate: int = 4,
+    patch_dilate: int = PATCH_DILATE,
+    record: dict | None = None,
 ) -> tuple[list[SeasonLayer], dict]:
     """Zero out sky pixels with repeating static artifacts and optionally downweight noisy pixels.
 
@@ -234,7 +266,7 @@ def mask_static_residuals(
     fake never inflates its own pixel variance.
 
     in_place masks the given maps instead of copies (same values, no second copy); they must be writable
-    C-contiguous float32.
+    C-contiguous float32. record (see static_masks) receives the masks of a single layer, which stays unmasked.
     """
     if not layers:
         return [], {
@@ -312,6 +344,11 @@ def mask_static_residuals(
         dilate_px=int(patch_dilate),
     )
 
+    if record is not None:
+        if len(layers) != 1 or var_slack is None:
+            raise ValueError("masks are recorded for one layer with variance weighting")
+        record["zeroed"] = _zero_nights(work_phis[0])
+
     for L, psi32, phi32, (x0, y0, w, h) in zip(layers, work_psis, work_phis, bounds, strict=True):
         oy0 = max(0, y0 - gy0)
         oy1 = min(gh, y0 + h - gy0)
@@ -361,6 +398,10 @@ def mask_static_residuals(
         hc_all = ct.c_int64(0)
         lib.mask_static_dilate_core3(gh, gw, n_3, int(dilate_px), hard_u8, ct.byref(hc_all))
         hard_cnt = int(hc_all.value)
+
+    if record is not None:
+        record["scale"] = np.where(hard_u8, np.float32(0), sum_z2)
+        return layers, {}
 
     npix_g = max(gh * gw, 1)
     var_down_frac = float(down_cnt / npix_g) if track_var else 0.0

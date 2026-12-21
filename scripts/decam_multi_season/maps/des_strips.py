@@ -36,13 +36,13 @@ def schedule(layer, wanted):
             yield i, (a, b), rect
 
 
-def build(layer, job, builder, root, truth, seed, log):
+def build(layer, job, builder, root, truth, seed, log, *, reserve_bytes=24_000_000_000):
     import search_tile as night
 
     i, core, rect = job
     work = root / layer.name / f"strip_{i:02d}"
     start = clock()
-    night.check_disk_reserve(24_000_000_000)
+    night.check_disk_reserve(reserve_bytes)
     code, count = layer.stage(work, rect, truth)
     path, mjd = None, np.zeros(0)
     if code is not None:

@@ -267,7 +267,8 @@ def _extract_anchor_and_map(
 
     tracks and scan replace the track grid (_cached_grid_tracks) and its scan (linker_gpu.scan_anchor_gpu).
     """
-    season_gpu.use_gpu(device)
+    if scan is None or device not in ("gpu", "auto"):
+        season_gpu.use_gpu(device)
     mjd_s = L.mjd
     h_full, w_full = L.psi.shape[1], L.psi.shape[2]
     h_s = (h_full + step - 1) // step
@@ -299,11 +300,12 @@ def _extract_anchor_and_map(
     else:
         psi_in, phi_in = L.psi, L.phi
     best, arg = (scan or linker_gpu.scan_anchor_gpu)(
-        np.ascontiguousarray(psi_in, dtype=np.float32), np.ascontiguousarray(phi_in, dtype=np.float32),
-        offs, x0, y0, bw, bh, step=step, cap=CAP, floor=max(eff_thr - 0.1, 0.0),
+        psi_in, phi_in, offs, x0, y0, bw, bh, step=step, cap=CAP, floor=max(eff_thr - 0.1, 0.0),
         anchor_cache=anchor_cache, perm=perm, map_token=map_token,
     )
 
+    if max_seeds == 0:
+        return [], (best, arg, params, models, x0, y0, step, w_full / 2 - .5, h_full / 2 - .5)
     mxf = ndimage.maximum_filter(best, size=3)
     yy, xx = np.nonzero((best == mxf) & (best >= eff_thr))
     order = np.argsort(best[yy, xx])[::-1][:max_seeds]
@@ -365,6 +367,7 @@ def _extract_1season_candidates(
     multi_layer: bool,
     min_score_1s: float = 5.0,
     max_peaks: int = 2000,
+    standalone_limit: int | None = None,
 ) -> list[dict]:
     """Refine & vet single-season 2016 peaks without any extra GPU pass."""
     best, arg, params, models, x0, y0, step, cx, cy = anchor_info
@@ -373,8 +376,8 @@ def _extract_1season_candidates(
     if isinstance(L16.psi, NightIndexed):
         # Shuffled in a batch: copy here, in the worker, so the refinement reads contiguous maps.
         L16 = replace(L16, psi=L16.psi.copy(), phi=L16.phi.copy())
-    if not multi_layer and max_peaks < 4000:
-        max_peaks = 4000
+    if not multi_layer:
+        max_peaks = standalone_limit or max(max_peaks, 4000)
     mxf = ndimage.maximum_filter(best, size=5)
     yy, xx = np.nonzero((best == mxf) & (best >= min_score_1s))
     if len(yy) == 0:
@@ -629,6 +632,8 @@ def search_v17(
     L16, night_in_layer = shuffle_nights(work_layers, order, batch)  # masking does not depend on the order
     anchor_tol = float(cfg.tol_1s_only) if len(work_layers) == 1 else 1.5
     detector = batch.detector if batch is not None else None
+    if getattr(detector, "single_layer_only", False) and len(work_layers) != 1:
+        raise ValueError("near DES search requires one layer")
     if detector is not None:
         anchor, single_season, link = detector.anchor, detector.single_season, detector.link
     else:

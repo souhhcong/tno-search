@@ -1,6 +1,9 @@
 # Data, downloads and results (about 85 GB). Includes all candidate records.
 /data/
 
+# Working folders of runs, with images and unverified leads. Keep local.
+/work/
+
 # Contains exact positions and motions of unpublished candidates. Keep local.
 /scripts/outreach/
 

@@ -16,7 +16,10 @@ Code and data are grouped by the work they belong to. `data/` has the same group
 | `outreach/` | summaries for other teams (not in git: it holds unpublished candidates) |
 | `attic/` | scripts nothing live uses ([attic/README.md](attic/README.md)) |
 
-The top level holds `status.py`, `check.py`, `codepaths.py` and their tests. In `data/`, `data/common/` holds the images (`field_runs`, `s2_raw`), the image cache and the Drive manifests, and `data/surveys/` holds other teams' lists.
+Every script that calls `codepaths.add()` runs under [memory_guard.py](common/memory_guard.py): it stops itself above 8 GB, and when all
+project processes together pass 24 GB the largest one stops, with exit code 86. Raise a limit for one job with `MEMORY_PROCESS_GB` or `MEMORY_TOTAL_GB`.
+
+The top level holds `status.py`, `progress.py` with its page, `check.py`, `codepaths.py` and their tests. In `data/`, `data/common/` holds the images (`field_runs`, `s2_raw`), the image cache and the Drive manifests, and `data/surveys/` holds other teams' lists.
 
 **Imports.** A script finds modules in any group through `codepaths.py`. Start a new script with:
 
@@ -36,6 +39,7 @@ Module names are unique across the groups, so `import linker` or `from detector 
 | Task | Script |
 |---|---|
 | See what is running, free disk and what passed | `status.py` |
+| Follow runs live in a browser, with speed and time left | `cd scripts && python3 progress.py`, then http://127.0.0.1:8765. Give a run a `progress.json` as its docstring shows |
 | Run the quick tests (CPU, about 10 s) | `check.py`; `--gpu` and `--all` only when no job runs |
 | Restore or free images | `common/image_cache.py`, `common/drive_bundles.py` ([docs/data.md](../docs/data.md)) |
 
@@ -68,10 +72,48 @@ The offline command checks the release and file hashes, excludes positions withi
 | Folder | Stage | Start with |
 |---|---|---|
 | `run/` | start a search | `search_des.py` (DES fields), `search_x2.py` (Planet X2 fields) |
-| `maps/` | raw images to nightly maps | `tile_builder.py` builds one tile. `des_strips.py` and `x2_strips.py` build a whole field in strips, sharing `field_strips.py` and `sky_grid.py` |
+| `maps/` | raw images to nightly maps | `tile_builder.py` builds one tile. `des_strips.py` and `x2_strips.py` build a whole field in strips, sharing `field_strips.py` and `sky_grid.py`. `strip_tiles.py` reads tiles for the 130–180 AU search straight from masked strips |
 | `detect/` | nightly maps to candidates | `detector.py` holds the live settings (`THREE`), `linker.py` the search they steer |
 | `verify/` | check leads | `triage.py`, then `confirm.py`. Nothing is a detection before that |
 | `evaluate/` | measure the detector | `bench_run.py` compares two detectors |
+
+### DES at 130–180 AU
+
+Run `.venv/bin/python -B scripts/decam_multi_season/run/search_near.py tiles.json results.jsonl` on this Mac.
+The manifest is a JSON array with one object per tile. Give each object's `field`, `tile`, `ra` and `dec` as
+in the DES tile plan and two local nightly NPZ paths, `anchor` (eight 2016 nights) and `extra` (at least eight
+other 2016 nights). Both must be centred on that tile, with 6524 × 4408 pixels at 0.5″ and MJD reference 57702.
+The command selects the eight extra nights nearest that epoch. It reads prepared maps and writes a new local
+file with one result per line. Any leads require independent verification.
+
+`detect/near_des.py` scans two chronological halves, tests nearby full tracks on sixteen nights on Metal,
+then refines up to 1,000 peaks. It packs only the part of the maps its tracks reach. The shuffle controls reuse the motion bank. Early stopping proves an empty
+result using the full control area. A null cutoff means only a lower bound was needed. Use `--full-controls`
+for calibration, including fake recovery measured against an uninjected tile. This separate search uses the
+whole 5 per square degree budget. Recalibrate before pooling it with the farther search.
+
+To search a field from its strips without writing tile maps, use `maps/strip_tiles.py`. `StripMasks` masks each strip once,
+`covers` says when the strips under a tile are ready, and `tile` gives a layer that `sample_masked` or a `ControlBatch`
+reads directly. `StripFeed` builds and masks the strips on a thread while the tiles before them are searched, and
+`near_des.prepack` prepares the next tile's maps. Only a border of about 20 pixels at the edge of the tile maps can differ from masking each tile. The E1
+run in `work/near-field/field.py` (local) is the example.
+
+For a whole field of comparable tiles, use the experimental shared cutoff with
+`.venv/bin/python -B scripts/decam_multi_season/run/search_near.py --field-controls tiles.json field.jsonl`.
+List one DES field with distinct tiles and distinct map paths. This changes the statistical calibration.
+Use a clean manifest without injections. Each tile gets the same number of shuffles, 1 for 31 or more tiles
+and otherwise 31 divided by the tile count rounded up. A single tile uses the normal early-stop search.
+Seeds follow sorted tile names. Results are written after sampling the field.
+
+The field cutoff (`tail_cutoff`) is fitted to all unrounded shuffle scores above 6.0 and their summed covered area. A tile whose 10th highest
+control score (rank 10 × number of shuffles) exceeds the field median of that statistic by more than 0.5
+gets individual calibration instead. Its scores and area are excluded from the pool. Inspect `calibration`,
+`controls_above`, `field_control_area_deg2` and the noisy tiles before interpreting a field. Individual
+reruns include their initial sample in elapsed time and report its count separately in `pilot_controls_run`.
+The 5 per square degree target applies to the pooled area. Rates can vary between tiles.
+Keep the default individual mode for comparisons and use `--full-controls` to audit a tile.
+
+### Standard multi-season search
 
 One tile goes through them like this:
 

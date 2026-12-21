@@ -1,4 +1,5 @@
 #include <metal_stdlib>
+#include <metal_atomic>
 using namespace metal;
 
 constant uint NIGHTS [[function_constant(0)]];
@@ -38,6 +39,21 @@ kernel void prep_crop_anchor(
     if (simd_is_first() && sg_max > 0.0f) {
         atomic_fetch_max_explicit(fmax_bits, as_type<uint>(sg_max), memory_order_relaxed);
     }
+}
+
+/* The same crop from maps already capped, cut to the scan grid and packed as half2. */
+kernel void crop_packed(
+    device const half2 *maps [[buffer(0)]],
+    device half2 *pf_crop [[buffer(2)]],
+    constant int *cfg [[buffer(4)]], /* as prep_crop_anchor */
+    constant uint *perm [[buffer(6)]],
+    uint3 gid [[thread_position_in_grid]]
+) {
+    int h = cfg[1], w = cfg[2], h_c = cfg[5], w_c = cfg[6];
+    int x = int(gid.x) + cfg[7], y = int(gid.y) + cfg[8];
+    bool inside = x >= 0 && x < w && y >= 0 && y < h;
+    pf_crop[(gid.z * uint(h_c) + gid.y) * uint(w_c) + gid.x] =
+        inside ? maps[(ulong(perm[gid.z]) * uint(h) + uint(y)) * uint(w) + uint(x)] : half2(0.0h);
 }
 
 /* Separable horizontal forward window [x..x+size-1] quantized conservatively into uchar2 */
@@ -790,5 +806,50 @@ kernel void link_stage23_direct(
         }
     } else if (tid == 0u) {
         results[seed_i] = tg_best;
+    }
+}
+
+// Each chunk covers up to 32 full tracks at one half-season peak.
+struct NearBox {
+    int n, H, W, x0, y0, w, h;
+    float least;
+};
+kernel void complete_tracks(device const half2 *pf [[buffer(0)]], constant int *perm [[buffer(1)]],
+                            device const int4 *chunk [[buffer(2)]], device const int *gt [[buffer(3)]],
+                            device const int *mu [[buffer(4)]], device const short *offs [[buffer(5)]],
+                            device atomic_ulong *best [[buffer(6)]], constant NearBox &c [[buffer(7)]],
+                            uint id [[thread_position_in_grid]]) {
+    int4 q = chunk[id];
+    for (int k = q.z; k < q.w; k++) {
+        int t = gt[k];
+        int X0 = q.x - mu[2 * t], Y0 = q.y - mu[2 * t + 1];
+        if (X0 + 1 < c.x0 || X0 - 1 >= c.x0 + c.w || Y0 + 1 < c.y0 || Y0 - 1 >= c.y0 + c.h)
+            continue;
+        float P[9] = {0}, F[9] = {0};
+        device const short *o = offs + (long)t * 2 * c.n;
+        for (int j = 0; j < c.n; j++) {
+            int xx = X0 + o[j], yy = Y0 + o[c.n + j];
+            device const half2 *m = pf + (long)perm[j] * c.H * c.W;
+            for (int a = 0; a < 9; a++) {
+                int u = xx + a % 3 - 1, v = yy + a / 3 - 1;
+                if (u < 0 || v < 0 || u >= c.W || v >= c.H)
+                    continue;
+                half2 z = m[(long)v * c.W + u];
+                P[a] += z.x;
+                F[a] += z.y;
+            }
+        }
+        for (int a = 0; a < 9; a++) {
+            int X = X0 + a % 3 - 1, Y = Y0 + a / 3 - 1;
+            if (F[a] <= 0 || X < c.x0 || X >= c.x0 + c.w || Y < c.y0 || Y >= c.y0 + c.h)
+                continue;
+            float s = P[a] * rsqrt(F[a]);
+            if (s < c.least)
+                continue;
+            // Positive score first, then smallest track index on ties.
+            atomic_max_explicit(best + (long)(Y - c.y0) * c.w + X - c.x0,
+                                ((ulong)as_type<uint>(s) << 32) | (ulong)(0x7fffffff - t),
+                                memory_order_relaxed);
+        }
     }
 }

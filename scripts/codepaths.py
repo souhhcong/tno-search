@@ -27,5 +27,8 @@ def dirs() -> list[str]:
 
 
 def add(at: int = 0) -> None:
-    """Insert every code folder at position at (0: first; len(sys.path): last)."""
+    """Insert every code folder at position at (0: first; len(sys.path): last), and start the memory guard."""
     sys.path[at:at] = dirs()
+    import memory_guard
+
+    memory_guard.start()

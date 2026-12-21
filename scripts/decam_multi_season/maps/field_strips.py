@@ -92,13 +92,14 @@ class Layer:
     """Geometry, CCD footprints and tile windows of one layer on the field grid.
 
     plan: {exposure key: (metadata, mask metadata, {chip: image path})}.
+    stored: number type of the strips on disk. float16 halves them, for readers that go through strip_tiles.
     """
 
-    def __init__(self, name, tiles, centre, pad, plan):
+    def __init__(self, name, tiles, centre, pad, plan, *, size=None, stored="float32"):
         from concurrent.futures import ThreadPoolExecutor
 
-        self.name, self.centre = name, centre
-        self.size = DIMS[name]
+        self.name, self.centre, self.stored = name, centre, stored
+        self.size = DIMS[name] if size is None else size
         self.dims = tuple(int(n) for n in np.array(self.size) + 2 * pad)
         self.target = grid(centre, self.dims)
         self.windows = {}
@@ -201,14 +202,16 @@ class Layer:
         trim = min(HALO, lo) if rect[2] == 0 else HALO, (
             min(HALO, self.dims[1] - hi) if rect[3] == self.dims[1] else HALO)
         (work / "trim.json").write_text(json.dumps(trim))
+        (work / "stored.json").write_text(json.dumps(self.stored))
         return code, sum(len(r[3]) for r in plan)
 
 
 class Planes:
     """Adapt the v20 streaming writer without stacking nights in memory."""
 
-    def __init__(self, images, trim=(0, 0)):
+    def __init__(self, images, trim=(0, 0), dtype=None):
         self.images = images
+        self.dtype = dtype
         self.trim = trim
 
     def __len__(self):
@@ -219,7 +222,7 @@ class Planes:
         before, after = self.trim
         image = image[before:len(image)-after]
         h, w = image.shape
-        out = np.empty(((w + BLOCK - 1) // BLOCK, h, BLOCK), dtype=image.dtype)
+        out = np.empty(((w + BLOCK - 1) // BLOCK, h, BLOCK), dtype=self.dtype or image.dtype)
         full, rest = divmod(w, BLOCK)
         out[:full] = image[:, :full * BLOCK].reshape(h, full, BLOCK).transpose(1, 0, 2)
         if rest:
@@ -236,8 +239,9 @@ def worker():
 
     def blocked(path, *, psi, phi, **metadata):
         trim = json.loads((Path(path).parent.parent / "trim.json").read_text())
+        dtype = np.dtype(json.loads((Path(path).parent.parent / "stored.json").read_text()))
         metadata["ny"] -= sum(trim)
-        write(path, psi=Planes(psi, trim), phi=Planes(phi, trim), **metadata)
+        write(path, psi=Planes(psi, trim, dtype), phi=Planes(phi, trim, dtype), **metadata)
 
     # Only the disposable child writes blocked scratch files.
     v20_stream.save_maps = blocked
@@ -269,11 +273,9 @@ def copy_rows(cube, src, dest, indices, y, x):
             dest[j, :, left-x.start:right-x.start] = buf[:, left-b*width:right-b*width]
 
 
-def assemble(tile, layer, built):
-    """Join each core once, using zero fill, night order and row-weighted timestamps."""
-    from map_files import read_npz
-
-    (x0, x1, y0, y1), origin = layer.windows[tile]
+def join(tile, layer, built):
+    """The strips under a tile, its nights in order ({night id: index}), their row-weighted times and a summary."""
+    (x0, x1, y0, y1), _ = layer.windows[tile]
     parts = [s for s in built if s["core"][0] < y1 and s["core"][1] > y0]
     times = defaultdict(list)
     cursor = y0
@@ -296,8 +298,26 @@ def assemble(tile, layer, built):
     index = {key: j for j, key in enumerate(sorted(times))}
     mjd = np.array([sum(t*w for t, w in times[k])/sum(w for _, w in times[k]) for k in index])
     spread = max(np.ptp([t for t, _ in ts]) for ts in times.values())
-    psi = np.zeros((len(index), y1-y0, x1-x0), np.float32)
-    phi = np.zeros_like(psi)
+    return parts, index, mjd, dict(nights=len(index), strips=len(parts), empty_rows=empty,
+                                   mjd_spread_hours=float(spread*24))
+
+
+def assemble(tile, layer, built, *, dest=None):
+    """Join each core once, using zero fill, night order and row-weighted timestamps."""
+    from map_files import read_npz
+
+    (x0, x1, y0, y1), origin = layer.windows[tile]
+    parts, index, mjd, summary = join(tile, layer, built)
+    shape = (len(index), y1-y0, x1-x0)
+    if dest is None:
+        psi = np.zeros(shape, np.float32)
+        phi = np.zeros_like(psi)
+    else:
+        psi, phi = dest
+        for cube in (psi, phi):
+            if cube.shape != shape or cube.dtype != np.float32:
+                raise ValueError(f"unexpected destination for {tile}, expected {shape} float32")
+            cube.fill(0)
     for s in parts:
         if s["path"] is None:
             continue
@@ -312,8 +332,7 @@ def assemble(tile, layer, built):
                 if cube.shape != (len(indices), (ex-sx+BLOCK-1)//BLOCK, core1-core0, BLOCK):
                     raise ValueError("unexpected blocked plane size")
                 copy_rows(cube, src, dest[:, a-y0:b-y0], indices, slice(a-core0, b-core0), slice(x0-sx, x1-sx))
-    info = dict(nights=len(index), strips=len(parts), empty_rows=empty, mjd_spread_hours=float(spread*24),
-                covered=np.count_nonzero(phi > 0)/phi.size, origin=list(map(float, origin)))
+    info = dict(summary, covered=np.count_nonzero(phi > 0)/phi.size, origin=list(map(float, origin)))
     return mjd, psi, phi, info
 
 
