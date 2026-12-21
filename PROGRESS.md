@@ -1,6 +1,6 @@
 # Earlier search history
 
-See [current status](README.md) and [project rules](AGENTS.md). The decisions below apply to the runs described.
+See [current status](docs/status.md) and [project rules](AGENTS.md). The decisions below apply to the runs described.
 
 - **Fakes corrected** — they were too red, so quoted depths were up to 0.17 mag too deep. `v13_d180` still passes its validation with corrected fakes. See [fakes](docs/fakes.md).
 - **Night search** — 100 tiles, 18 detections, none confirmed. See [night searches](docs/night-search.md).

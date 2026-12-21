@@ -1,6 +1,6 @@
 # Search for distant solar-system objects
 
-Docs: [README](README.md) · [Live scripts](scripts/README.md) · [Rubin](docs/rubin.md) · [Experiments](docs/experiments.md) · [Image cache](docs/data.md)
+Docs: [README](README.md) · [Status](docs/status.md) · [Live scripts](scripts/README.md) · [Rubin](docs/rubin.md) · [Experiments](docs/experiments.md) · [Image cache](docs/data.md)
 
 Use `.venv/bin/python -B` (quick tests: `.venv/bin/python -B scripts/check.py`). You have broad autonomy across both DECam and Rubin work to choose methods, tools, and workflows; older frozen protocols (such as `docs/experiments.md` or `scripts/rubin/plans/survey_3.md`) are optional references, not mandatory gates.
 

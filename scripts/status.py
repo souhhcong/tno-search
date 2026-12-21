@@ -205,7 +205,7 @@ def main() -> None:
     for name, done, total in searches(ROOT):
         print(f"  data/decam_multi_season/{name}: {done} of {total} tiles have a result")
 
-    print("\nRules: AGENTS.md. Results: README.md. Live scripts: scripts/README.md")
+    print("\nRules: AGENTS.md. Results: docs/status.md. Live scripts: scripts/README.md")
     if running is None:
         raise SystemExit(1)
 
