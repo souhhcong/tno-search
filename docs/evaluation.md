@@ -75,7 +75,7 @@ Tiles, seeds, six criteria and code were frozen first (`data/decam_multi_season/
 
 ## Evaluation 1: `v13_d180` on eight tiles, 14 December 2026 — failed
 
-Tiles, seeds, criteria and code were frozen first (`data/decam_multi_season/bench/evaluate_v13_d180/freeze.json`) and run once with `scripts/decam_multi_season/evaluate.py`. Tiles were picked on season coverage alone. C2 was left out because its other-season images are not on this Mac or on Drive. Each tile has 600 fakes at 250–2000 AU and its own cutoff at 5 false alarms/deg².
+Tiles, seeds, criteria and code were frozen first (`data/decam_multi_season/bench/evaluate_v13_d180/freeze.json`) and run once with `scripts/attic/evaluate.py`. Tiles were picked on season coverage alone. C2 was left out because its other-season images are not on this Mac or on Drive. Each tile has 600 fakes at 250–2000 AU and its own cutoff at 5 false alarms/deg².
 
 | Tile | `v10_baseline` | `v13_d180` | 50% depth | Clean-sky peaks (new) |
 |---|---|---|---|---|

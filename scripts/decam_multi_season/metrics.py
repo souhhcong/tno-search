@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 from astropy.wcs import WCS
 from scipy.optimize import minimize
-from scipy.stats import beta
+from scipy.stats import beta, binomtest
 sys.path.insert(0, str(next(p for p in Path(__file__).resolve().parents if p.name == "scripts")))
 import codepaths; codepaths.add()  # noqa: E401,E402
 

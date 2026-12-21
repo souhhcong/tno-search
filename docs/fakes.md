@@ -37,7 +37,7 @@ Found and fixed 14 December 2026. The old simulator moved each fake around the S
 
 The old error shrinks with distance: at 180–250 AU about 0.4″ in 2015 and 2017, and 1.6–1.9″ in 2014 and 2018. The old orbit test missed it because it covers 45 days and compares with code that makes the same assumption.
 
-**In real images** (`scripts/decam_multi_season/kbo_images.py`, after downloading 59 more images into `data/decam_multi_season/bench/kbo_raw/`), distance from the source in arcsec:
+**In real images** (`scripts/attic/kbo_images.py`, after downloading 59 more images into `data/decam_multi_season/bench/kbo_raw/`), distance from the source in arcsec:
 
 | KBO | Season | New simulator | Old simulator |
 |---|---|---|---|

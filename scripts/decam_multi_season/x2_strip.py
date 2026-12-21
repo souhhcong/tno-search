@@ -389,7 +389,6 @@ def run_field(
     if os.environ.get("V10_DEVICE") != "metal":
         raise SystemExit("V10_DEVICE=metal required")
     import sky_grid
-    import v33_field
     import x2_three as x3
     from decam_multi_season.detector import THREE
 

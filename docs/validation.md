@@ -180,7 +180,7 @@ Measured again with corrected fakes, it still passes (360 against 295). See [fak
 
 ## Validation 3: X2 `t-02+02`, `v17_tier1`, 14 December 2026 — passed
 
-Code, tile, seeds, and criteria were frozen first (`data/decam_multi_season/bench/validate_x2_t-02+02_v17/freeze.json`) on fresh tile X2 `t-02+02` (three seasons, wide `(1250, 950)` other-season map for `180 AU`), run once with `scripts/decam_multi_season/validate_v17.py` using `600` KBO-colour fakes at `250–2000 AU` and `300` at `180–250 AU`.
+Code, tile, seeds, and criteria were frozen first (`data/decam_multi_season/bench/validate_x2_t-02+02_v17/freeze.json`) on fresh tile X2 `t-02+02` (three seasons, wide `(1250, 950)` other-season map for `180 AU`), run once with `scripts/attic/validate_v17.py` using `600` KBO-colour fakes at `250–2000 AU` and `300` at `180–250 AU`.
 
 | Search | Cutoff at 5 false alarms/deg² | Fakes found (`far_5`) | At zero false alarms | 50% depth (`far_5`) | Clean-sky peaks | Clean tile |
 |---|---|---|---|---|---|---|

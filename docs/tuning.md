@@ -60,7 +60,7 @@ Numbers: `data/decam_multi_season/bench/tune_e1_t-04+02_kbo/runs/kbmod_exp/compa
 
 ## More nights in the 2016 window: none usable (15 December 2026)
 
-Inside the 2016 window (19 October – 2 December) the archive has 17 unused r, i and z exposures of the tuning tile. 14 have masks and were downloaded (`scripts/decam_multi_season/more16_fetch.py`, 0.30 GB, CCDs S8, S9, S14 and S15, in `data/decam_multi_season/bench/more16/raw`). **All 14 have seeing of 1.67–1.96″, and the map builder drops anything worse than 1.6″** (`TARGET_FWHM` in `scripts/common/v9/code/s2_common.py`), because every image is blurred to a common 1.6″ star size. The 30 searched exposures have 1.02–1.58″ (median 1.25″). So the lists already held every usable night of the window, and `scripts/decam_multi_season/more16_check.py` built identical 8-night maps both ways. Blurring all 44 to 1.96″ would leave the signal unchanged (×0.99).
+Inside the 2016 window (19 October – 2 December) the archive has 17 unused r, i and z exposures of the tuning tile. 14 have masks and were downloaded (`scripts/attic/more16_fetch.py`, 0.30 GB, CCDs S8, S9, S14 and S15, in `data/decam_multi_season/bench/more16/raw`). **All 14 have seeing of 1.67–1.96″, and the map builder drops anything worse than 1.6″** (`TARGET_FWHM` in `scripts/common/v9/code/s2_common.py`), because every image is blurred to a common 1.6″ star size. The 30 searched exposures have 1.02–1.58″ (median 1.25″). So the lists already held every usable night of the window, and `scripts/attic/more16_check.py` built identical 8-night maps both ways. Blurring all 44 to 1.96″ would leave the signal unchanged (×0.99).
 
 The blurring itself costs more than the missing nights. Assuming the sky sets the noise and ignoring depth differences, signal on the 30 searched exposures would be ×1.32 at their own star sizes instead of 1.6″, and ×1.45 with the 14 blurry ones added. This estimate is untested. Trying it needs a map builder that weights each exposure by its own star size, not blurring to one size. That is a new version, beside `scripts/common/v9/code/`, which must not be edited.
 
@@ -157,7 +157,7 @@ Faster settings that lost fakes, so do not retry them as they are: fewer paths p
 | 400–800 AU | 0.995, 0.98 | 1.00, 1.00 |
 | 800–2000 AU | 0.999, 0.998 | 1.00, 1.00 |
 
-**Result on `e1_gravity`** (`decam_multi_season/v18_bench.py`: E1 `t-04+02`, gravity fakes, light-time matching, same fakes and shuffles), at 5 false alarms per deg²:
+**Result on `e1_gravity`** (`attic/v18_bench.py`: E1 `t-04+02`, gravity fakes, light-time matching, same fakes and shuffles), at 5 false alarms per deg²:
 
 | Version | Cutoff | 180–2000 AU, of 600 | 180–250 AU, of 600 | Seconds |
 |---|---|---|---|---|

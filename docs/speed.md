@@ -130,7 +130,7 @@ The two updated runs took 32.68 and 33.04 s. This is a 7.3% wall-time reduction 
 After [preflight](data.md), use the preceding fast tree as `BASELINE` with its data linked.
 
 ```sh
-V10_DEVICE=metal .venv/bin/python -B scripts/decam_multi_season/v17_paired.py BASELINE e1_t-04+02 --maps build --baseline-runner fast --pairs 1
+V10_DEVICE=metal .venv/bin/python -B scripts/attic/v17_paired.py BASELINE e1_t-04+02 --maps build --baseline-runner fast --pairs 1
 V10_DEVICE=metal .venv/bin/python -B scripts/decam_multi_season/parity_set.py check
 ```
 
@@ -188,10 +188,10 @@ Tried and not kept:
 Reproduce after [image preflight](data.md):
 
 ```sh
-V10_DEVICE=metal .venv/bin/python -B scripts/decam_multi_season/v17_profile.py e1_t-04+02            # one profiled tile, end to end
-V10_DEVICE=metal .venv/bin/python -B scripts/decam_multi_season/v17_paired.py BASELINE e1_t-04+02 --maps build
-V10_DEVICE=metal .venv/bin/python -B scripts/decam_multi_season/v17_paired.py BASELINE e1_t+03-02 --seasons 3 --fixture-seed 20261216
-V10_DEVICE=metal .venv/bin/python -B scripts/decam_multi_season/v17_map_parity.py e1_t-04+02
+V10_DEVICE=metal .venv/bin/python -B scripts/attic/v17_profile.py e1_t-04+02            # one profiled tile, end to end
+V10_DEVICE=metal .venv/bin/python -B scripts/attic/v17_paired.py BASELINE e1_t-04+02 --maps build
+V10_DEVICE=metal .venv/bin/python -B scripts/attic/v17_paired.py BASELINE e1_t+03-02 --seasons 3 --fixture-seed 20261216
+V10_DEVICE=metal .venv/bin/python -B scripts/attic/v17_map_parity.py e1_t-04+02
 ```
 
 `BASELINE` is a copy of `scripts/` holding the earlier code, with `data` linked. `v17_profile.py --maps keep` builds maps once into `bench/v17_profile/maps` (about 4 GB per tile) to time the search alone.

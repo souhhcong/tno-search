@@ -10,7 +10,7 @@ End to end on a field no detector version had touched: `scripts/decam_multi_seas
 - All are `3s+`; 16 are `steady`. Margins over the cutoff are small: the largest are 0.36 (`t+04+00`, 196 AU) and 0.35 (`t-04+00`, 240 AU). Distances run 181–553 AU.
 - The two cutouts looked at by eye (`t+04+00`, `t-04+02`) show faint, noise-level stacks with no artefact.
 - **Known objects:** a SkyBoT cone of 1.15° around the field centre at the reference epoch (only the centre and date were sent) holds 6 known asteroids and no KBO or Centaur. The nearest is 216″ from any detection.
-- **The three strongest rejected on fresh images** (`decam_multi_season/fresh_c2.py`; rule frozen before any pixels were fetched, as `fresh_v18.py`). Each was tested on 24 nights the search never used, 8 per season in 2015–2017, with the sharpest 1 r, 1 i and 2 z per night:
+- **The three strongest rejected on fresh images** (`attic/fresh_c2.py`; rule frozen before any pixels were fetched, as `fresh_v18.py`). Each was tested on 24 nights the search never used, 8 per season in 2015–2017, with the sharpest 1 r, 1 i and 2 z per night:
 
 | Lead | Search score | Fresh score (without best night) | Simulated objects of its brightness, median | Empty paths as high | Verdict |
 |---|---|---|---|---|---|
@@ -34,7 +34,7 @@ End to end on a field no detector version had touched: `scripts/decam_multi_seas
 - Both prefer no line-of-sight speed (`w = 0`), so `v17`'s simpler path would fit them as well. `v17` scored them 7.37 and below its own cutoff of 7.51–7.72, because it could not keep the extra nights that `v18` now links.
 - Cutoffs are higher than `v17`'s (7.96–8.40 against 7.36–7.79), because `v18` tries more paths.
 - None of `v17`'s three detections on these tiles comes back. Its steady lead in `t-04+01` (7.64, 188 AU) is not among `v18`'s 10 best peaks there (the lowest of them 7.48), although `v18` should score a real object at least as high. That counts against it.
-- Testing either lead needs images the search has not used, as was done for `v13_d180` (`scripts/decam_multi_season/fresh_images.py`).
+- Testing either lead needs images the search has not used, as was done for `v13_d180` (`scripts/attic/fresh_images.py`).
 
 ## Lead on the tuning tile from `v18`, 14 December 2026 — rejected on fresh images
 
@@ -42,7 +42,7 @@ On the clean maps of E1 `t-04+02`, `v18` has one peak above its cutoff: 8.74 aga
 
 **Images the search did not use (15 December 2026).** The search used 96 exposures. The public archive list (`data/decam_multi_season/multiseason/archive/e1_images.json`) has 882 more that cover its path: 506 in the searched seasons 2014–2017 (expected signal about 20 if real), 12 in 2018, and 364 outside them (2012–2013, 2019, 2025; about 15 more), where the path is extrapolated. The same depth model reproduces the measured score (scale 0.93). **63 of them are already on this Mac with the right CCD** (2015: 16 exposures on 4 nights; 2016: 35 on 9; 2017: 12 on 3), mostly in `data/decam_single_season/overnight/seasons/e1/raw`, `data/decam_multi_season/multiseason/fresh/raw`, `data/decam_multi_season/bench/tune_e1_t-04+02_kbo/raw/2016_unused` and `data/decam_single_season/e1_followup/raw`. A real object should give about 8 there. They are enough for a fresh-image test without downloading, but freeze its rule first.
 
-**Fresh-image test, 15 December 2026: rejected.** `scripts/decam_multi_season/fresh_v18.py` froze its exposures and rule first (`data/decam_multi_season/multiseason_v18/fresh/freeze.json`), then ran once. It used 68 unused r, i and z exposures already on this Mac, on 18 nights (2015: 20, 2016: 35, 2017: 13), with one set of maps per season. Searched exposures only helped remove stars, and never from a night with a new exposure.
+**Fresh-image test, 15 December 2026: rejected.** `scripts/attic/fresh_v18.py` froze its exposures and rule first (`data/decam_multi_season/multiseason_v18/fresh/freeze.json`), then ran once. It used 68 unused r, i and z exposures already on this Mac, on 18 nights (2015: 20, 2016: 35, 2017: 13), with one set of maps per season. Searched exposures only helped remove stars, and never from a night with a new exposure.
 
 | | Score | Passes 5 / 4 rule | Score ≥ 3.5 | Flux |
 |---|---|---|---|---|
@@ -145,12 +145,12 @@ Verdicts:
 
 ## Night search with `v13_d180`, 14 December 2026 — nothing convincing
 
-It was queued before the evaluation verdict, so treat the results as leads only. `scripts/decam_multi_season/multiseason_search.py run` searched 100 tiles (E1 76, X2 11, X1 8, C3 3, X3 2; 2.33 deg²) in 108 minutes with no failures. Results are in `data/decam_multi_season/multiseason/` and stay on this Mac.
+It was queued before the evaluation verdict, so treat the results as leads only. `scripts/attic/multiseason_search.py run` searched 100 tiles (E1 76, X2 11, X1 8, C3 3, X3 2; 2.33 deg²) in 108 minutes with no failures. Results are in `data/decam_multi_season/multiseason/` and stay on this Mac.
 
 - 18 detections, about 12 false alarms expected (p = 0.05). All are within 0.36 of their tile's cutoff.
 - In the cutouts, the strongest nights of several of the highest-ranked ones lie on star glow or streaks. The rest have mostly clean backgrounds and cannot be judged by eye: an object this faint (about magnitude 25.5) gives only about 1.8σ per night, so looking like noise on single nights is expected and does not count against it. The case against them is that chance alone predicts about this many.
 - 57 of the 100 tiles have three seasons on less than 60% of their area, where this search is nearly blind.
 
-**The archive has far more images than we use.** `scripts/decam_multi_season/unused_images.py` compares field-wide archive lists (`data/decam_multi_season/multiseason/archive/`) with the images searched. At the nine detections with clean backgrounds, the search used 51–82 exposures, while 211–276 more public DES r, i and z exposures from 2015–2017 cover the same spots, on 19–30 further nights in 2016 alone. Our lists kept only the sharpest nights of each season. Together the unused ones should give a real object of that brightness a signal of 14–17, so about 30 exposures per detection can test each one independently. Most depths are estimated from similar exposures, but the same estimate reproduces the measured scores within 25%.
+**The archive has far more images than we use.** `scripts/attic/unused_images.py` compares field-wide archive lists (`data/decam_multi_season/multiseason/archive/`) with the images searched. At the nine detections with clean backgrounds, the search used 51–82 exposures, while 211–276 more public DES r, i and z exposures from 2015–2017 cover the same spots, on 19–30 further nights in 2016 alone. Our lists kept only the sharpest nights of each season. Together the unused ones should give a real object of that brightness a signal of 14–17, so about 30 exposures per detection can test each one independently. Most depths are estimated from similar exposures, but the same estimate reproduces the measured scores within 25%.
 
-**Fresh-image test of those nine, 14 December 2026: none confirmed.** `scripts/decam_multi_season/fresh_images.py` tested each on 46 exposures from 14–15 nights of 2016 that no search had used. The exposures and rule were fixed before download (`data/decam_multi_season/multiseason/fresh/freeze.json`) and it ran once. To pass, a detection needed 5; they scored 1.9–2.9, the same as empty sky (median 2.4–2.6), while fakes of the same brightness had medians of 4.2–7.4. By the rule, #8, #10, #12, #14 and #17 are rejected. #6, #9, #11 and #15 stay open only because fewer than the required 80% of fakes (62–79%) reached 3.5 there. They are not candidates. The nine others were judged probable defects by eye and were not tested.
+**Fresh-image test of those nine, 14 December 2026: none confirmed.** `scripts/attic/fresh_images.py` tested each on 46 exposures from 14–15 nights of 2016 that no search had used. The exposures and rule were fixed before download (`data/decam_multi_season/multiseason/fresh/freeze.json`) and it ran once. To pass, a detection needed 5; they scored 1.9–2.9, the same as empty sky (median 2.4–2.6), while fakes of the same brightness had medians of 4.2–7.4. By the rule, #8, #10, #12, #14 and #17 are rejected. #6, #9, #11 and #15 stay open only because fewer than the required 80% of fakes (62–79%) reached 3.5 there. They are not candidates. The nine others were judged probable defects by eye and were not tested.

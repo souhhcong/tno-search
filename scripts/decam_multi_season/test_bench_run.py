@@ -10,6 +10,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import numpy as np
+
 sys.path.insert(0, str(next(p for p in Path(__file__).resolve().parents if p.name == "scripts")))
 import codepaths  # noqa: E402
 
@@ -17,6 +19,7 @@ codepaths.add()
 
 from decam_multi_season import bench_run as br  # noqa: E402
 from decam_multi_season import dev_tiles  # noqa: E402
+from decam_multi_season.metrics import paired  # noqa: E402
 
 
 class DevTilesTest(unittest.TestCase):
@@ -158,6 +161,16 @@ class BenchRunTest(unittest.TestCase):
         self.assertIn("**Verdict:** PASS", md)
         self.assertIn("| main | 1 / 1 | 1 / 1 |", md)
         self.assertIn("| `t1` |", md)
+
+
+class PairedTest(unittest.TestCase):
+    def test_gains_and_losses(self):
+        base = np.array([True] * 10 + [False] * 10)
+        new = np.array([True] * 18 + [False] * 2)
+        out = paired(base, new, np.linspace(23, 25, 20))
+        self.assertEqual((out["fakes"], out["base"], out["new"], out["gained"], out["lost"]), (20, 10, 18, 8, 0))
+        self.assertAlmostEqual(out["p"], 0.5**8)
+        self.assertEqual(out["p_worse"], 1.0)
 
 
 if __name__ == "__main__":

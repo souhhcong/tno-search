@@ -13,7 +13,7 @@ from decam_multi_season import path_check as pc
 from decam_multi_season.v13_multiseason import SeasonLayer, _season_id_from_mjd
 from decam_multi_season.v17_search import ControlBatch, s2_common, search_v17
 from decam_multi_season.v18_gpu import link
-from decam_multi_season.v18_search import ARC, V18Config, earth_parts, path, refit, search_v18
+from decam_multi_season.v18_search import ARC, V18Config, earth_parts, mask_settings, path, refit, search_v18, unmasked
 
 PIX, HALF = 1.0, 900
 TRUE = dict(e0=20.0, n0=-30.0, dist_au=200.0, ve=-0.5, vn=0.3)
@@ -35,6 +35,12 @@ def sky(w: float) -> list[SeasonLayer]:
 
 
 class TestV18(unittest.TestCase):
+    def test_masked_maps_are_not_masked_again(self):
+        cfg = V18Config()
+        self.assertEqual(mask_settings(cfg), dict(z_thr=cfg.v17.static_z_thr, dilate_px=1, var_slack=1.8))
+        self.assertIsNone(mask_settings(unmasked(cfg)))
+        self.assertEqual(replace(unmasked(cfg), v17=cfg.v17), cfg)
+
     def test_links_and_refits_an_object_moving_away(self):
         escape = float(s2_common.ESCAPE)
         for u in (-0.7, 0.7):
