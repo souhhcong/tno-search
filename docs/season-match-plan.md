@@ -73,6 +73,8 @@ The archive has 104 r, i and z exposures of E1 on 26 nights of 2017, four per ni
 | Missing | 2,779 |
 | Archive transfer | 21.14 GB, without retries |
 
+**Downloaded on 22 December**, 21.2 GB with the matching masks. The first list mixed the archive's two processed copies of each exposure. [What went wrong and the repair](status.md#searching-2017-alone--22-december-2026).
+
 These are the sixteen nights of stage 0, 64 exposures, sized from the archive's file records on 22 December. The download needs approval. This Mac has 60 GB free after 27.9 GB of images that are also on Drive were deleted here. All E1 images were kept.
 
 ## Code

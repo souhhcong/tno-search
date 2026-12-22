@@ -126,10 +126,13 @@ class Layer:
 
     plan: {exposure key: (metadata, mask metadata, {chip: image path})}.
     stored: number type of the strips on disk. float16 halves them, for readers that go through strip_tiles.
+    season: fake_tiles.Field with the dates of the anchor season, whose middle is the epoch of the maps. None: DES 2016.
     """
 
-    def __init__(self, name, tiles, centre, pad, plan, *, size=None, stored="float32"):
-        self.name, self.centre, self.stored = name, centre, stored
+    def __init__(self, name, tiles, centre, pad, plan, *, size=None, stored="float32", season=None):
+        from fake_tiles import DES
+
+        self.name, self.centre, self.stored, self.season = name, centre, stored, season or DES
         self.size = DIMS[name] if size is None else size
         self.dims = tuple(int(n) for n in np.array(self.size) + 2 * pad)
         self.target = grid(centre, self.dims)
@@ -142,6 +145,9 @@ class Layer:
         jobs = [(key, chip, path) for key, (_, _, chips) in self.plan.items() for chip, path in chips.items()]
         found = footprints([path for _, _, path in jobs], self.target, self.dims)
         self.boxes = {(key, chip): box for (key, chip, _), (box, _) in zip(jobs, found)}
+        self.unused = sum(s is None for _, s in found)
+        if self.unused:
+            print(f"WARNING: {name}: {self.unused} of {len(found)} CCDs have no zero point or seeing, so the maps leave them out", flush=True)
         self.seeing = defaultdict(list)
         for (key, chip, _), (_, s) in zip(jobs, found):
             if s is not None:
@@ -153,9 +159,7 @@ class Layer:
         self.band_nights = {band: len(n) for band, n in sorted(nights.items())}
 
     def season_ids(self, mjd):
-        from fake_tiles import DES
-
-        return DES.season_ids(mjd)
+        return self.season.season_ids(mjd)
 
     def sharp(self, key):
         """The script's seeing cut on the field-wide value (TARGET_FWHM 1.6 arcsec)."""
@@ -221,7 +225,7 @@ class Layer:
         (work / "fakes_input.json").write_text(json.dumps([
             {k: f[k] for k in ("e0", "n0", "ra0", "dec0", "inv_d", "ve", "vn", "mag")} | {"ra": f["ra0"], "dec": f["dec0"]}
             for f in fakes]))
-        cfg = t5.FieldConfig("c2", *self.centre, t5.DES.lo, t5.DES.hi, raw)
+        cfg = t5.FieldConfig("c2", *self.centre, self.season.lo, self.season.hi, raw)
         code = t5._stage_code(work, cfg, work / "truth.json", keep_dq7=False,
                               d_min=night.D_MIN if self.name != "2016" else None)
         origin, extent = map_origin(self.dims, rect)

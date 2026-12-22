@@ -22,6 +22,21 @@ Work is on the 130–180 AU search first. Next: [match separate 2016 and 2017 se
 - **180–2,000 AU, sixteen nights:** repeat the two-stage search on another DES field, then on larger maps. C2 is the best candidate, with 14 nights of 2016 on Drive over one patch.
 - **Planet X2 fields:** split long nights into blocks of about an hour, since a night's exposures are combined without following the object's motion.
 
+## Searching 2017 alone · 22 December 2026
+
+**The 130–180 AU search works on 2017 as its own season and is about as deep as 2016.** 26 tiles of E1 (rows +00 and +01), one shuffle and 24 fakes per tile. The fakes differ between the years. Local scripts and results are in `work/season-match/` (`search_2017.py`, `fixed/`).
+
+| | 2016 | 2017, repaired images | 2017, as first downloaded |
+|---|---|---|---|
+| Shuffle peaks ≥5.5 per square degree | 2,789 | 3,929 | 6,848 |
+| Cutoff at 5 false alarms per square degree | 6.87 | 6.83 | 7.03 |
+| Fakes found at that cutoff, of 624 | 446 | 429 | 362 |
+
+- **Two copies in the archive.** Every 2017 exposure is listed twice, as `v1`/`vx` and as `ls9`/`ls10` (Legacy Survey). The `ls` images have no `MAGZERO`, and the map builder leaves such CCDs out. The download list mixed the copies: 1,898 of 3,840 CCDs were left out, and 926 had a mask from the other copy. `field_strips.Layer` now prints how many CCDs it leaves out.
+- **Repair:** `calibrate_2017.py` measures every zero point from stars shared with 2016. CCDs of one exposure agree to 0.004 mag. The archive's own values differ from these by up to 0.5 mag. `repair_2017.py` writes calibrated copies and fetched the 926 masks.
+- **Keep all sixteen nights in one layer.** Two layers of eight gave 1.9 times the noise peaks on the unrepaired images, because each reference image is a median of its own nights. On 2016, one layer or two made almost no difference to the signal of bright fakes.
+- **2017 needs 2.2 times the tracks of 2016** and maps of 1,890 × 1,530 arcsec in half-size.
+
 ## Season matching noise on real 2017 pixels · 22 December 2026
 
 **Passed: 0.04 false pairs per square degree at a joint score of 8.24 (95% 0.001–0.11), against 5 for 2016 alone.** The limit was 0.5. This covers matches that start from a 2016 peak, at four places in E1.
