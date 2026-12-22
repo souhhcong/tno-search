@@ -22,6 +22,22 @@ Work is on the 130–180 AU search first. Next: [match separate 2016 and 2017 se
 - **180–2,000 AU, sixteen nights:** repeat the two-stage search on another DES field, then on larger maps. C2 is the best candidate, with 14 nights of 2016 on Drive over one patch.
 - **Planet X2 fields:** split long nights into blocks of about an hour, since a night's exposures are combined without following the object's motion.
 
+## Weaker peaks and finer tracks for season matching · 22 December 2026
+
+**Stopped by choice: too slow for now. Season matching keeps the live 3″ tracks.** Whether finer tracks give more matched pairs was not measured.
+
+- **Why faint peaks are missing:** the live distance penalties are 0.7 to 1.1 at 130–180 AU and the 5.5 floor applies after them, so the real floor is about 6.4. Removing the penalty and lowering the floor recovered almost nothing. The spacing of the tracks matters more.
+- **Trial:** four northern E1 tiles, 48 new fakes each, r 24.3–25.9, 2016 alone, without the penalty, at about equal noise (10 shuffled peaks per tile).
+
+| Tracks (`NearDES`) | Fakes found of 192 | Seconds per search |
+|---|---|---|
+| 3″ (live) | 117 | 2.4 |
+| `spacing=2, cell=2` | 128 | 3.9 |
+| `spacing=1.5, cell=1.5, radius=2.5` | 135 | 6.8 |
+
+- **2017:** 1.5″ went over the 16 GB limit. 2″ took 7.1 s per search instead of 3.0.
+- **To try again:** pass `cfg` and `detector` to `run_orders`. Set `seed_thr=4` with this many tracks, or the scan refuses its floor. Local scripts and results are in `work/season-match/` (`weak*`, `grid_*`, `e1_fine/`).
+
 ## Searching 2017 alone · 22 December 2026
 
 **The 130–180 AU search works on 2017 as its own season and is about as deep as 2016.** 26 tiles of E1 (rows +00 and +01), one shuffle and 24 fakes per tile. The fakes differ between the years. Local scripts and results are in `work/season-match/` (`search_2017.py`, `fixed/`).

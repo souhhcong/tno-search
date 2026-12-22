@@ -7,7 +7,7 @@ field) and maps_KIND_YEAR/ (the masked nightly maps of the whole field, see Fiel
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 import gc
 import json
 from pathlib import Path
@@ -26,7 +26,6 @@ import detector
 import field_strips
 import search_near as near
 import sky_grid
-from near_des import NearDES
 from season_match import FieldMaps, PIX
 import strip_tiles
 
@@ -58,12 +57,6 @@ def exposures(year):
 
 # season, size of the maps around a tile in pixels, rows of one strip
 SETTINGS = {2016: (night.t5.DES, (6524, 4408), 800), 2017: (Season2017(), (7560, 6120), 500)}
-
-# Peaks to follow into the other season. Against the live search on four northern tiles with faint fakes, at equal noise:
-# finer tracks find 135 objects of 190 instead of 117 in 2016. 1.5 arcsec in 2017 needs more than 16 GB.
-# The live distance penalties are 0.7 to 1.1 here, which hid peaks below 6.4. seed_thr keeps the scan's floor under 5 with this many tracks.
-CONFIG = replace(night.CFG, dist_pen_k=0., dist_pen_1s_near=0., floor_1s=6., seed_thr=4.)
-DETECTORS = {2016: NearDES(spacing=1.5, cell=1.5, radius=2.5, peaks=6000), 2017: NearDES(spacing=2., cell=2., peaks=6000)}
 
 
 def tiles():
@@ -161,7 +154,7 @@ def search(year, kind, out, names, peaks_only=False):
                 maps = FieldMaps.create(out/f"maps_{kind}_{year}", layer.mjd, 2*tile.pad+4*600)
             saved = saver.submit(maps.save, layer, tile.window, tile.dims) if maps else None
             order = tile.shuffled_order()
-            found = tile.search(season, [None] if kind == "fake" else [None, order], cfg=CONFIG, detector=DETECTORS[year])
+            found = tile.search(season, [None] if kind == "fake" else [None, order])
             result = dict(tile=name, mjd=layer.mjd.tolist(), covered=night._covered_fraction(tile.row, layer), peaks=found[0])
             if kind == "clean":
                 result.update(shuffled=found[1], order=list(map(int, order)))
