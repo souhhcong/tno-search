@@ -1,6 +1,6 @@
 # Season matching at 130–180 AU, 22 December 2026
 
-**Status: [stage 0](status.md#season-matching-simulation--22-december-2026) and the [noise check](status.md#season-matching-noise-on-real-2017-pixels--22-december-2026) passed. Stage 1 is frozen for its southern half. Stage 2 is a draft.** Each stage is frozen by a commit before it starts. After its results are seen, its rules do not change.
+**Status: [stage 0](status.md#season-matching-simulation--22-december-2026) and the [noise check](status.md#season-matching-noise-on-real-2017-pixels--22-december-2026) passed. [Stage 1](status.md#season-matching-on-e1-frozen-test--22-december-2026) passed too. Stage 2 is a draft.** Each stage is frozen by a commit before it starts. After its results are seen, its rules do not change.
 
 **Main goal, changed on 22 December after stage 0:** at least 10 times fewer false alarms than the 2016 search alone (5 per square degree), while finding at least as many objects. Extra depth is secondary.
 
@@ -100,7 +100,7 @@ These are the sixteen nights of stage 0, 64 exposures, sized from the archive's 
 
 - `detect/near_des.py` and `maps/strip_tiles.py`: take the season and reference date as inputs. 2016 results must stay identical.
 - `detect/season_match.py`: allowed orbits, matching and the joint score, with tests.
-- `evaluate/season_match_test.py`: the comparisons above.
+- `evaluate/season_match_maps.py`, `season_match_test.py`, `season_match_report.py`: the search of each year, the matching, and pass or fail.
 - Results stay local in `work/season-match/`.
 
 A failure removes the new scripts and leaves the result in [status](status.md). Any peak on real sky is only a lead until checked on independent images. The 15 E1 peaks already examined cannot serve as a fresh test.

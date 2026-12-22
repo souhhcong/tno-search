@@ -17,10 +17,33 @@ We combine nights of public images along possible orbits to look for objects 180
 
 ## Backlog · 21 December 2026
 
-Work is on the 130–180 AU search first. Next: [match separate 2016 and 2017 searches](season-match-plan.md) (simulation and noise check passed, whole E1 field next). Waiting:
+Work is on the 130–180 AU search first. Next: [match separate 2016 and 2017 searches](season-match-plan.md) (passed on E1, a test on another field next). Waiting:
 
 - **180–2,000 AU, sixteen nights:** repeat the two-stage search on another DES field, then on larger maps. C2 is the best candidate, with 14 nights of 2016 on Drive over one patch.
 - **Planet X2 fields:** split long nights into blocks of about an hour, since a night's exposures are combined without following the object's motion.
+
+## Season matching on E1, frozen test · 22 December 2026
+
+**Passed on the southern half: 949 of 1,464 fakes against 786 by 2016 alone, at 0.06 false alarms per square degree (upper 95% limit 0.22) instead of 4.7.** The limit was 0.5. [Rules and commands](season-match-plan.md#frozen-for-the-southern-half-22-december-2026), frozen in commit `aa91c08`. Not for live use before stage 2, a test on another field.
+
+An object is found by a pair with a joint score of 9.0 or more, or a 2016 peak of 7.4 or more.
+
+| | North, used for tuning | South, the test |
+|---|---|---|
+| Fakes found | 1,113 of 1,776 | **949 of 1,464** |
+| 2016 alone at the live cutoff, 6.768 | 922 | 786 |
+| Gained, lost | 195, 4 | 166, 3 |
+| 50% depth, against 2016 alone | 25.39, 25.10 | 25.33, 25.06 |
+| False pairs | 2 in 60.4 deg² | 0 in 47.0 deg² |
+| False 2016 peaks | 0 in 7.5 deg² | 3 in 47.0 deg² |
+
+- **Starting from both years helps:** pairs find 907 southern fakes, and 798 when only 2016 peaks are followed.
+- **Objects that left the field:** 238 southern fakes have fewer than 5 nights in 2017. 35 of them were found, by the 2016 peaks.
+- **8.8 would have been too low:** it gave 10 false pairs in the south, against 0 at 9.0.
+- **Real sky:** no pair of 9.0 and no 2016 peak of 7.4 in either half. **No object is claimed.**
+- **Limits:** shuffles do not reproduce every artifact, the shuffles reuse the same start peaks, and both halves share nights. The 7.4 was first chosen on other shuffles of southern tiles.
+- **Unexplained:** about 6 false pairs per square degree at 8.25, where the [noise check](#season-matching-noise-on-real-2017-pixels--22-december-2026) gave 0.04 at 8.24.
+- **Run time:** 3 minutes to match the south with 40 shuffles, after searching each year. Results are local in `work/season-match/` (`south.json`, `north_40.json`).
 
 ## Weaker peaks and finer tracks for season matching · 22 December 2026
 
