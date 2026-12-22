@@ -19,7 +19,7 @@ Code and data are grouped by the work they belong to. `data/` has the same group
 Every script that calls `codepaths.add()` runs under [memory_guard.py](common/memory_guard.py): it stops itself above 16 GB, and when all
 project processes together pass 24 GB the largest one stops, with exit code 86. Raise a limit for one job with `MEMORY_PROCESS_GB` or `MEMORY_TOTAL_GB`.
 
-The top level holds `status.py`, `progress.py` with its page, `check.py`, `codepaths.py` and their tests. In `data/`, `data/common/` holds the images (`field_runs`, `s2_raw`), the image cache and the Drive manifests, and `data/surveys/` holds other teams' lists.
+The top level holds `status.py`, `results.py`, `progress.py` with its page, `check.py`, `codepaths.py` and their tests. In `data/`, `data/common/` holds the images (`field_runs`, `s2_raw`), the image cache and the Drive manifests, and `data/surveys/` holds other teams' lists.
 
 **Imports.** A script finds modules in any group through `codepaths.py`. Start a new script with:
 
@@ -39,6 +39,7 @@ Module names are unique across the groups, so `import linker` or `from detector 
 | Task | Script |
 |---|---|
 | See what is running, free disk and what passed | `status.py` |
+| Compare the fakes found, false alarms and run time of every main method | `results.py`, from [docs/results.csv](../docs/results.csv) |
 | Follow runs live in a browser, with speed and time left | `cd scripts && python3 progress.py`, then http://127.0.0.1:8765. Give a run a `progress.json` as its docstring shows |
 | Run the quick tests (CPU, about 10 s) | `check.py`; `--gpu` and `--all` only when no job runs |
 | Restore or free images | `common/image_cache.py`, `common/drive_bundles.py` ([docs/data.md](../docs/data.md)) |

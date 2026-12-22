@@ -8,6 +8,7 @@ We combine nights of public images along possible orbits to look for objects 180
 |---|---|
 | Local work or permission questions | [Project rules](../AGENTS.md) and [live scripts](../scripts/README.md) |
 | Check jobs, disk, frozen results and search progress | `python3 scripts/status.py` or add `--all` |
+| Compare methods: fakes found, false alarms, run time | `python3 scripts/results.py`, from [results.csv](results.csv) |
 | Explore a detector idea or optimize speed | [Experiment protocol](experiments.md), [tuning](tuning.md), [speed](speed.md) |
 | Design a test or quote depth | [Fakes](fakes.md), [validation](validation.md), [evaluation](evaluation.md) |
 | Select tiles or manage images | [Seasons](seasons.md), [image cache](data.md) |

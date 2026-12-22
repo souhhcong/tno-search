@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 from dataclasses import replace
+from datetime import date
 import hashlib
 import importlib
 import json
@@ -44,6 +45,7 @@ import codepaths  # noqa: E402
 codepaths.add()
 
 import dev_tiles  # noqa: E402
+import results  # noqa: E402
 
 DEFAULT_DEV_TILES = ("e1_t-04+02", "s1_t+00+02", "x3_t-03-04")
 DEFAULT_DIST_AU = {"main": [250.0, 2000.0], "near": [180.0, 250.0]}
@@ -425,6 +427,39 @@ def format_markdown(report: dict[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def result_rows(report: dict[str, Any], plan: dict[str, Any]) -> list[dict[str, Any]]:
+    """Rows of a finished holdout for docs/results.csv: both arms, in both distance bands."""
+    from metrics import BOX_AREA_DEG2
+
+    tiles = list(report["tiles"].values())
+    rows = []
+    for band, suffix in (("main", ""), ("near", ", near")):
+        pair = report["paired"][band]
+        for arm, count, depth in ((report["ref"], "base", "m50_base"), (report["cand"], "new", "m50_new")):
+            stats = [t[arm] for t in tiles]
+            rows.append({
+                "test": report["name"] + suffix,
+                "method": arm,
+                "date": date.today().isoformat(),
+                "stage": "evaluation",
+                "result": ("pass" if report["passed"] else "fail") if arm == report["cand"] else "",
+                "field": " ".join(sorted({t.split("_")[0].upper() for t in report["tiles"]})),
+                "tiles": len(tiles),
+                "au": "{:g}-{:g}".format(*plan["dist_au"][band]),
+                "mag": "23-26",
+                "fakes": pair["fakes"],
+                "found": pair[count],
+                "depth50": pair[depth],
+                "false_alarms": sum(s["controls_above"] for s in stats),
+                "shuffled_deg2": round((plan["shuffles"] + 1) * BOX_AREA_DEG2 * sum(s["covered"] for s in stats), 2),
+                "false_basis": "set",
+                "seconds": round(statistics.median(s["seconds"] for s in stats), 2),
+                "timed": "real search and all controls, maps ready",
+                "commit": report["git"]["head"][:7],
+            })
+    return rows
+
+
 def _run_tile_rounds(
     tile: str,
     seeds: list[int],
@@ -701,6 +736,7 @@ def cmd_holdout(args: argparse.Namespace) -> None:
     )
     result["git"] = freeze["git"]
     atomic_write_json(out_dir / "report.json", result)
+    results.record(result_rows(result, plan))
     md = format_markdown(result)
     (out_dir / "report.md").write_text(md)
     print(md)

@@ -19,6 +19,7 @@ codepaths.add()
 
 import bench_run as br  # noqa: E402
 import dev_tiles  # noqa: E402
+import results  # noqa: E402
 from metrics import paired  # noqa: E402
 
 
@@ -161,6 +162,12 @@ class BenchRunTest(unittest.TestCase):
         self.assertIn("**Verdict:** PASS", md)
         self.assertIn("| main | 1 / 1 | 1 / 1 |", md)
         self.assertIn("| `t1` |", md)
+        rows = br.result_rows(result | {"git": {"head": "0123456789"}}, {"shuffles": 1, "dist_au": br.DEFAULT_DIST_AU})
+        self.assertEqual([(r["test"], r["method"], r["result"], r["found"], r["au"]) for r in rows], [
+            ("holdout_test", "v23", "", 1, "250-2000"), ("holdout_test", "v27_three", "pass", 1, "250-2000"),
+            ("holdout_test, near", "v23", "", 1, "180-250"), ("holdout_test, near", "v27_three", "pass", 1, "180-250")])
+        self.assertEqual((rows[1]["seconds"], rows[1]["commit"]), (1.5, "0123456"))
+        self.assertLessEqual(set(rows[0]), set(results.COLUMNS))
 
 
 class PairedTest(unittest.TestCase):

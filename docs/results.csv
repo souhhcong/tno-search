@@ -1,0 +1,85 @@
+test,method,date,stage,result,field,tiles,nights,au,mag,fakes,found,depth50,false_alarms,shuffled_deg2,false_upper95,false_basis,seconds,timed,machine,commit,source,note
+"E1 tuning tile, old fakes",v10_baseline,2026-12-13,tuning,,E1 t-04+02,1,,250-2000,23-26,600,379,24.924,3,0.737,,set,2.89,"one search, maps ready",Mac M5,,tuning.md#tuning-results,old fakes: depths 0.04-0.17 mag too deep
+"E1 tuning tile, old fakes",v10_local,2026-12-13,tuning,,E1 t-04+02,1,,250-2000,23-26,600,385,25.01,3,0.737,,set,3.09,"one search, maps ready",Mac M5,,tuning.md#tuning-results,old fakes: depths 0.04-0.17 mag too deep
+"E1 tuning tile, old fakes",v13_multiseason,2026-12-13,tuning,,E1 t-04+02,1,,250-2000,23-26,600,446,25.285,3,0.737,,set,3.7,"one search, maps ready",Mac M5,,tuning.md#tuning-results,"old fakes: depths 0.04-0.17 mag too deep; from the saved report, tuning.md has 448"
+"E1 tuning tile, old fakes",v13_local,2026-12-13,tuning,,E1 t-04+02,1,,250-2000,23-26,600,468,25.457,3,0.737,,set,6.05,"one search, maps ready",Mac M5,,tuning.md#tuning-results,old fakes: depths 0.04-0.17 mag too deep
+"E1 tuning tile, old fakes",v13_d180,2026-12-13,tuning,,E1 t-04+02,1,,250-2000,23-26,600,466,25.389,3,0.737,,set,1.14,"one search, maps ready",Mac M5,,tuning.md#tuning-results,old fakes: depths 0.04-0.17 mag too deep
+Validation 1,v10_baseline,2026-12-13,validation,,X2 t-03+02,1,,250-2000,23-26,600,324,24.612,3,0.789,,set,2.43,"one search, maps ready",Mac M5,,validation.md,
+Validation 1,v13_multiseason,2026-12-13,validation,,X2 t-03+02,1,,250-2000,23-26,600,389,24.946,3,0.789,,set,13.55,"one search, maps ready",Mac M5,,validation.md,
+Validation 1,v13_local,2026-12-13,validation,fail,X2 t-03+02,1,,250-2000,23-26,600,385,24.928,3,0.789,,set,11.2,"one search, maps ready",Mac M5,,validation.md,
+Validation 2,v10_baseline,2026-12-13,validation,,X2 t-03+02,1,,250-2000,23-26,600,302,24.563,3,0.789,,set,2.3,"one search, maps ready",Mac M5,,validation.md,
+Validation 2,v13_d180,2026-12-13,validation,pass,X2 t-03+02,1,,250-2000,23-26,600,371,24.929,3,0.789,,set,1.11,"one search, maps ready",Mac M5,,validation.md,
+Validation 3,v10_baseline,2026-12-14,validation,,X2 t-02+02,1,,250-2000,23-26,600,250,24.288,3,0.73,,set,2.59,"one search, maps ready",Mac M5,,validation.md,
+Validation 3,v13_d180,2026-12-14,validation,,X2 t-02+02,1,,250-2000,23-26,600,298,24.549,3,0.73,,set,3.57,"one search, maps ready",Mac M5,,validation.md,
+Validation 3,v17_tier1,2026-12-14,validation,pass,X2 t-02+02,1,,250-2000,23-26,600,309,24.609,3,0.73,,set,3.08,"one search, maps ready",Mac M5,,validation.md,
+Validation 4,v10_baseline,2026-12-14,validation,,X1 t+02+00,1,,250-2000,23-26,600,303,24.54,3,0.773,,set,2.68,"one search, maps ready",Mac M5,,validation.md,
+Validation 4,v17_tier1_v2,2026-12-14,validation,pass,X1 t+02+00,1,,250-2000,23-26,600,324,24.645,3,0.773,,set,3.68,"one search, maps ready",Mac M5,,validation.md,
+Evaluation 1,v10_baseline,2026-12-14,evaluation,,X1 X3 C3 E1,8,,250-2000,23-26,4800,2708,24.733,,,,set,2.76,"one search, maps ready",Mac M5,,evaluation.md,
+Evaluation 1,v13_d180,2026-12-14,evaluation,fail,X1 X3 C3 E1,8,,250-2000,23-26,4800,2792,24.832,,,,set,1.4,"one search, maps ready",Mac M5,,evaluation.md,
+Evaluation 2,v10_baseline,2026-12-14,evaluation,,X1 X2 C3 S1 E1,8,,250-2000,23-26,4800,2462,24.55,,,,set,3.21,"one search, maps ready",Mac M5,,evaluation.md,
+Evaluation 2,v17_tier1,2026-12-14,evaluation,fail,X1 X2 C3 S1 E1,8,,250-2000,23-26,4800,2744,24.745,,,,set,1.64,"one search, maps ready",Mac M5,,evaluation.md,"ran with wrong settings, see the write-up"
+"Evaluation 2, near",v10_baseline,2026-12-14,evaluation,,X1 X2 C3 S1 E1,8,,180-250,23-26,1200,146,,,,,set,,,Mac M5,,evaluation.md,
+"Evaluation 2, near",v17_tier1,2026-12-14,evaluation,,X1 X2 C3 S1 E1,8,,180-250,23-26,1200,614,,,,,set,,,Mac M5,,evaluation.md,
+Evaluation 3,v10_baseline,2026-12-14,evaluation,,X1 X2 C3 S1 E1,8,,250-2000,23-26,4800,2556,24.638,,,,set,3.15,"one search, maps ready",Mac M5,,evaluation.md,
+Evaluation 3,v17_tier1_v2,2026-12-14,evaluation,pass,X1 X2 C3 S1 E1,8,,250-2000,23-26,4800,2832,24.819,,,,set,2.67,"one search, maps ready",Mac M5,,evaluation.md,
+"Evaluation 3, near",v10_baseline,2026-12-14,evaluation,,X1 X2 C3 S1 E1,8,,180-250,23-26,1200,147,,,,,set,,,Mac M5,,evaluation.md,
+"Evaluation 3, near",v17_tier1_v2,2026-12-14,evaluation,,X1 X2 C3 S1 E1,8,,180-250,23-26,1200,668,,,,,set,,,Mac M5,,evaluation.md,
+Validation 5,v10_baseline,2026-12-14,validation,,E1 t-02+02,1,,250-2000,23-26,600,366,24.929,,,,set,,,Mac M5,,validation.md,
+Validation 5,v17_tier1_v2,2026-12-14,validation,,E1 t-02+02,1,,250-2000,23-26,600,443,25.354,,,,set,,,Mac M5,,validation.md,
+Validation 5,v18,2026-12-14,validation,pass,E1 t-02+02,1,,250-2000,23-26,600,446,25.368,,,,set,,,Mac M5,,validation.md,
+"Validation 5, near",v10_baseline,2026-12-14,validation,,E1 t-02+02,1,,180-250,23-26,600,74,21.368,,,,set,,,Mac M5,,validation.md,
+"Validation 5, near",v17_tier1_v2,2026-12-14,validation,,E1 t-02+02,1,,180-250,23-26,600,442,25.188,,,,set,,,Mac M5,,validation.md,
+"Validation 5, near",v18,2026-12-14,validation,,E1 t-02+02,1,,180-250,23-26,600,456,25.269,,,,set,,,Mac M5,,validation.md,
+Validation 6,v10_baseline,2026-12-16,validation,,E1 t-02+04,1,,250-2000,23-26,600,375,24.902,,,,set,,,Mac M5,,validation.md,
+Validation 6,v17_tier1_v2,2026-12-16,validation,,E1 t-02+04,1,,250-2000,23-26,600,428,25.197,,,,set,,,Mac M5,,validation.md,
+Validation 6,v17_fast,2026-12-16,validation,pass,E1 t-02+04,1,,250-2000,23-26,600,428,25.197,,,,set,,,Mac M5,,validation.md,
+"Validation 6, near",v10_baseline,2026-12-16,validation,,E1 t-02+04,1,,180-250,23-26,600,70,22.192,,,,set,,,Mac M5,,validation.md,
+"Validation 6, near",v17_tier1_v2,2026-12-16,validation,,E1 t-02+04,1,,180-250,23-26,600,430,25.216,,,,set,,,Mac M5,,validation.md,
+"Validation 6, near",v17_fast,2026-12-16,validation,,E1 t-02+04,1,,180-250,23-26,600,430,25.216,,,,set,,,Mac M5,,validation.md,
+v27_three validation 1,"v17_fast, exact scan",2026-12-19,validation,,E1 X3,3,,250-2000,23-26,1800,1294,25.182,9,2.34,,set,43.4,"real search and 31 controls, maps ready",Mac M5,,../scripts/decam_multi_season/plans/v27_three_exception.json,
+v27_three validation 1,v27_three,2026-12-19,validation,fail,E1 X3,3,,250-2000,23-26,1800,1326,25.253,9,2.34,,set,7.24,"real search and 31 controls, maps ready",Mac M5,,../scripts/decam_multi_season/plans/v27_three_exception.json,lost too many near fakes
+"v27_three validation 1, near","v17_fast, exact scan",2026-12-19,validation,,E1 X3,3,,180-250,23-26,1800,1301,25.141,9,2.34,,set,43.4,"real search and 31 controls, maps ready",Mac M5,,../scripts/decam_multi_season/plans/v27_three_exception.json,
+"v27_three validation 1, near",v27_three,2026-12-19,validation,fail,E1 X3,3,,180-250,23-26,1800,1257,25.065,9,2.34,,set,7.24,"real search and 31 controls, maps ready",Mac M5,,../scripts/decam_multi_season/plans/v27_three_exception.json,lost too many near fakes
+v27_three validation 2,"v17_fast, exact scan",2026-12-19,validation,,E1 X3,3,,250-2000,23-26,1800,1228,25.136,9,2.31,,set,38.99,"real search and 31 controls, maps ready",Mac M5,,../scripts/decam_multi_season/plans/v27_three_exception.json,
+v27_three validation 2,v27_three,2026-12-19,validation,pass,E1 X3,3,,250-2000,23-26,1800,1248,25.173,9,2.31,,set,6.74,"real search and 31 controls, maps ready",Mac M5,,../scripts/decam_multi_season/plans/v27_three_exception.json,
+"v27_three validation 2, near","v17_fast, exact scan",2026-12-19,validation,,E1 X3,3,,180-250,23-26,1800,1213,25.013,9,2.31,,set,38.99,"real search and 31 controls, maps ready",Mac M5,,../scripts/decam_multi_season/plans/v27_three_exception.json,
+"v27_three validation 2, near",v27_three,2026-12-19,validation,pass,E1 X3,3,,180-250,23-26,1800,1186,24.966,9,2.31,,set,6.74,"real search and 31 controls, maps ready",Mac M5,,../scripts/decam_multi_season/plans/v27_three_exception.json,
+v27_three evaluation,"v17_fast, exact scan",2026-12-19,evaluation,,C3 E1,6,,250-2000,23-26,3600,2464,25.195,17,4.35,,set,35.13,"real search and 31 controls, maps ready",Mac M5,,../scripts/decam_multi_season/plans/v27_three_exception.json,
+v27_three evaluation,v27_three,2026-12-19,evaluation,fail,C3 E1,6,,250-2000,23-26,3600,2519,25.274,17,4.35,,set,6.88,"real search and 31 controls, maps ready",Mac M5,,../scripts/decam_multi_season/plans/v27_three_exception.json,"4.95 times faster, 5 needed; adopted by exception"
+"v27_three evaluation, near","v17_fast, exact scan",2026-12-19,evaluation,,C3 E1,6,,180-250,23-26,3600,2341,25.002,17,4.35,,set,35.13,"real search and 31 controls, maps ready",Mac M5,,../scripts/decam_multi_season/plans/v27_three_exception.json,
+"v27_three evaluation, near",v27_three,2026-12-19,evaluation,fail,C3 E1,6,,180-250,23-26,3600,2290,24.949,17,4.35,,set,6.88,"real search and 31 controls, maps ready",Mac M5,,../scripts/decam_multi_season/plans/v27_three_exception.json,"4.95 times faster, 5 needed; adopted by exception"
+v33_field validation,"v27_three, tile maps",2026-12-19,validation,,E1 X3,2,,250-2000,23-26,1200,857,25.21,6,1.53,,set,,,Mac M5,,status.md,
+v33_field validation,"v27_three, field strips",2026-12-19,validation,pass,E1 X3,2,,250-2000,23-26,1200,862,25.233,6,1.53,,set,,,Mac M5,,status.md,
+"v33_field validation, near","v27_three, tile maps",2026-12-19,validation,,E1 X3,2,,180-250,23-26,1200,769,24.931,6,1.53,,set,,,Mac M5,,status.md,
+"v33_field validation, near","v27_three, field strips",2026-12-19,validation,pass,E1 X3,2,,180-250,23-26,1200,767,24.925,6,1.53,,set,,,Mac M5,,status.md,
+v33_field evaluation,"v27_three, tile maps",2026-12-20,evaluation,,E1,3,,250-2000,23-26,1800,1227,25.133,9,2.27,,set,,,Mac M5,,status.md,
+v33_field evaluation,"v27_three, field strips",2026-12-20,evaluation,pass,E1,3,,250-2000,23-26,1800,1217,25.121,9,2.27,,set,,,Mac M5,,status.md,
+"v33_field evaluation, near","v27_three, tile maps",2026-12-20,evaluation,,E1,3,,180-250,23-26,1800,1212,25.03,9,2.27,,set,,,Mac M5,,status.md,
+"v33_field evaluation, near","v27_three, field strips",2026-12-20,evaluation,pass,E1,3,,180-250,23-26,1800,1205,25.019,9,2.27,,set,,,Mac M5,,status.md,
+KBMOD comparison,v10_baseline,2026-12-15,tuning,,E1 t-04+02,1,8 of 2016,250-2000,23-26,600,357,24.79,,,,set,3.8,"one search, maps ready",Mac M5,,tuning.md,
+KBMOD comparison,"v17_tier1_v2, one season",2026-12-15,tuning,,E1 t-04+02,1,8 of 2016,250-2000,23-26,600,379,24.91,,,,set,,,Mac M5,,tuning.md,
+KBMOD comparison,"KBMOD, nightly maps",2026-12-15,tuning,,E1 t-04+02,1,8 of 2016,250-2000,23-26,600,281,24.37,,,,set,242,"one search, maps ready",T4,,tuning.md,
+KBMOD comparison,"KBMOD, exposures",2026-12-15,tuning,,E1 t-04+02,1,8 of 2016,250-2000,23-26,600,260,24.25,,,,set,624,"one search, maps ready",A10G,,tuning.md,
+KBMOD comparison,"KBMOD, exposures and CNN",2026-12-15,tuning,,E1 t-04+02,1,8 of 2016,250-2000,23-26,600,327,24.61,,,,set,,,A10G,,tuning.md,
+Gravity fakes on the tuning tile,v10_baseline,2026-12-14,tuning,,E1 t-04+02,1,,180-2000,23-26,600,326,,,,,set,2.8,"one search, maps ready",Mac M5,,tuning.md,
+"Gravity fakes on the tuning tile, near",v10_baseline,2026-12-14,tuning,,E1 t-04+02,1,,180-250,23-26,600,75,,,,,set,2.8,"one search, maps ready",Mac M5,,tuning.md,
+Gravity fakes on the tuning tile,v17_tier1_v2,2026-12-14,tuning,,E1 t-04+02,1,,180-2000,23-26,600,460,,,,,set,2.4,"one search, maps ready",Mac M5,,tuning.md,
+"Gravity fakes on the tuning tile, near",v17_tier1_v2,2026-12-14,tuning,,E1 t-04+02,1,,180-250,23-26,600,435,,,,,set,2.4,"one search, maps ready",Mac M5,,tuning.md,
+Gravity fakes on the tuning tile,v18,2026-12-14,tuning,,E1 t-04+02,1,,180-2000,23-26,600,473,,,,,set,6,"one search, maps ready",Mac M5,,tuning.md,
+"Gravity fakes on the tuning tile, near",v18,2026-12-14,tuning,,E1 t-04+02,1,,180-250,23-26,600,454,,,,,set,6,"one search, maps ready",Mac M5,,tuning.md,
+x2_shortstack validation 1,x2_shortstack,2026-12-17,validation,pass,f217-01,2,4 and 7 of 2014,200-800,23-27,1200,554,,,,,set,,,Mac M5,,validation.md,
+x2_shortstack on f217-01,x2_shortstack,2026-12-17,tuning,,f217-01,2,,200-800,23-27,1200,554,,,,,set,,,Mac M5,,tuning.md,
+x2_shortstack on f217-01,"x2_shortstack, other-night template",2026-12-17,tuning,,f217-01,2,,200-800,23-27,1200,565,,,,,set,,,Mac M5,,tuning.md,
+x2_shortstack on f199-02,x2_shortstack,2026-12-17,tuning,,f199-02,2,,200-800,23-27,1200,373,,,,,set,,,Mac M5,,tuning.md,
+x2_shortstack on f199-02,"x2_shortstack, other-night template",2026-12-17,tuning,,f199-02,2,,200-800,23-27,1200,397,,,,,set,,,Mac M5,,tuning.md,
+130-180 AU on the tuning tile,one season,2026-12-21,tuning,,E1 t-04+02,1,8 of 2016,130-180,23-26,300,192,24.85,,,,set,0.32,"one search, maps ready",Mac M5,,status.md,
+130-180 AU on the tuning tile,"two-stage, sixteen nights",2026-12-21,tuning,,E1 t-04+02,1,16 of 2016,130-180,23-26,300,242,25.342,,,,set,1.79,"one search, maps ready",Mac M5,,status.md,
+"130-180 AU, whole E1","near search, first run",2026-12-21,tuning,,E1,135,16 of 2016,130-180,23-26,3240,2018,25.21,264,31.59,,measured,11.1,"whole field: maps, real search and one shuffle",Mac M5,,status.md,cutoff 6.721 was too low
+"130-180 AU, whole E1","near search, live",2026-12-21,tuning,,E1,135,16 of 2016,130-180,23-26,3240,2008,,,,,set,2.4,"whole field: maps, real search and one shuffle",Mac M5,,status.md,cutoff 6.768
+"Season matching, E1 north","near search, live",2026-12-22,tuning,,E1,74,16 of 2016,130-180,23-26,1776,922,25.1,,,,set,2.7,clean maps and search,Mac M5,9216c36,status.md#season-matching-on-e1-frozen-test--22-december-2026,
+"Season matching, E1 north",season matching,2026-12-22,tuning,,E1,74,"16 of 2016, 16 of 2017",130-180,23-26,1776,1113,25.39,2,60.4,0.539,measured,7.4,clean maps and searches; matching adds about 0.1,Mac M5,9216c36,status.md#season-matching-on-e1-frozen-test--22-december-2026,0 false 2016 peaks in 7.5 deg2
+"Season matching, E1 south","near search, live",2026-12-22,frozen test,,E1,61,16 of 2016,130-180,23-26,1464,786,25.06,221,47.0,,measured,2.7,clean maps and search,Mac M5,aa91c08,status.md#season-matching-on-e1-frozen-test--22-december-2026,
+"Season matching, E1 south",season matching,2026-12-22,frozen test,pass,E1,61,"16 of 2016, 16 of 2017",130-180,23-26,1464,949,25.33,3,47.0,0.218,measured,7.4,clean maps and searches; matching adds about 0.1,Mac M5,aa91c08,status.md#season-matching-on-e1-frozen-test--22-december-2026,
+"Finer tracks, faint fakes",3 arcsec tracks,2026-12-22,tuning,,E1,4,16 of 2016,130-180,24.3-25.9,192,117,,,,,,2.4,"one search, maps ready",Mac M5,9216c36,status.md#weaker-peaks-and-finer-tracks-for-season-matching--22-december-2026,"equal noise, no penalty"
+"Finer tracks, faint fakes",2 arcsec tracks,2026-12-22,tuning,,E1,4,16 of 2016,130-180,24.3-25.9,192,128,,,,,,3.9,"one search, maps ready",Mac M5,9216c36,status.md#weaker-peaks-and-finer-tracks-for-season-matching--22-december-2026,"equal noise, no penalty"
+"Finer tracks, faint fakes",1.5 arcsec tracks,2026-12-22,tuning,,E1,4,16 of 2016,130-180,24.3-25.9,192,135,,,,,,6.8,"one search, maps ready",Mac M5,9216c36,status.md#weaker-peaks-and-finer-tracks-for-season-matching--22-december-2026,"equal noise, no penalty"
