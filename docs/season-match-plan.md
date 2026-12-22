@@ -1,6 +1,6 @@
 # Season matching at 130–180 AU, 22 December 2026
 
-**Status: draft. Nothing has been run.** Each stage is frozen by a commit before it starts. After its results are seen, its rules do not change.
+**Status: stage 0 is frozen, stages 1 and 2 are drafts.** Each stage is frozen by a commit before it starts. After its results are seen, its rules do not change.
 
 **Question:** does searching 2016 and 2017 separately in E1, then matching peaks on orbit and brightness, find more faint objects than the 2016 search alone at the same false alarm rate?
 
@@ -22,6 +22,16 @@ An object drifts a median of 570″ in a year, and up to about 1,200″, in our 
 Use the real 2016 and 2017 night dates and Gaussian noise. Compare 2016 alone, this method, and requiring a 5.5 peak in both seasons. Use the same injected objects and measure each cutoff on noise.
 
 **Go on only if** the method gains at least 0.10 mag in 50% depth over 2016 alone, and the lower end of the 95% interval is above 0.05. This is an optimistic case, so a failure here ends the experiment.
+
+**Frozen settings:** `.venv/bin/python -B scripts/decam_multi_season/evaluate/season_match_sim.py work/season-match/stage_0.json --seed 2026122201 --fakes 4000 --area 6 --trials 20000`. The decision uses `gain.match`.
+
+- **Noise:** Gaussian on every night. The scores of the noise peaks that start a match are drawn from the 6,426 real E1 shuffle peaks above 5.5 (2,394 per square degree). The 2017 search gets more of them, in proportion to the orbits it must try.
+- **Nights:** the sixteen of the E1 search, and the sixteen deepest of nineteen measured in 2017, each with its measured depth.
+- **2016 alone:** the live field cutoff, 6.77, on the same objects and noise.
+- **Lost objects:** a recovered pair must follow the true path within 1.5″ RMS. Objects outside the E1 tiles in 2017 count as lost.
+- **Also reported, not used to decide:** starting from 2016 only, and requiring a peak in both seasons.
+- **Still optimistic:** no artifacts, star halos, gaps between CCDs, colours or errors in lining up the seasons.
+- **Tried before freezing:** seeds 1 and 11 on small samples, to test the code and the number of trial orbits. Both showed a gain above the limit.
 
 ## Stage 1: E1 images
 
