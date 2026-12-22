@@ -36,6 +36,6 @@ Resume interrupted work with the same command. Completed runs are locked. Record
 
 ## Inspect previous results
 
-[results.csv](results.csv) has one row per method in each main test, shown by `scripts/results.py`. `holdout` adds its own rows. Add the row of any other main result with its write-up. Leave out small trials, and leave a cell empty when the number was not recorded.
+[results.csv](results.csv) has one row per method in each main test, shown by `scripts/results.py`. `holdout` adds its own rows. Add a row for every other run that measures fakes found, false alarms or run time, failures included, and leave a cell empty when the number was not recorded.
 
 Read the run's `report.md` or `report.json` first. `status.py` shows Git provenance for new `holdout_*` runs and compares per-file hashes for older freezes after resolving known moves. Never rewrite a freeze to clear a warning. For read-only rescoring, use `bench_run.py report FOLDER`. A rescore cannot replace an independent holdout test.

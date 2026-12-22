@@ -1,6 +1,6 @@
 # Search for distant solar-system objects
 
-Docs: [README](README.md) · [Status](docs/status.md) · [Live scripts](scripts/README.md) · [Rubin](docs/rubin.md) · [Experiments](docs/experiments.md) · [Image cache](docs/data.md)
+Docs: [README](README.md) · [Status](docs/status.md) · [Live scripts](scripts/README.md) · [Rubin](docs/rubin.md) · [Experiments](docs/experiments.md) · [Results](docs/results.csv) · [Image cache](docs/data.md)
 
 Use `.venv/bin/python -B` (quick tests: `.venv/bin/python -B scripts/check.py`). You have broad autonomy across both DECam and Rubin work to choose methods, tools, and workflows; older frozen protocols (such as `docs/experiments.md` or `scripts/rubin/plans/survey_3.md`) are optional references when choosing a method, not mandatory gates. Never edit a frozen plan or change its pass criteria after seeing results; a new method gets a new plan and fresh data.
 
@@ -13,5 +13,6 @@ Use `.venv/bin/python -B` (quick tests: `.venv/bin/python -B scripts/check.py`).
   - Code that explains itself through clear names, small functions and simple structure. If it needs a comment to be understood, try rewriting it first. Keep comments for what code can't show, such as a measured result or a hardware quirk.
   - Tests that pin behaviour, so others can change the code with confidence.
   - Start from the [map of the live search](scripts/README.md#how-the-live-search-fits-together), and update it when the structure changes.
+- **Record every new run result in [`docs/results.csv`](docs/results.csv)**, failures included: one row per method, with fakes found, false alarms and run time. Use `results.record()` in [`scripts/results.py`](scripts/results.py), which lists what each column means. Leave unmeasured cells empty, and commit the row with its write-up.
 - **Look for images in this order: this Mac, then Google Drive, then the archive.** Do this before sizing or proposing any download, and count only what the first two lack. Match exposure and CCD against local files (also other fields' and tests' folders under `data/`) and `data/common/drive_manifest/`, then restore with [`image_cache.py need`](docs/data.md).
 - Use [`cross_archive.fetch`](scripts/README.md#download-decam-images) for NOIRLab CCDs. Above 1 GB total, use the project’s optimized `scripts/common/modal_ccds.py` worker, including for smaller batches. Pass the full transfer estimate as `total_bytes`. If the worker is missing or fails, stop and report it. Do not substitute a custom worker or direct downloads. Keep object lists, coordinates and cutouts local. Send only worker code and public file identifiers, checksums and CCD selections to Modal. Ask once for the download scope and budget including retries, and get approval for worker uploads. Reuse approval within scope.

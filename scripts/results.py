@@ -1,11 +1,11 @@
-"""Every main test of a search method in one table, docs/results.csv.
+"""Results of the search methods in one table, docs/results.csv.
 
     results.py                 # all tests
     results.py TEXT            # tests, methods or fields containing TEXT
     results.py --html OUT.html # the same as a page with bars
 
 One row is one method in one test. Compare methods only within a test: they share its fakes and images there.
-Empty cells were never recorded. Report scripts add their rows with record(); add other main results by hand.
+Empty cells were never recorded. Every new run result goes in: report scripts call record(), others are added by hand.
 """
 
 from __future__ import annotations
