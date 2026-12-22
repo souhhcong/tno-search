@@ -1,6 +1,6 @@
-"""Match the separate 2016 and 2017 searches of E1 over real maps. See stage 1 of docs/season-match-plan.md.
+"""Match the separate 2016 and 2017 searches of a DES field over real maps. See docs/season-match-plan.md.
 
-    season_match_test.py MAPS north|south OUTPUT.json [--shuffles N] [--seed N]
+    season_match_test.py MAPS all|north|south OUTPUT.json [--field e1|c1] [--shuffles N] [--seed N]
 
 MAPS: the folder that season_match_maps.py filled for both years, clean and fake. Tiles belong to a half by their row, fakes
 by their tile in 2016. Only the chosen half is opened. The field's nightly maps are shared, because objects cross the halves.
@@ -20,7 +20,6 @@ import sky_grid
 from common import orbits as O
 from controls import make_derangements
 
-YEARS = 2016, 2017
 OTHER_FLOOR = 4.
 SAME_PEAK, SAME_ORBIT = 4., 3.  # RMS pixels from the true path, in one season and over both
 TRIALS = 5000
@@ -28,6 +27,10 @@ TRIALS = 5000
 
 def half_of(tile):
     return "north" if tile[-3] == "+" else "south"
+
+
+def in_half(tile, half):
+    return half in ("all", half_of(tile))
 
 
 def night_ids(mjd):
@@ -39,12 +42,12 @@ def rms(a, b):
 
 
 def matcher(folder, kind, centre):
-    return M.Matcher([M.FieldMaps(folder/f"maps_{kind}_{y}") for y in YEARS], centre)
+    return M.Matcher([M.FieldMaps(folder/f"maps_{kind}_{y}") for y in S.YEARS], centre)
 
 
 def load(folder, kind, half):
     return [{t: S.read(folder/f"peaks_{kind}_{y}"/f"{t}.json") for t in names} for y, names in
-            ((y, sorted(p.stem for p in (folder/f"peaks_{kind}_{y}").glob("*.json") if half in (None, half_of(p.stem)))) for y in YEARS)]
+            ((y, sorted(p.stem for p in (folder/f"peaks_{kind}_{y}").glob("*.json") if in_half(p.stem, half))) for y in S.YEARS)]
 
 
 def follow(jobs, normals):
@@ -73,9 +76,9 @@ def noise_pairs(match, peaks, shuffles, normals, seed):
     return len(jobs), [brief(o, **place) for o, place in zip(follow(jobs, normals), places) if o["steady"]]
 
 
-def true_paths(match, fakes):
+def true_paths(field, match, fakes):
     """Map pixels (east, north) of each fake from the field centre on every night, averaged over the night's exposures."""
-    when = {p[0]: int(night_ids(p[1]["mjd_obs"])) for y in YEARS for _, plan, _ in S.exposures(y) for p in plan}
+    when = {p[0]: int(night_ids(p[1]["mjd_obs"])) for y in S.YEARS for _, plan, _ in S.exposures(field, y) for p in plan}
     out = []
     for fake in fakes:
         by = {}
@@ -87,11 +90,11 @@ def true_paths(match, fakes):
     return out
 
 
-def fake_pairs(match, half, folder, rows, normals):
+def fake_pairs(field, match, half, folder, rows, normals):
     """What the single searches and the match make of every fake of this half."""
-    fakes = [(t, f) for t, made in S.draw_fakes(rows).items() if half_of(t) == half for f in made]
-    paths = true_paths(match, [f for _, f in fakes])
-    peaks = [[p for z in tiles.values() for p in z["peaks"]] for tiles in load(folder, "fake", None)]
+    fakes = [(t, f) for t, made in S.draw_fakes(field, rows).items() if in_half(t, half) for f in made]
+    paths = true_paths(field, match, [f for _, f in fakes])
+    peaks = [[p for z in tiles.values() for p in z["peaks"]] for tiles in load(folder, "fake", "all")]
     listed = [np.array([p["path"] for p in found]) for found in peaks]
     results, jobs, owners = [], [], []
     for (tile, fake), path in zip(fakes, paths):
@@ -117,15 +120,16 @@ def fake_pairs(match, half, folder, rows, normals):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("maps", type=Path)
-    parser.add_argument("half", choices=("north", "south"))
+    parser.add_argument("half", choices=("all", "north", "south"))
     parser.add_argument("output", type=Path)
+    parser.add_argument("--field", choices=S.FIELDS, default="e1")
     parser.add_argument("--shuffles", type=int, default=10)
     parser.add_argument("--seed", type=int, default=1)
     args = parser.parse_args()
     if args.output.exists():
         raise FileExistsError(args.output)
     started = time.monotonic()
-    rows = S.tiles()
+    rows = S.tiles(args.field)
     centre, _ = sky_grid.layout([(r["ra"], r["dec"]) for r in rows])
     normals = np.random.default_rng(args.seed).standard_normal((TRIALS, 6))
     clean = load(args.maps, "clean", args.half)
@@ -141,10 +145,10 @@ def main():
            for o, (_, t, _) in zip(follow([(match, s, p) for s, _, p in real], normals), real)]
     seconds["sky"] = time.monotonic()-tic
     tic = time.monotonic()
-    fakes = fake_pairs(matcher(args.maps, "fake", centre), args.half, args.maps, rows, normals)
+    fakes = fake_pairs(args.field, matcher(args.maps, "fake", centre), args.half, args.maps, rows, normals)
     seconds["fakes"] = time.monotonic()-tic
     seconds["all"] = time.monotonic()-started
-    result = dict(half=args.half, seed=args.seed, shuffles=args.shuffles, area_deg2=area, followed=tried, noise=noise,
+    result = dict(field=args.field, half=args.half, seed=args.seed, shuffles=args.shuffles, area_deg2=area, followed=tried, noise=noise,
                   shuffled=[[p["score"] for z in tiles.values() for p in z["shuffled"]] for tiles in clean],
                   sky=[p for p in sky if p["steady"]], real_peaks=len(real), fakes=fakes, seconds=seconds)
     with args.output.open("x") as f:

@@ -77,9 +77,26 @@ SOUTH=($(.venv/bin/python -c "import json;print(*[r['tile'] for r in json.load(o
 - **Not entirely fresh:** the 7.4 was first chosen on 31 shuffles of 56 tiles that all lie in the south. Northern noise alone predicts 0.07 to 0.15 per square degree there, so it stays. The test uses other shuffles. The live 6.768 also used noise from the whole field. The 2016 search of these tiles, with other fakes, is in [status](status.md). No southern fake or pair of this test was used.
 - **Real sky:** any southern pair is an unverified lead.
 
-## Stage 2: fresh data
+## Stage 2: C1, a second field
 
-A pass in stage 1 needs a new frozen test on another field with two deep seasons before live use. Choose the field then. E2 stays sealed.
+Chosen on 22 December 2026: 29 sharp nights in 2017, and the 2016 images are here. The rules are those of stage 1, unchanged: a pair with a joint score of 9.0 or more, or a 2016 peak of 7.4 or more. E2 stays sealed.
+
+**Pass:** at least as many fakes as 2016 alone at C1's live cutoff, 6.73, with the upper 95% limit of the false alarm rate at most 0.5 per square degree.
+
+```bash
+O=work/season-match/c1
+E=scripts/decam_multi_season/evaluate
+for KIND in clean fake; do for YEAR in 2016 2017; do .venv/bin/python -B $E/season_match_maps.py $O $YEAR $KIND --field c1; done; done
+.venv/bin/python -B $E/season_match_maps.py $O 2016 noise --field c1 --shuffles 20 --seed 62000
+.venv/bin/python -B $E/season_match_test.py $O all $O/result.json --field c1 --shuffles 20 --seed 62001
+.venv/bin/python -B $E/season_match_report.py $O/result.json $O/noise_2016 --maps $O
+```
+
+- **Tiles:** all 135, with 24 fakes each (3,240), seed 20301300, on the same exposures of both years.
+- **Nights of 2016:** the sixteen of the [earlier C1 search](status.md#c1-c2-and-c3-at-130180-au--22-december-2026). Its 18 peaks are known, so the 2016 side is not fresh sky. Matching with 2017 is.
+- **Nights of 2017:** the sixteen with the most signal within 120 days, at most four exposures a night, seeing 1.6″ or better: 63 exposures. One more, `c4d_171027_025545`, was left out because the archive's file does not match its own MD5. Zero points come from stars shared with 2016, as for E1.
+- **Maps:** 6524 × 4624 pixels for 2016 and 7936 × 5800 for 2017, which hold every orbit's path. The earlier C1 search used 4408 rows, which cut the most extreme ones.
+- **Real sky:** any signal is an unverified lead.
 
 ## Images
 

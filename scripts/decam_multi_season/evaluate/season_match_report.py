@@ -1,4 +1,4 @@
-"""Pass or fail of a season_match_test result, by the rules of stage 1 in docs/season-match-plan.md.
+"""Pass or fail of a season_match_test result, by the rules in docs/season-match-plan.md.
 
     season_match_report.py RESULT.json NOISE_FOLDER [--maps FOLDER]
 
@@ -13,10 +13,9 @@ import numpy as np
 from scipy.optimize import minimize
 
 import season_match_maps as S
-from season_match_test import SAME_ORBIT, half_of
+from season_match_test import SAME_ORBIT, in_half
 
 PAIR, STRONG = 9., 7.4
-LIVE = 6.768  # the live 2016 cutoff, for 5 false alarms per square degree
 MOST_FALSE = .5  # per square degree, for the upper 95% limit
 DRAWS = 20_000
 
@@ -67,7 +66,7 @@ def main():
     parser.add_argument("--maps", type=Path, default=Path("work/season-match/e1"))
     args = parser.parse_args()
     r = S.read(args.result)
-    tiles = {p.stem: S.read(p) for p in sorted((args.maps/"peaks_clean_2016").glob("*.json")) if half_of(p.stem) == r["half"]}
+    tiles = {p.stem: S.read(p) for p in sorted((args.maps/"peaks_clean_2016").glob("*.json")) if in_half(p.stem, r["half"])}
     square = S.night.BOX_AREA_DEG2
     false = Counter(p["tile"] for p in r["noise"] if p["total"] >= PAIR)
     pairs = [(false[t], z["covered"]*square*r["shuffles"]) for t, z in tiles.items()]
@@ -84,7 +83,7 @@ def main():
     fakes = r["fakes"]
     alone = np.array([f["alone"][0] for f in fakes])
     pair, mag = best_pairs(fakes), np.array([f["mag"] for f in fakes])
-    found, live = (pair >= PAIR) | (alone >= STRONG), alone >= LIVE
+    found, live = (pair >= PAIR) | (alone >= STRONG), alone >= S.FIELDS[r.get("field", "e1")].live
     left = np.array([f["nights"][1] < 5 for f in fakes])
     print(f"fakes: {len(fakes)}, found {found.sum()}, by 2016 alone {live.sum()}, gained {(found & ~live).sum()}, lost {(live & ~found).sum()}")
     print(f"by pairs {(pair >= PAIR).sum()}, by pairs from a 2016 peak {(best_pairs(fakes, (0,)) >= PAIR).sum()}, by strong 2016 peaks {(alone >= STRONG).sum()}")
