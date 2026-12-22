@@ -4,6 +4,7 @@ import unittest
 import numpy as np
 
 import season_match as M
+import season_match_pixels as pixels
 import season_match_sim as sim
 
 PHI = np.r_[sim.NIGHTS_2016[:, 1], sim.NIGHTS_2017[:, 1]]
@@ -77,6 +78,34 @@ class SeasonMatchTest(unittest.TestCase):
             values.append(patch.score(np.zeros(6)))
         self.assertAlmostEqual(np.std(values), 1, delta=.06)
         self.assertAlmostEqual(np.mean(values), 0, delta=.06)
+
+    def test_source_in_maps_of_real_form(self):
+        season = pixels.Season.__new__(pixels.Season)
+        season.slots, season.side = list(range(16)), 400
+        season.no_data = np.zeros((400, 400, 2), np.float32)
+        maps = np.zeros((16, 400, 400, 2), np.float32)
+        maps[..., 1] = PHI[16:, None, None]
+        maps[3] = 0  # a night without data
+        patch = sim.Patch(SILENT, self.orbit, PHI, self.rng)
+        pixels.put_real(patch, season, maps, np.arange(16), (200., 200.))
+        flux = .55
+        patch.arrays["amplitude"][:] = np.r_[flux*np.sqrt(PHI[:16]), np.full(16, flux)]
+        score, start, _ = sim.season_peak(patch, self.orbit, 0)
+        pair = sim.follow(patch, self.orbit, 0, start, score, self.normals, 40)
+        seen = np.delete(PHI, 19)
+        self.assertGreater(pair["total"], .98*flux*np.sqrt(seen.sum()))
+        self.assertLessEqual(pair["total"], 1.001*flux*np.sqrt(seen.sum()))
+        self.assertEqual(pair["nights"][1][19], 0)
+        self.assertEqual(pixels.pair_scores(pair), (pair["total"], True))
+
+    def test_checks_reject_uneven_nights(self):
+        phi = np.full(16, 10.)
+        self.assertTrue(pixels.steady(.5*phi, phi))
+        one = np.zeros(16)
+        one[4] = 4*np.sqrt(10)
+        self.assertFalse(pixels.steady(one, phi))
+        phi[4:] = 0
+        self.assertFalse(pixels.steady(.5*phi, phi))
 
     def test_cutoff_and_depth(self):
         self.assertEqual(sim.cutoff(np.arange(100.), 2), 89.)

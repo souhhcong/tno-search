@@ -47,7 +47,8 @@ SIZE = 4096
 
 class Sky(ct.Structure):
     _fields_ = [("noise", ct.c_void_p), ("size", ct.c_int), ("nights", ct.c_int), ("first", ct.c_int), ("fine", ct.c_float),
-                *((k, ct.c_void_p) for k in ("shift", "offset", "amplitude", "source", "weight")), ("var", ct.c_float), ("limits", ct.c_void_p)]
+                *((k, ct.c_void_p) for k in ("shift", "offset", "amplitude", "source", "weight")), ("var", ct.c_float), ("limits", ct.c_void_p),
+                ("maps", ct.c_void_p), ("side", ct.c_int), ("cap", ct.c_float)]
 
 
 @cache
@@ -59,6 +60,7 @@ def library():
                        check=True)
         lib = ct.CDLL(str(path))
     p, i = ct.c_void_p, ct.c_int
+    lib.nights.argtypes, lib.nights.restype = [p]*4, None
     for name, args in dict(score=[p, p, i, i], climb=[p, p, i, i, p, i], search=[p, p, i, i, p, p]).items():
         getattr(lib, name).argtypes, getattr(lib, name).restype = args, ct.c_float
     return lib
@@ -76,7 +78,7 @@ class Patch:
         self.J, self.box, self.phi = orbit.J, orbit.box, phi
         self.arrays = dict(offset=rng.uniform(0, SIZE, (32, 2)).astype(np.float32), amplitude=np.zeros(32, np.float32),
                            source=np.zeros((32, 2), np.float32), weight=np.sqrt(phi).astype(np.float32))
-        self.noise = noise
+        self.noise, self.real = noise, (None, 0, 0.)
         self.use(np.eye(6))
 
     def use(self, transform):
@@ -85,7 +87,13 @@ class Patch:
         self.arrays["limits"] = np.ascontiguousarray(np.c_[transform[[2, 5]], self.box], np.float32)
         self.sky = Sky(self.noise.ctypes.data, SIZE, 32, 16, FINE, *(self.arrays[k].ctypes.data for k in
                        ("shift", "offset", "amplitude", "source", "weight")), M.PSF_VAR,
-                       self.arrays["limits"].ctypes.data)
+                       self.arrays["limits"].ctypes.data, *self.real)
+
+    def nights(self, u):
+        """psi and phi of every night along an orbit."""
+        u, psi, phi = np.ascontiguousarray(u, np.float32), np.empty(32, np.float32), np.empty(32, np.float32)
+        library().nights(ct.byref(self.sky), u.ctypes.data, psi.ctypes.data, phi.ctypes.data)
+        return psi, phi
 
     def path(self, u):
         return self.arrays["shift"] @ np.asarray(u, np.float32)
@@ -151,7 +159,7 @@ def follow(patch, orbit, season, start, score, normals, keep):
     steps = unit_steps(T.T @ M.precision(orbit.J, patch.phi, 5.) @ T)
     total, best = patch.search(u, keep, steps)
     other = SEASONS[1-season]
-    return dict(total=total, orbit=T @ best, other=patch.score(best, other), path=patch.path(best),
+    return dict(total=total, orbit=T @ best, other=patch.score(best, other), path=patch.path(best), nights=patch.nights(best),
                 other_blind=patch.blind(patch.climb(best, other, orbit.season_steps(patch.phi, 1-season, T))[1], other))
 
 

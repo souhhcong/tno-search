@@ -2,6 +2,8 @@
 
 **Status: stage 0 passed ([result](status.md#season-matching-simulation--22-december-2026)). Stages 1 and 2 are drafts.** Each stage is frozen by a commit before it starts. After its results are seen, its rules do not change.
 
+**Main goal, changed on 22 December after stage 0:** at least 10 times fewer false alarms than the 2016 search alone (5 per square degree), while finding at least as many objects. Extra depth is secondary.
+
 **Question:** does searching 2016 and 2017 separately in E1, then matching peaks on orbit and brightness, find more faint objects than the 2016 search alone at the same false alarm rate?
 
 **Why:** a longer time span needs many more trial orbits ([Geringer-Sameth et al. 2025](https://arxiv.org/abs/2509.25428v1)). Two short searches add their costs instead of multiplying them, and a chance pair must agree in position, drift and distance.
@@ -33,13 +35,28 @@ Use the real 2016 and 2017 night dates and Gaussian noise. Compare 2016 alone, t
 - **Still optimistic:** no artifacts, star halos, gaps between CCDs, colours or errors in lining up the seasons.
 - **Tried before freezing:** seeds 1 and 11 on small samples, to test the code and the number of trial orbits. Both showed a gain above the limit.
 
+## Noise check on real 2017 pixels, no downloads
+
+In a second simulation (seed 77, 40 square degrees, chosen after seeing stage 0), a joint score of 8.24 found as many objects as 2016 alone, with 0.15 false pairs per square degree instead of 5. Real pixels can be worse. This check measures that for matches that start from 2016.
+
+**Frozen settings:** `.venv/bin/python -B scripts/decam_multi_season/evaluate/season_match_pixels.py work/season-match/pixels.json --seed 2026122202 --peaks 200000 --fakes 4000`
+
+- **2017 pixels:** the nightly maps already built around `t+02-05`, `t+05-01`, `t-03+05` and `t+03-04`, which hold 13 to 16 of the sixteen nights. Orbits are placed at least 150 pixels from the peak each set was built for, with data on at least 8 nights. Half of the placements shuffle the nights.
+- **2016 side:** Gaussian noise with real shuffled peak scores.
+- **Checks:** the 2017 nights must pass the live search's tests for enough nights, no single dominant night, and an even brightness. No night counts for more than 4 sigma.
+- **Comparison:** the same number of peaks on Gaussian noise with the same gaps and depths.
+
+**Pass:** the upper 95% limit of the false pair rate at 8.24, on real pixels with the checks (`pixels.checked.all`), is at most 0.5 per square degree, and the fakes found there are at least 95% of those on Gaussian noise. **Fail:** the lower limit is above 0.5, or too few fakes are found. Anything else is inconclusive. The limits resample the four tiles.
+
+**Not covered:** matches that start from 2017, artifacts in the 2016 images beyond their effect on peak scores, and sky outside these four places. Only simulated noise on these maps was examined before freezing.
+
 ## Stage 1: E1 images
 
 E1 is development sky. Use the same gravity fakes with KBO colours in both seasons' raw images, r 23–26 and 130–180 AU. Tune on one half of the field and report the other half once. Before that report, commit the settings, tiles, seeds and number of fakes.
 
 The method now also keeps the 2016-only search, because 12% of simulated objects left the field by 2017. The match and the 2016-only search share the 5 false alarms per square degree. Fix the split on the tuning half.
 
-**Pass:** more fakes recovered than by 2016 alone at the same measured false alarm rate, with the 95% interval of the gain, resampled over tiles, above zero, and at least 0.10 mag gained in 50% depth. Report gains, losses, run time and objects that left the field. Also compare with 2016 alone followed by the other-season search, to show whether starting from 2017 helps.
+**Pass:** at least as many fakes recovered as by 2016 alone at 5 false alarms per square degree, with the upper 95% limit of the measured false alarm rate, resampled over tiles, at most 0.5. Also report the gain in 50% depth at equal false alarm rates. Report gains, losses, run time and objects that left the field. Also compare with 2016 alone followed by the other-season search, to show whether starting from 2017 helps.
 
 ## Stage 2: fresh data
 

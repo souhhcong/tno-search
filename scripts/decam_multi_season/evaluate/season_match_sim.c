@@ -13,7 +13,29 @@ typedef struct {
     const float *weight;      /* [night]: 1/sigma of each night */
     float var;
     const float *limits;      /* two rows of (step[6], lowest, highest): distance and line-of-sight speed */
+    const float *const *maps; /* null, or [night]: real (psi, phi) pairs, null for a simulated night */
+    int side;                 /* real maps are side x side pixels, and offset is in their pixels */
+    float cap;                /* most sigma that a real night counts for */
 } Sky;
+
+/* psi and phi of a real night at a pixel, with the source: its amplitude is a flux here. 0 outside the map. */
+static int real(const Sky *s, int k, float x, float y, float glow, float *psi, float *phi) {
+    float p = s->offset[2*k] + x, q = s->offset[2*k+1] + y;
+    if (!(p >= 0 && q >= 0 && p < s->side - 1 && q < s->side - 1)) return 0;
+    int c = (int)p, r = (int)q;
+    p -= c; q -= r;
+    const float *top = s->maps[k] + 2*((size_t)r*s->side + c), *low = top + 2*s->side;
+    float w[4] = {(1-p)*(1-q), p*(1-q), (1-p)*q, p*q};
+    *phi = w[0]*top[1] + w[1]*top[3] + w[2]*low[1] + w[3]*low[3];
+    if (*phi <= 0) return 0;
+    *psi = w[0]*top[0] + w[1]*top[2] + w[2]*low[0] + w[3]*low[2] + glow*s->amplitude[k]*(*phi);
+    float most = s->cap*sqrtf(*phi);
+    if (*psi > most) *psi = most;
+    return 1;
+}
+
+/* psi and phi of each night along an orbit. phi is 0 where a night has no data. */
+void nights(const Sky *s, const float *u, float *psi, float *phi);
 
 static float stack(const Sky *s, const float *u, int from, int to) {
     float sum = 0, norm = 0;
@@ -23,7 +45,13 @@ static float stack(const Sky *s, const float *u, int from, int to) {
         float x = 0, y = 0;
         for (int i = 0; i < 6; i++) { x += a[i]*u[i]; y += a[6+i]*u[i]; }
         float dx = x - s->source[2*k], dy = y - s->source[2*k+1], r2 = dx*dx + dy*dy, z = 0;
-        if (r2 < 60) z = s->amplitude[k]*expf(-r2/(2*s->var));
+        if (r2 < 60) z = expf(-r2/(2*s->var));
+        if (s->maps && s->maps[k]) {
+            float psi, phi;
+            if (real(s, k, x, y, z, &psi, &phi)) { sum += psi; norm += phi; }
+            continue;
+        }
+        z *= s->amplitude[k];
         float p = s->offset[2*k] + s->fine*x, q = s->offset[2*k+1] + s->fine*y, fp = floorf(p), fq = floorf(q);
         int c = (int)fp, r = (int)fq;
         p -= fp; q -= fq;
@@ -32,7 +60,20 @@ static float stack(const Sky *s, const float *u, int from, int to) {
         sum += s->weight[k]*z;
         norm += s->weight[k]*s->weight[k];
     }
-    return sum/sqrtf(norm);
+    return norm > 0 ? sum/sqrtf(norm) : -1e30f;
+}
+
+void nights(const Sky *s, const float *u, float *psi, float *phi) {
+    for (int k = 0; k < s->nights; k++) {
+        const float *a = s->shift + 12*k;
+        float x = 0, y = 0;
+        for (int i = 0; i < 6; i++) { x += a[i]*u[i]; y += a[6+i]*u[i]; }
+        float dx = x - s->source[2*k], dy = y - s->source[2*k+1], r2 = dx*dx + dy*dy;
+        psi[k] = phi[k] = 0;
+        if (s->maps && s->maps[k]) {
+            if (!real(s, k, x, y, r2 < 60 ? expf(-r2/(2*s->var)) : 0, psi + k, phi + k)) psi[k] = phi[k] = 0;
+        } else { phi[k] = s->weight[k]*s->weight[k]; psi[k] = stack(s, u, k, k+1)*s->weight[k]; }
+    }
 }
 
 static int allowed(const Sky *s, const float *u) {
