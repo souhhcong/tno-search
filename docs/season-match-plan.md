@@ -1,6 +1,6 @@
 # Season matching at 130–180 AU, 22 December 2026
 
-**Status: [stage 0](status.md#season-matching-simulation--22-december-2026) and the [noise check](status.md#season-matching-noise-on-real-2017-pixels--22-december-2026) passed. [Stage 1](status.md#season-matching-on-e1-frozen-test--22-december-2026) passed too. [Stage 2](status.md#season-matching-on-c1-frozen-test--22-december-2026), on C1, failed.** Each stage is frozen by a commit before it starts. After its results are seen, its rules do not change.
+**Status: [stage 0](status.md#season-matching-simulation--22-december-2026) and the [noise check](status.md#season-matching-noise-on-real-2017-pixels--22-december-2026) passed. [Stage 1](status.md#season-matching-on-e1-frozen-test--22-december-2026) passed too. [Stage 2](status.md#season-matching-on-c1-frozen-test--22-december-2026), on C1, failed. [Stage 3](#stage-3-a-cutoff-for-each-field) sets the cutoff for each field.** Each stage is frozen by a commit before it starts. After its results are seen, its rules do not change.
 
 **Main goal, changed on 22 December after stage 0:** at least 10 times fewer false alarms than the 2016 search alone (5 per square degree), while finding at least as many objects. Extra depth is secondary.
 
@@ -79,6 +79,8 @@ SOUTH=($(.venv/bin/python -c "import json;print(*[r['tile'] for r in json.load(o
 
 ## Stage 2: C1, a second field
 
+The fixed cutoffs of stages 1 and 2 are in the report script of commit `8e31d6d`.
+
 Chosen on 22 December 2026: 29 sharp nights in 2017, and the 2016 images are here. The rules are those of stage 1, unchanged: a pair with a joint score of 9.0 or more, or a 2016 peak of 7.4 or more. E2 stays sealed.
 
 **Pass:** at least as many fakes as 2016 alone at C1's live cutoff, 6.73, with the upper 95% limit of the false alarm rate at most 0.5 per square degree.
@@ -97,6 +99,26 @@ for KIND in clean fake; do for YEAR in 2016 2017; do .venv/bin/python -B $E/seas
 - **Nights of 2017:** the sixteen with the most signal within 120 days, at most four exposures a night, seeing 1.6″ or better: 63 exposures. One more, `c4d_171027_025545`, was left out because the archive's file does not match its own MD5. Zero points come from stars shared with 2016, as for E1.
 - **Maps:** 6524 × 4624 pixels for 2016 and 7936 × 5800 for 2017, which hold every orbit's path. The earlier C1 search used 4408 rows, which cut the most extreme ones.
 - **Real sky:** any signal is an unverified lead.
+
+## Stage 3: a cutoff for each field
+
+Stage 2 failed because the 9.0 of E1 is too low for C1. Now each field sets both cutoffs on its first 10 shuffles, for 0.05 false alarms per square degree each: an exponential fit in score²/2 to pairs above 8 and to 2016 peaks above 6 (`season_match_report.py`). Only the other shuffles measure the false alarms.
+
+**Development, on results already seen:** C1 gets 9.48 for pairs and 7.58 for 2016 peaks, finds 1,776 fakes against 1,478 by 2016 alone, and has 0.04 false alarms per square degree, upper limit 0.27. E1 south gets 9.10 and 7.57, finds the same 949, and has none in 35 deg², upper limit 0.16.
+
+### 3a: new shuffles of C1, frozen 22 December 2026
+
+This checks the rule on noise it has not seen, but on the same images and fakes. It cannot replace a test on another field (3b), which needs its own approval for downloads.
+
+**Pass:** as in stage 2: at least as many fakes as 2016 alone at 6.73, and the upper 95% limit of the false alarm rate at most 0.5 per square degree.
+
+```bash
+O=work/season-match/c1
+E=scripts/decam_multi_season/evaluate
+.venv/bin/python -B $E/season_match_maps.py $O/fresh 2016 noise --field c1 --shuffles 20 --seed 63000
+.venv/bin/python -B $E/season_match_test.py $O all $O/fresh/result.json --field c1 --shuffles 20 --seed 63001
+.venv/bin/python -B $E/season_match_report.py $O/fresh/result.json $O/fresh/noise_2016 --maps $O
+```
 
 ## Images
 

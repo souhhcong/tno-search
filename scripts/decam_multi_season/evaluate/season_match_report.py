@@ -2,7 +2,8 @@
 
     season_match_report.py RESULT.json NOISE_FOLDER [--maps FOLDER] [--record STAGE SECONDS_2016 SECONDS_2017]
 
-An object is found by a pair of joint score PAIR or more, or by a 2016 peak of STRONG or more.
+An object is found by a pair, or by a 2016 peak, above the field's own cutoffs. The first CALIBRATION shuffles set both
+cutoffs, for TARGET false alarms per square degree each. Only the other shuffles measure the false alarms.
 NOISE_FOLDER: noise_2016 from season_match_maps.py. --maps: the folder given to season_match_test.py.
 --record adds the result to docs/results.csv. The seconds are those of the two clean searches of the whole field.
 """
@@ -16,11 +17,25 @@ from scipy.optimize import minimize
 
 import season_match_maps as S
 import results
+from search_near import tail_cutoff
 from season_match_test import SAME_ORBIT, in_half
 
-PAIR, STRONG = 9., 7.4
+CALIBRATION, TARGET = 10, .05
+PAIR_TAIL, PEAK_TAIL = 8., 6.  # noise above these is fitted
 MOST_FALSE = .5  # per square degree, for the upper 95% limit
 DRAWS = 20_000
+
+
+def split_noise(runs, areas, start):
+    """Cutoff from the first CALIBRATION shuffles, and [count above it, area] of every tile in the others.
+
+    runs: for each tile, the scores of every shuffle. areas: square degrees of each tile in one shuffle."""
+    shuffles = {len(r) for r in runs}
+    if len(shuffles) != 1 or min(shuffles) <= CALIBRATION:
+        raise ValueError(f"every tile needs the same number of shuffles, more than {CALIBRATION}")
+    cutoff = tail_cutoff([s for r in runs for run in r[:CALIBRATION] for s in run], CALIBRATION*sum(areas), TARGET, start)
+    rest = [r[CALIBRATION:] for r in runs]
+    return cutoff, [(sum(s >= cutoff for run in r for s in run), a*len(r)) for r, a in zip(rest, areas)]
 
 
 def false_alarms(parts, seed=1):
@@ -85,13 +100,16 @@ def main():
     args = parser.parse_args()
     r = S.read(args.result)
     tiles = {p.stem: S.read(p) for p in sorted((args.maps/"peaks_clean_2016").glob("*.json")) if in_half(p.stem, r["half"])}
-    square = S.night.BOX_AREA_DEG2
-    false = Counter(p["tile"] for p in r["noise"] if p["total"] >= PAIR)
-    pairs = [(false[t], z["covered"]*square*r["shuffles"]) for t, z in tiles.items()]
     shuffled = {p.stem: S.read(p) for p in args.noise.glob("*.json")}
     if shuffled.keys() != tiles.keys():
         raise ValueError("the 2016 noise must cover the same tiles")
-    strong = [(sum(s >= STRONG for run in z["scores"] for s in run), z["covered"]*square*len(z["scores"])) for z in shuffled.values()]
+    joint = {t: [[] for _ in range(r["shuffles"])] for t in tiles}
+    for p in r["noise"]:
+        joint[p["tile"]][p["shuffle"]].append(p["total"])
+    areas = [z["covered"]*S.night.BOX_AREA_DEG2 for z in tiles.values()]
+    pair_cutoff, pairs = split_noise(list(joint.values()), areas, PAIR_TAIL)
+    peak_cutoff, strong = split_noise([shuffled[t]["scores"] for t in tiles], areas, PEAK_TAIL)
+    print(f"cutoffs from {CALIBRATION} shuffles: pairs {pair_cutoff:.2f}, 2016 peaks {peak_cutoff:.2f}")
     rate, limit = false_alarms([pairs, strong])
     for name, part in (("pairs", pairs), ("strong 2016 peaks", strong)):
         n, area = np.sum(part, 0)
@@ -101,15 +119,15 @@ def main():
     fakes, cutoff = r["fakes"], S.FIELDS[r.get("field", "e1")].live
     alone = np.array([f["alone"][0] for f in fakes])
     pair, mag = best_pairs(fakes), np.array([f["mag"] for f in fakes])
-    found, live = (pair >= PAIR) | (alone >= STRONG), alone >= cutoff
+    found, live = (pair >= pair_cutoff) | (alone >= peak_cutoff), alone >= cutoff
     left = np.array([f["nights"][1] < 5 for f in fakes])
     print(f"fakes: {len(fakes)}, found {found.sum()}, by 2016 alone {live.sum()}, gained {(found & ~live).sum()}, lost {(live & ~found).sum()}")
-    print(f"by pairs {(pair >= PAIR).sum()}, by pairs from a 2016 peak {(best_pairs(fakes, (0,)) >= PAIR).sum()}, by strong 2016 peaks {(alone >= STRONG).sum()}")
+    print(f"by pairs {(pair >= pair_cutoff).sum()}, by pairs from a 2016 peak {(best_pairs(fakes, (0,)) >= pair_cutoff).sum()}, by strong 2016 peaks {(alone >= peak_cutoff).sum()}")
     print(f"fewer than 5 nights in 2017: {left.sum()}, of these found {(found & left).sum()}, by 2016 alone {(live & left).sum()}")
-    print("50% depth: {:.2f}, 2016 alone {:.2f}, 2016 alone at {} {:.2f}".format(
-        half_depth(mag, found), half_depth(mag, live), STRONG, half_depth(mag, alone >= STRONG)))
-    print("real sky, unverified:", sum(p["total"] >= PAIR for p in r["sky"]), "pairs and",
-          sum(p["score"] >= STRONG for z in tiles.values() for p in z["peaks"]), "strong 2016 peaks")
+    print("50% depth: {:.2f}, 2016 alone {:.2f}, 2016 alone at {:.2f} {:.2f}".format(
+        half_depth(mag, found), half_depth(mag, live), peak_cutoff, half_depth(mag, alone >= peak_cutoff)))
+    print("real sky, unverified:", sum(p["total"] >= pair_cutoff for p in r["sky"]), "pairs and",
+          sum(p["score"] >= peak_cutoff for z in tiles.values() for p in z["peaks"]), "strong 2016 peaks")
     print("seconds:", {k: round(v) for k, v in r["seconds"].items()})
     passed = verdict(found.sum(), live.sum(), limit)
     print("PASS" if passed else "FAIL")
@@ -119,7 +137,7 @@ def main():
         results.record(result_rows(
             r, stage, [float(s) for s in seconds], len(tiles),
             {"found": live.sum(), "depth50": round(half_depth(mag, live), 2), "shuffled_deg2": round(area, 1),
-             "false_alarms": sum(s >= cutoff for z in shuffled.values() for run in z["scores"] for s in run)},
+             "false_alarms": sum(s >= cutoff for z in shuffled.values() for run in z["scores"][CALIBRATION:] for s in run)},
             {"found": found.sum(), "depth50": round(half_depth(mag, found), 2), "shuffled_deg2": round(area, 1),
              "false_alarms": sum(n for n, _ in pairs+strong), "false_upper95": round(limit, 3), "result": "pass" if passed else "fail"}))
 

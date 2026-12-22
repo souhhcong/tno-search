@@ -221,6 +221,19 @@ class MatcherTest(unittest.TestCase):
         np.testing.assert_allclose(root/maps.ROOT_STEPS, np.sqrt(phi[:, ::2, ::2]), atol=.02)
 
 class ReportTest(unittest.TestCase):
+    def test_cutoff_comes_only_from_the_first_shuffles(self):
+        rng = np.random.default_rng(3)
+        runs = [[list(np.sqrt(64+2*rng.exponential(1.5, 40))) for _ in range(20)] for _ in range(5)]
+        cutoff, parts = report.split_noise(runs, [.5]*5, 8.)
+        louder = [r[:10]+[[s+1 for s in run] for run in r[10:]] for r in runs]
+        same, more = report.split_noise(louder, [.5]*5, 8.)
+        self.assertEqual(cutoff, same)
+        self.assertGreater(sum(n for n, _ in more), sum(n for n, _ in parts))
+        self.assertEqual([a for _, a in parts], [5.]*5)
+        self.assertAlmostEqual(cutoff, np.sqrt(64+2*1.5*np.log(80/report.TARGET)), delta=.35)
+        with self.assertRaises(ValueError):
+            report.split_noise([r[:10] for r in runs], [.5]*5, 8.)
+
     def test_rows_for_the_results_table(self):
         r = {"field": "c1", "half": "all", "fakes": [0]*8, "seconds": {"sky": 4.}}
         with unittest.mock.patch.object(report.S, "tiles", return_value=[0]*4):
