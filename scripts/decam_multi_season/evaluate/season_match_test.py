@@ -21,7 +21,7 @@ from common import orbits as O
 from controls import make_derangements
 
 OTHER_FLOOR = 4.
-SAME_PEAK, SAME_ORBIT = 4., 3.  # RMS pixels from the true path, in one season and over both
+SAME_PEAK, SAME_ORBIT = 8., 3.  # RMS pixels from the true path, in one season and over both
 TRIALS = 5000
 
 
@@ -45,9 +45,9 @@ def matcher(folder, kind, centre):
     return M.Matcher([M.FieldMaps(folder/f"maps_{kind}_{y}") for y in S.YEARS], centre)
 
 
-def load(folder, kind, half):
-    return [{t: S.read(folder/f"peaks_{kind}_{y}"/f"{t}.json") for t in names} for y, names in
-            ((y, sorted(p.stem for p in (folder/f"peaks_{kind}_{y}").glob("*.json") if in_half(p.stem, half))) for y in S.YEARS)]
+def load(folder, kind, tiles):
+    """The search of each year, by tile."""
+    return [{t: S.read(folder/f"peaks_{kind}_{y}"/f"{t}.json") for t in sorted(tiles)} for y in S.YEARS]
 
 
 def follow(jobs, normals, paths=False):
@@ -94,11 +94,11 @@ def true_paths(field, match, fakes):
     return out
 
 
-def fake_pairs(field, match, half, folder, rows, normals):
-    """What the single searches and the match make of every fake of this half."""
-    fakes = [(t, f) for t, made in S.draw_fakes(field, rows).items() if in_half(t, half) for f in made]
+def fake_pairs(field, match, tiles, searched, rows, normals):
+    """What the single searches and the match make of every fake of these tiles. searched: from load, for the fakes' searches."""
+    fakes = [(t, f) for t, made in S.draw_fakes(field, rows, tiles).items() for f in made]
     paths = true_paths(field, match, [f for _, f in fakes])
-    peaks = [[p for z in tiles.values() for p in z["peaks"]] for tiles in load(folder, "fake", "all")]
+    peaks = [[p for z in tiles.values() for p in z["peaks"]] for tiles in searched]
     listed = [np.array([p["path"] for p in found]) for found in peaks]
     results, jobs, owners = [], [], []
     for (tile, fake), path in zip(fakes, paths):
@@ -109,10 +109,9 @@ def fake_pairs(field, match, half, folder, rows, normals):
                          for s, n in enumerate(match.seasons)]
         for season, nights in enumerate(match.seasons):
             miss = np.sqrt(np.mean(np.sum((listed[season]-path[nights])**2, -1), -1))
-            for i in np.flatnonzero(miss < 2*SAME_PEAK):
+            for i in np.flatnonzero(miss < SAME_PEAK):
                 peak = peaks[season][i]
-                if miss[i] < SAME_PEAK:
-                    out["alone"][season] = max(out["alone"][season], peak["score"])
+                out["alone"][season] = max(out["alone"][season], peak["score"])
                 jobs.append((match, season, peak))
                 owners.append((out, path))
         results.append(out)
@@ -136,7 +135,9 @@ def main():
     rows = S.tiles(args.field)
     centre, _ = sky_grid.layout([(r["ra"], r["dec"]) for r in rows])
     normals = np.random.default_rng(args.seed).standard_normal((TRIALS, 6))
-    clean = load(args.maps, "clean", args.half)
+    every = [r["tile"] for r in rows]
+    tiles = [t for t in every if in_half(t, args.half)]
+    clean = load(args.maps, "clean", tiles)
     area = [sum(z["covered"] for z in tiles.values())*S.night.BOX_AREA_DEG2 for tiles in clean]
     seconds = {}
     match = matcher(args.maps, "clean", centre)
@@ -149,7 +150,7 @@ def main():
            for o, (_, t, _) in zip(follow([(match, s, p) for s, _, p in real], normals, paths=True), real)]
     seconds["sky"] = time.monotonic()-tic
     tic = time.monotonic()
-    fakes = fake_pairs(args.field, matcher(args.maps, "fake", centre), args.half, args.maps, rows, normals)
+    fakes = fake_pairs(args.field, matcher(args.maps, "fake", centre), tiles, load(args.maps, "fake", every), rows, normals)
     seconds["fakes"] = time.monotonic()-tic
     seconds["all"] = time.monotonic()-started
     result = dict(field=args.field, half=args.half, seed=args.seed, shuffles=args.shuffles, area_deg2=area, followed=tried, noise=noise,

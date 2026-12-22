@@ -86,14 +86,14 @@ def tiles(field):
     return read(FIELDS[field].tiles)
 
 
-def draw_fakes(field, rows):
-    """The same objects for both seasons, by tile, on every exposure of both."""
+def draw_fakes(field, rows, names=None):
+    """The same objects for both seasons, by tile, on every exposure of both. names: only these tiles."""
     plan = [p for year in YEARS for _, group, _ in exposures(field, year) for p in group]
     times = np.array([p[1]["mjd_obs"] for p in plan])
     return {row["tile"]: O.draw_population(
         n=FAKES, seed=FAKE_SEED+i, field_ra=row["ra"], field_dec=row["dec"], mjd_ref=REF, exp_keys=[p[0] for p in plan],
         mjds=times, bands=[p[1]["ifilter"][0] for p in plan], mag_range=MAGNITUDES, dist_range=(130., 180.),
-        color_mode="kbo", orbit_mode="gravity")["fakes"] for i, row in enumerate(rows)}
+        color_mode="kbo", orbit_mode="gravity")["fakes"] for i, row in enumerate(rows) if names is None or row["tile"] in names}
 
 
 def path_on_field(peak, mjd, window, origin, dims):
@@ -137,7 +137,7 @@ def built_tiles(field, year, kind, out, names):
     index = {r["tile"]: i for i, r in enumerate(rows)}
     centre, pad = sky_grid.layout([(r["ra"], r["dec"]) for r in rows])
     season, size, strip_rows = FIELDS[field].setup(year)
-    fakes = draw_fakes(field, rows) if kind == "fake" else {}
+    fakes = draw_fakes(field, rows, names) if kind == "fake" else {}
     truth = dict(meta={"seed": FAKE_SEED}, fakes=[f for t in names for f in fakes[t]]) if fakes else None
     layers = [field_strips.Layer(name, rows, centre, pad, {k: (im, mk, {c: folder.resolve()/f"{k}_{c}_img.fits" for _, c in chips})
               for k, im, mk, chips in plan}, size=size, stored="float16", season=season) for name, plan, folder in exposures(field, year)]
