@@ -69,6 +69,7 @@ class V17Config:
     delta_1s: float = 0.75
     use_1s_wide: bool = False
     dist_pen_1s_near: float = 0.0
+    floor_1s: float = 5.5  # lowest score the single-season branch keeps, before and after the distance penalties
     flux_spread: float = 0.25  # night-to-night brightness change the single-season check allows, as a fraction
     tol_1s_only: float = 1.0
     seed_thr: float = 4.2
@@ -459,7 +460,7 @@ def _extract_1season_candidates(
         rem_snr = np.where(rem_f > 0, rem_p / np.sqrt(np.maximum(rem_f, 1e-30)), -1e9)
 
         for i in range(len(scores)):
-            if ext[i] or not np.isfinite(scores[i]) or scores[i] < 5.5 or rem_snr[i] < 2.5:
+            if ext[i] or not np.isfinite(scores[i]) or scores[i] < cfg.floor_1s or rem_snr[i] < 2.5:
                 continue
             g = valid[i]
             n_g = int(g.sum())
@@ -506,7 +507,7 @@ def _extract_1season_candidates(
     out: list[dict] = []
     shift = float(cfg.delta_1s) if multi_layer else 0.0
     for c in cands:
-        if c["score"] >= 5.5:
+        if c["score"] >= cfg.floor_1s:
             c["score_1s"] = float(c["score"])
             c["score"] = float(c["score"]) + shift
             out.append(c)

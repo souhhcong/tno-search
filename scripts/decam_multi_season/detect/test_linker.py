@@ -283,6 +283,26 @@ class TestV17Kernel(unittest.TestCase):
         self.assertAlmostEqual(s1[300], s0[300], places=6)
         self.assertLess(s1[180], s0[180] - 0.35)
 
+    def test_the_floor_applies_after_the_distance_penalty(self):
+        from linker import _extract_1season_candidates
+
+        L = _make_layer("2016", [57680.0 + i for i in range(8)], h=80, w=80, season_id=2)
+        L.psi[:, 40, 40] = 2.1
+        best = np.full((40, 40), -np.inf, dtype=np.float32)
+        best[20, 20] = 5.9
+        info = (best, np.zeros((40, 40), np.int32), np.array([[1/150, 0., 0.]]), np.zeros((1, 2, 8)), 0, 0, 2, 39.5, 39.5)
+
+        def scores(**settings):
+            found = _extract_1season_candidates(L, info, False, 57683.5, 0., 0., (-30., 30.), (-30., 30.), 130.,
+                                                V17Config(**settings), multi_layer=False)
+            return [c["score"] for c in found]
+
+        score, = scores()
+        self.assertGreater(score, 5.5)
+        self.assertEqual(scores(dist_pen_1s_near=1.2), [])
+        self.assertEqual(len(scores(dist_pen_1s_near=1.2, floor_1s=5.)), 1)
+        self.assertEqual(scores(floor_1s=score+.1), [])
+
     def test_calibrate_1s_branch_from_controls(self):
         from linker import apply_1s_shift, calibrate_1s_branch_from_controls
 

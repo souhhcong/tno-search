@@ -96,11 +96,11 @@ def field_sample(row, index, count):
     return info, mjd, candidates
 
 
-def run_orders(masked, orders, detector=None, packed=None, keep=None):
+def run_orders(masked, orders, detector=None, packed=None, keep=None, cfg=night.CFG):
     """Search the maps once per order of nights (None: as observed). One search refines while the next one scans.
 
     packed: the maps from near_des.prepack, if they were prepared ahead. keep: a dict that receives the packed maps used."""
-    cfg = replace(night.CFG, static_mask=False)
+    cfg = replace(cfg, static_mask=False)
     with night.ControlBatch(masked, detector or NearDES()) as batch, ThreadPoolExecutor(2) as pool:
         if packed is not None:
             batch.anchor_cache["maps"] = packed

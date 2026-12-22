@@ -1,0 +1,189 @@
+"""Search one season of E1 at 130-180 AU and keep what matching it with another season needs.
+
+    season_match_maps.py OUTPUT_FOLDER 2016|2017 clean|fake [--peaks-only] [TILE...]
+
+Writes peaks_KIND_YEAR/TILE.json (peaks as observed, and for clean runs those of one shuffle, with their paths over the
+field) and maps_KIND_YEAR/ (the masked nightly maps of the whole field, see FieldMaps). Both seasons get the same fakes.
+"""
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, replace
+import gc
+import json
+from pathlib import Path
+import sys
+import tempfile
+import time
+
+import numpy as np
+
+sys.path.insert(0, str(next(p for p in Path(__file__).resolve().parents if p.name == "scripts")))
+import codepaths; codepaths.add()  # noqa: E401,E402
+from common import orbits as O
+from controls import make_derangements
+import des_strips
+import detector
+import field_strips
+import search_near as near
+import sky_grid
+from near_des import NearDES
+from season_match import FieldMaps, PIX
+import strip_tiles
+
+night = near.night
+LOCAL = Path("work/season-match")
+FAKES, FAKE_SEED, MAGNITUDES = 24, 20301300, (23., 26.)
+REF = night.t5.DES.ref  # epoch of the fakes' starting points
+
+
+class Season2017(night.t5.Field):
+    """2017 as the anchor season. The epoch is the middle of its sixteen nights."""
+
+    lo, hi = 58013.5, 58133.5
+    home = Path("data/decam_multi_season/season_match/tiles").absolute()  # without done.json: coverage comes from the maps
+    others = ()
+
+
+def read(path):
+    return json.loads(Path(path).read_text())
+
+
+def exposures(year):
+    """The image plans of one season and the folder of each, in the groups that share a reference image."""
+    if year == 2017:
+        return [("2017", read(LOCAL/"plan_2017.json"), LOCAL/"raw_fixed")]
+    local = Path("work/near-field")
+    return [("2016", read(local/"anchor.json"), Path("data/common/field_runs/e1/raw")), ("extra", read(local/"extra.json"), local/"raw")]
+
+
+# season, size of the maps around a tile in pixels, rows of one strip
+SETTINGS = {2016: (night.t5.DES, (6524, 4408), 800), 2017: (Season2017(), (7560, 6120), 500)}
+
+# Peaks to follow into the other season. Against the live search on four northern tiles with faint fakes, at equal noise:
+# finer tracks find 135 objects of 190 instead of 117 in 2016. 1.5 arcsec in 2017 needs more than 16 GB.
+# The live distance penalties are 0.7 to 1.1 here, which hid peaks below 6.4. seed_thr keeps the scan's floor under 5 with this many tracks.
+CONFIG = replace(night.CFG, dist_pen_k=0., dist_pen_1s_near=0., floor_1s=6., seed_thr=4.)
+DETECTORS = {2016: NearDES(spacing=1.5, cell=1.5, radius=2.5, peaks=6000), 2017: NearDES(spacing=2., cell=2., peaks=6000)}
+
+
+def tiles():
+    return read("work/near-field/tiles.json")
+
+
+def draw_fakes(rows):
+    """The same objects for both seasons, by tile, on every exposure of both."""
+    plan = [p for year in SETTINGS for _, group, _ in exposures(year) for p in group]
+    times = np.array([p[1]["mjd_obs"] for p in plan])
+    return {row["tile"]: O.draw_population(
+        n=FAKES, seed=FAKE_SEED+i, field_ra=row["ra"], field_dec=row["dec"], mjd_ref=REF, exp_keys=[p[0] for p in plan],
+        mjds=times, bands=[p[1]["ifilter"][0] for p in plan], mag_range=MAGNITUDES, dist_range=(130., 180.),
+        color_mode="kbo", orbit_mode="gravity")["fakes"] for i, row in enumerate(rows)}
+
+
+def path_on_field(peak, mjd, window, origin, dims):
+    """Field offsets (east, north) of a peak on every night, in map pixels from the field centre. Needs sky.parallax."""
+    e, n = (night.track(peak, mjd) - origin).T/PIX
+    x0, x1, y0, y1 = window
+    return np.column_stack(((dims[0]-1)/2 - x0 - (x1-x0-1)/2 + e, y0 + (y1-y0-1)/2 - (dims[1]-1)/2 + n))
+
+
+@dataclass
+class Tile:
+    """One tile's masked nights, and its place in the grid of the field."""
+
+    row: dict
+    index: int
+    layer: object
+    centre: tuple
+    window: tuple
+    origin: np.ndarray
+    dims: tuple
+    pad: int
+
+    def search(self, season, orders, **settings):
+        """Peaks of each order of nights, with their paths over the field."""
+        row, mjd = self.row, self.layer.mjd
+        night.use(row, source=None if season is night.t5.DES else season)
+        with sky_grid.parallax((row["ra"], row["dec"]), self.centre):
+            detector.tracks.cache_clear()
+            found = [[dict(score=c["score"], dist=c["dist_au"], path=path_on_field(c, mjd, self.window, self.origin, self.dims).round(2).tolist())
+                      for c in run] for run in near.run_orders([self.layer], orders, **settings)]
+            detector.tracks.cache_clear()
+        return found
+
+    def shuffled_order(self):
+        return make_derangements(self.layer.mjd, 1, seed=night.t5.SHUFFLE_SEED+self.index)[0]
+
+
+def built_tiles(year, kind, out, names):
+    """Build the maps of one season strip by strip and yield each Tile. The layer is freed once the caller drops it."""
+    rows = tiles()
+    index = {r["tile"]: i for i, r in enumerate(rows)}
+    centre, pad = sky_grid.layout([(r["ra"], r["dec"]) for r in rows])
+    season, size, strip_rows = SETTINGS[year]
+    fakes = draw_fakes(rows) if kind == "fake" else {}
+    truth = dict(meta={"seed": FAKE_SEED}, fakes=[f for t in names for f in fakes[t]]) if fakes else None
+    layers = [field_strips.Layer(name, rows, centre, pad, {k: (im, mk, {c: folder.resolve()/f"{k}_{c}_img.fits" for _, c in chips})
+              for k, im, mk, chips in plan}, size=size, stored="float16", season=season) for name, plan, folder in exposures(year)]
+    dims = layers[0].dims
+    names = sorted(names, key=lambda t: layers[0].windows[t][0][3])
+    logs = []
+    with tempfile.TemporaryDirectory(dir=out) as tmp:
+        engines = [des_strips.engine() for _ in layers]
+        workers = {layer.name: engine.__enter__()[1] for layer, engine in zip(layers, engines)}
+
+        def build(layer, core):
+            rect = layer.rect((max(0, core[0]-field_strips.HALO), min(layer.dims[1], core[1]+field_strips.HALO)))
+            return des_strips.build(layer, (core[0], core, rect), workers[layer.name], Path(tmp), truth, FAKE_SEED if truth else 0,
+                                    logs, reserve_bytes=12_000_000_000)
+
+        try:
+            with strip_tiles.StripFeed(strip_tiles.StripMasks(layers, night.CFG), build, size=strip_rows) as feed:
+                for name in names:
+                    window, origin = layers[0].windows[name]
+                    yield Tile(rows[index[name]], index[name], feed.tile(name, season.season_ids), centre, window, origin, dims, pad)
+                    gc.collect()
+        finally:
+            for engine in engines:
+                engine.__exit__(None, None, None)
+    print({k: round(v, 1) for k, v in feed.seconds.items()}, flush=True)
+
+
+def search(year, kind, out, names, peaks_only=False):
+    started = tic = time.monotonic()
+    season = SETTINGS[year][0]
+    peaks, maps = out/f"peaks_{kind}_{year}", None
+    peaks.mkdir(parents=True)
+    with ThreadPoolExecutor(1) as saver:
+        for tile in built_tiles(year, kind, out, names):
+            layer, name = tile.layer, tile.row["tile"]
+            if maps is None and not peaks_only:
+                maps = FieldMaps.create(out/f"maps_{kind}_{year}", layer.mjd, 2*tile.pad+4*600)
+            saved = saver.submit(maps.save, layer, tile.window, tile.dims) if maps else None
+            order = tile.shuffled_order()
+            found = tile.search(season, [None] if kind == "fake" else [None, order], cfg=CONFIG, detector=DETECTORS[year])
+            result = dict(tile=name, mjd=layer.mjd.tolist(), covered=night._covered_fraction(tile.row, layer), peaks=found[0])
+            if kind == "clean":
+                result.update(shuffled=found[1], order=list(map(int, order)))
+            if saved:
+                saved.result()
+            (peaks/f"{name}.json").write_text(json.dumps(result))
+            print(year, kind, name, "seconds", round(time.monotonic()-tic, 1), "peaks", len(found[0]), flush=True)
+            tic = time.monotonic()
+            tile.layer = layer = None
+    print("seconds", round(time.monotonic()-started, 1))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("year", type=int, choices=SETTINGS)
+    parser.add_argument("kind", choices=("clean", "fake"))
+    parser.add_argument("--peaks-only", action="store_true", help="for maps that were saved before")
+    parser.add_argument("tiles", nargs="*")
+    args = parser.parse_args()
+    search(args.year, args.kind, args.output, args.tiles or [r["tile"] for r in tiles()], args.peaks_only)
+
+
+if __name__ == "__main__":
+    main()

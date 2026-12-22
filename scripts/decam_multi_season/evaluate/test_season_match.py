@@ -1,9 +1,17 @@
 """Orbits allowed by one season, and the simulated skies of season_match_sim."""
+from copy import copy
+from pathlib import Path
+import sys
+import tempfile
+from types import SimpleNamespace
 import unittest
+import unittest.mock
 
 import numpy as np
+from scipy import ndimage
 
 import season_match as M
+import season_match_gpu
 import season_match_pixels as pixels
 import season_match_sim as sim
 
@@ -114,6 +122,102 @@ class SeasonMatchTest(unittest.TestCase):
         found = self.rng.random(len(mags)) < 1/(1+np.exp((mags-25.7)/.15))
         self.assertAlmostEqual(sim.depth(mags, found), 25.7, delta=.03)
 
+
+
+class MatcherTest(unittest.TestCase):
+    """One bright object on real nights, in maps that hold noise only around its path."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.centre = sim.FIELD
+        cls.fake = sim.orbits(3, 8)[1][0]
+        nights = [sim.NIGHTS_2016, sim.NIGHTS_2017]
+        times = np.concatenate([n[:, 0] for n in nights])
+        ra, dec = sim.O.integrate_gravity(np.array(cls.fake["r0_au"]), np.array(cls.fake["v0_au_d"]), sim.REF, times,
+                                          sim.O.observer_ephemeris(times)[0])
+        a, d = np.radians([ra, dec])
+        ray = np.column_stack((np.cos(d)*np.cos(a), np.cos(d)*np.sin(a), np.sin(d))) @ sim.O.basis(*cls.centre).T
+        cls.path = ray[:, :2]/ray[:, 2:]*sim.O.ARC/M.PIX
+        rng, size, half = np.random.default_rng(2), 9600, 300
+        y, x = np.mgrid[-half:half, -half:half]
+        maps = []
+        for year, table in enumerate(nights):
+            folder = Path(cls.tmp.name)/str(year)
+            f = M.FieldMaps.create(folder, table[:, 0], (size, size))
+            for k, (_, phi) in enumerate(table):
+                east, north = cls.path[16*year+k]
+                c, r = (size-1)/2-east, (size-1)/2+north
+                c0, r0 = int(c)//2*2, int(r)//2*2
+                noise = ndimage.gaussian_filter(rng.standard_normal((2*half, 2*half)), np.sqrt(M.PSF_VAR/2))
+                sn = noise/noise.std() + 2.5*np.exp(-((x+c0-c)**2+(y+r0-r)**2)/(2*M.PSF_VAR))
+                f.sn[k, r0-half:r0+half, c0-half:c0+half] = 128+np.rint(np.clip(sn, -4, 4)*f.SN_STEPS)
+                f.root[k, (r0-half)//2:(r0+half)//2, (c0-half)//2:(c0+half)//2] = round(np.sqrt(phi)*f.ROOT_STEPS)
+            maps.append(f)
+        cls.match = M.Matcher(maps, cls.centre)
+        cls.normals = rng.standard_normal((5000, 6))
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def test_orbits_follow_the_integrated_path_for_two_years(self):
+        r, v = np.array(self.fake["r0_au"]), np.array(self.fake["v0_au_d"])
+        ray, z = sim.O.basis(np.degrees(np.arctan2(r[1], r[0])), np.degrees(np.arcsin(r[2]/np.linalg.norm(r)))), np.linalg.norm(r)
+        path = self.match.path(self.match.problem(ray, sim.REF), np.r_[0, 0, 1/z, ray @ v/z])
+        np.testing.assert_allclose(path, self.path, atol=.3)
+
+    def test_a_peak_of_either_season_finds_the_object_in_the_other(self):
+        for season, nights in enumerate(self.match.seasons):
+            peak = dict(score=9., dist=self.fake["dist_au"]+2, path=self.path[nights]+[1., -1.])
+            found = self.match.follow(season, peak, self.normals)
+            there = self.match.seasons[1-season]
+            self.assertLess(np.sqrt(np.mean(np.sum((found["path"]-self.path)**2, 1))), 1.5)
+            self.assertGreater(found["other"], 7)
+            self.assertGreater(found["total"], 11)
+            self.assertTrue(M.steady(found["psi"][there], found["phi"][there]))
+
+    @unittest.skipUnless(sys.platform == "darwin", "Metal only")
+    def test_the_gpu_agrees_with_the_reference(self):
+        rng = np.random.default_rng(6)
+        jobs = []
+        for i in range(300):
+            season, order = i % 2, np.roll(np.arange(16), i % 3)
+            nights = self.match.seasons[season]
+            shuffled = copy(self.match).reorder([order, np.arange(16)][::-1 if season == 0 else 1])
+            jobs.append((shuffled, season, dict(score=rng.uniform(5.5, 9), dist=rng.uniform(135, 175),
+                                                path=self.path[nights]+rng.uniform(-120, 120, 2)*(i > 9))))
+        gpu = list(season_match_gpu.follow(jobs, self.normals))
+        with unittest.mock.patch.object(season_match_gpu, "MOST_BYTES", 2**26):
+            split = list(season_match_gpu.follow(jobs, self.normals))
+        np.testing.assert_allclose([o["total"] for o in split], [o["total"] for o in gpu], atol=1e-6)
+        cpu = [m.follow(season, peak, self.normals) for m, season, peak in jobs]
+        for key, most in (("alone", .01), ("total", .04), ("other", .08)):
+            apart = np.array([a[key]-b[key] for a, b in zip(gpu, cpu)])
+            self.assertLess(abs(apart.mean()), most, key)
+            self.assertLess(np.median(abs(apart)), .01, key)
+        np.testing.assert_allclose(gpu[0]["path"], cpu[0]["path"], atol=.5)
+
+    def test_shuffled_nights_lose_the_object(self):
+        order = np.roll(np.arange(16), 5)
+        shuffled = copy(self.match).reorder([np.arange(16), order])
+        found = shuffled.follow(0, dict(score=9., dist=self.fake["dist_au"], path=self.path[:16]), self.normals)
+        self.assertLess(found["other"], 5)
+
+    def test_field_maps_give_back_the_tile(self):
+        rng = np.random.default_rng(4)
+        phi = np.repeat(np.repeat(rng.uniform(1, 9, (2, 30, 40)), 2, 1), 2, 2).astype(np.float32)
+        phi[:, 10:20, 6:12] = 0
+        psi = (rng.uniform(-3.5, 3.5, phi.shape)*np.sqrt(phi)).astype(np.float32)
+        cube = SimpleNamespace(psi=SimpleNamespace(block=lambda r, c: psi[:, r, c]), phi=SimpleNamespace(block=lambda r, c: phi[:, r, c]))
+        with tempfile.TemporaryDirectory() as tmp:
+            maps = M.FieldMaps.create(Path(tmp)/"m", np.arange(2.), (200, 120))
+            maps.save(cube, (20, 100, 10, 70), (160, 100))  # the tile starts at column 40, row 20 of the maps
+            sn, root = maps.sn[:, 20:80, 40:120], maps.root[:, 10:40, 20:60]
+        np.testing.assert_array_equal(sn == 0, phi == 0)
+        seen = phi > 0
+        np.testing.assert_allclose((sn[seen]-128.)/maps.SN_STEPS, (psi/np.sqrt(np.maximum(phi, 1)))[seen], atol=.02)
+        np.testing.assert_allclose(root/maps.ROOT_STEPS, np.sqrt(phi[:, ::2, ::2]), atol=.02)
 
 if __name__ == "__main__":
     unittest.main()

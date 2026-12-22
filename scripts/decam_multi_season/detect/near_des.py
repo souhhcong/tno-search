@@ -244,6 +244,7 @@ class NearDES:
     half_score: float = 4.5  # of a coarse peak, before its tracks are completed on all nights
     halves: tuple = (0, 1)   # which halves of the season start tracks
     peaks: int = 1000        # refined per search
+    least: float = 5.        # of a scan peak, to be refined
 
     single_layer_only = True
     distance_range = (130., 180.)
@@ -264,4 +265,4 @@ class NearDES:
                 **(kwargs | dict(tol=self.spacing, tracks=lambda *args: bank, scan=run)))
 
     def single_season(self, layer, info, *args):
-        return linker._extract_1season_candidates(*detector.stored_order(layer, info), *args, standalone_limit=self.peaks)
+        return linker._extract_1season_candidates(*detector.stored_order(layer, info), *args, min_score_1s=self.least, standalone_limit=self.peaks)
