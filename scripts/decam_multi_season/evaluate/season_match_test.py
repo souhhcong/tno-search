@@ -50,13 +50,17 @@ def load(folder, kind, half):
             ((y, sorted(p.stem for p in (folder/f"peaks_{kind}_{y}").glob("*.json") if in_half(p.stem, half))) for y in S.YEARS)]
 
 
-def follow(jobs, normals):
-    """Follow each (matcher, season, peak)."""
-    for (match, season, peak), o in zip(jobs, season_match_gpu.follow(jobs, normals)):
+def follow(jobs, normals, paths=False):
+    """Follow each (matcher, season, peak), from south to north: the maps are stored by row and may not fit in memory."""
+    order = np.argsort([np.mean([north for _, north in peak["path"]]) for *_, peak in jobs], kind="stable")
+    out = [None]*len(jobs)
+    for i, o in zip(order, season_match_gpu.follow([jobs[i] for i in order], normals)):
+        match, season, peak = jobs[i]
         there = match.seasons[1-season]
-        yield dict(start=season, peak=peak["score"], total=o["total"], other=o["other"], path=o["path"],
-                   steady=o["other"] >= OTHER_FLOOR and M.steady(o["psi"][there], o["phi"][there]),
-                   nights=[int((o["phi"][n] > 0).sum()) for n in match.seasons])
+        out[i] = dict(start=season, peak=peak["score"], total=o["total"], other=o["other"],
+                      steady=o["other"] >= OTHER_FLOOR and M.steady(o["psi"][there], o["phi"][there]),
+                      nights=[int((o["phi"][n] > 0).sum()) for n in match.seasons], **({"path": o["path"]} if paths else {}))
+    return out
 
 
 def brief(o, **more):
@@ -112,7 +116,7 @@ def fake_pairs(field, match, half, folder, rows, normals):
                 jobs.append((match, season, peak))
                 owners.append((out, path))
         results.append(out)
-    for o, (out, path) in zip(follow(jobs, normals), owners):
+    for o, (out, path) in zip(follow(jobs, normals, paths=True), owners):
         out["pairs"].append(brief(o, miss=rms(o["path"], path)))
     return results
 
@@ -142,7 +146,7 @@ def main():
     tic = time.monotonic()
     real = [(s, t, p) for s, tiles in enumerate(clean) for t, z in tiles.items() for p in z["peaks"]]
     sky = [brief(o, tile=t, path=o["path"].round(2).tolist())
-           for o, (_, t, _) in zip(follow([(match, s, p) for s, _, p in real], normals), real)]
+           for o, (_, t, _) in zip(follow([(match, s, p) for s, _, p in real], normals, paths=True), real)]
     seconds["sky"] = time.monotonic()-tic
     tic = time.monotonic()
     fakes = fake_pairs(args.field, matcher(args.maps, "fake", centre), args.half, args.maps, rows, normals)
