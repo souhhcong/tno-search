@@ -69,6 +69,7 @@ class V17Config:
     delta_1s: float = 0.75
     use_1s_wide: bool = False
     dist_pen_1s_near: float = 0.0
+    flux_spread: float = 0.25  # night-to-night brightness change the single-season check allows, as a fraction
     tol_1s_only: float = 1.0
     seed_thr: float = 4.2
     max_seeds: int = 26000
@@ -470,7 +471,7 @@ def _extract_1season_candidates(
             sn = pg / np.sqrt(fg)
             flux = float(pg.sum() / fg.sum())
             resid = sn - flux * np.sqrt(fg)
-            chisq = float(np.sum(resid * resid / (1.0 + 0.25 * 0.25 * flux * flux * fg)))
+            chisq = float(np.sum(resid * resid / (1.0 + (cfg.flux_spread * flux)**2 * fg)))
             if chisq > limits[n_g - 1]:
                 continue
 

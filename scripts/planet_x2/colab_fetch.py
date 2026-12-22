@@ -20,6 +20,7 @@ import argparse
 import base64
 import gzip
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -75,6 +76,19 @@ def chunk_items(items, sizes, limit):
     return groups + ([cur] if cur else [])
 
 
+def number_chunks(chunks):
+    """Name chunk folders <prefix>_<n>, counting in plan order per prefix (s2025_1, s2025_2, ...). Two seasons can
+    start in the same calendar year (May and December 2025); they share the prefix and continue its count, so no two
+    chunks of a field share a folder. A folder already numbered keeps its prefix and is renumbered the same way, so
+    the first season of each year keeps the names it had."""
+    count = {}
+    for c in chunks:
+        prefix = re.sub(r"_\d+$", "", c["folder"])
+        count[prefix] = count.get(prefix, 0) + 1
+        c["folder"] = f"{prefix}_{count[prefix]}"
+    return chunks
+
+
 def build_plan(names=None, bands="grizYV"):
     """bands other than grizYV name their chunk folders s<year><bands>_<n> (s2019V_1), so a later all-band fetch of the
     same season does not take a one-band folder's _done.json as its own."""
@@ -102,11 +116,12 @@ def build_plan(names=None, bands="grizYV"):
             ns = nights[sid == k]
             e = s[s.day.isin(ns)].sort_values(["day", "key"])
             year = pd.Timestamp("2012-01-01") + pd.Timedelta(days=int(ns[0]))
-            for j, grp in enumerate(chunk_items(list(e.key), e.gb.values, CHUNK_GB), 1):
+            for grp in chunk_items(list(e.key), e.gb.values, CHUNK_GB):
                 c = e[e.key.isin(grp)]
                 tag = "" if bands == "grizYV" else bands
-                chunks.append(dict(folder=f"s{year.year}{tag}_{j}", keys=sorted(c.key), nights=int(c.day.nunique()),
+                chunks.append(dict(folder=f"s{year.year}{tag}", keys=sorted(c.key), nights=int(c.day.nunique()),
                                    est_gb=round(float(c.gb.sum()), 2)))
+        number_chunks(chunks)
         fields.append(dict(name=r.name, rank=int(r.rank), ra=float(r.ra), dec=float(r.dec), keep_deg=KEEP_DEG,
                            est_gb=round(sum(c["est_gb"] for c in chunks), 1), chunks=chunks))
     return dict(made=pd.Timestamp.now().isoformat(timespec="seconds"), keep_deg=KEEP_DEG, chunk_gb=CHUNK_GB,

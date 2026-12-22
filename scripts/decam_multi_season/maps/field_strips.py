@@ -9,7 +9,11 @@ Run as a program, this is the map worker of des_strips.engine().
 from __future__ import annotations
 
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
+import hashlib
+import inspect
 import json
+import os
 from pathlib import Path
 import sys
 
@@ -23,6 +27,7 @@ from sky_grid import DIMS, PIX, grid, window
 HALO = 32  # rows and columns: homogenization radius 16, star mask 6, matched filter 8, rounded up
 EDGE = np.linspace(0, 1, 33)
 BLOCK = 512
+DATA = Path(__file__).resolve().parents[3] / "data"
 
 
 def strips(rows, size, halo=HALO):
@@ -75,6 +80,34 @@ def footprint(path, target):
     return (int(x.min()) - 16, int(x.max()) + 17, int(y.min()) - 16, int(y.max()) + 17), seeing
 
 
+def footprints(paths, target, dims):
+    """footprint() of many CCDs. Those of project images are kept on disk: 3,720 took 18 s at every start.
+
+    A file that changed, another grid or an edit to footprint() is measured again.
+    """
+    grid_key = repr((target.to_header_string(relax=True), tuple(dims), inspect.getsource(footprint), inspect.getsource(headers)))
+    store = DATA / "common/footprints" / f"{hashlib.sha256(grid_key.encode()).hexdigest()[:16]}.json"
+    known = json.loads(store.read_text()) if store.is_file() else {}
+
+    def identity(path):
+        real = path.resolve()
+        stat = real.stat()
+        return str(real), [stat.st_size, stat.st_mtime_ns]
+
+    ids = [identity(p) for p in paths]
+    todo = [i for i, (name, stamp) in enumerate(ids) if known.get(name, [None])[0] != stamp]
+    with ThreadPoolExecutor(8) as pool:
+        measured = dict(zip(todo, pool.map(lambda i: footprint(paths[i], target), todo)))
+    out = [measured[i] if i in measured else (tuple(known[name][1]), known[name][2]) for i, (name, _) in enumerate(ids)]
+    new = {ids[i][0]: [ids[i][1], *measured[i]] for i in todo if Path(ids[i][0]).is_relative_to(DATA)}
+    if new:
+        store.parent.mkdir(parents=True, exist_ok=True)
+        part = store.with_suffix(f".{os.getpid()}.part")
+        part.write_text(json.dumps(known | new))
+        part.replace(store)
+    return out
+
+
 def check_inputs(plan):
     for _, _, chips in plan.values():
         for path in chips.values():
@@ -96,8 +129,6 @@ class Layer:
     """
 
     def __init__(self, name, tiles, centre, pad, plan, *, size=None, stored="float32"):
-        from concurrent.futures import ThreadPoolExecutor
-
         self.name, self.centre, self.stored = name, centre, stored
         self.size = DIMS[name] if size is None else size
         self.dims = tuple(int(n) for n in np.array(self.size) + 2 * pad)
@@ -109,8 +140,7 @@ class Layer:
         self.plan = plan
         check_inputs(self.plan)
         jobs = [(key, chip, path) for key, (_, _, chips) in self.plan.items() for chip, path in chips.items()]
-        with ThreadPoolExecutor(8) as pool:
-            found = list(pool.map(lambda j: footprint(j[2], self.target), jobs))
+        found = footprints([path for _, _, path in jobs], self.target, self.dims)
         self.boxes = {(key, chip): box for (key, chip, _), (box, _) in zip(jobs, found)}
         self.seeing = defaultdict(list)
         for (key, chip, _), (_, s) in zip(jobs, found):

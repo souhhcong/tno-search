@@ -156,6 +156,14 @@ class TestModalCcds(unittest.TestCase):
             return "ok"
         self.assertEqual(mc.retrying(network, wait_s=0)(["c4d_150101_000000", "img"]), "ok")
 
+    def test_retries_share_the_whole_file_budget(self):
+        download = mock.Mock(side_effect=[ConnectionResetError(), "ok", ConnectionResetError(), "unexpected"])
+        call = mc.retrying(download, wait_s=0, retry_bytes=150)
+        self.assertEqual(call(["c4d_150101_000000", "img", "a"*32, 100]), "ok")
+        with self.assertRaisesRegex(RuntimeError, "budget exhausted"):
+            call(["c4d_150101_000001", "img", "b"*32, 100])
+        self.assertEqual(download.call_count, 3)
+
     def test_headers_use_the_same_bundle_transport(self):
         job = ["c4d_150101_000000", "hdr", "a"*32, None, []]
         self.assertEqual(mc.mode_of(mc.validate([job])[0]), "header")

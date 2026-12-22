@@ -3,9 +3,11 @@ from pathlib import Path
 import tempfile
 from types import SimpleNamespace
 import unittest
+from unittest import mock
 
 import numpy as np
 
+import field_strips
 from field_strips import HALO, Planes, assemble, copy_rows, map_origin, strips
 from sky_grid import PIX, grid
 from strip_builder import patch
@@ -30,6 +32,37 @@ class Strips(unittest.TestCase):
             self.assertEqual((int(2*half_e/PIX), int(2*half_n/PIX)), (x1-x0, y1-y0))
             middle = grid(centre, dims).all_pix2world([[(x0+x1-1)/2, (y0+y1-1)/2]], 0)
             np.testing.assert_allclose(grid(centre, (1, 1)).all_world2pix(middle, 0)[0]*[-PIX, PIX], [east, north], atol=1e-6)
+
+
+class Footprints(unittest.TestCase):
+    def measure(self, paths, dims=(100, 80)):
+        with mock.patch.object(field_strips, "DATA", self.data), \
+             mock.patch.object(field_strips, "footprint", side_effect=self.footprint) as measured, \
+             mock.patch.object(field_strips.inspect, "getsource", return_value="same code"):
+            found = field_strips.footprints(paths, grid((54.3, -29.1), dims), dims)
+        return found, [c.args[0] for c in measured.call_args_list]
+
+    @staticmethod
+    def footprint(path, target):
+        return (1, 2, 3, path.stat().st_size), 1.1 if path.name == "a" else None
+
+    def test_only_new_or_changed_images_are_measured(self):
+        with tempfile.TemporaryDirectory() as folder:
+            self.data = Path(folder).resolve() / "data"
+            self.data.mkdir()
+            a, b, outside = self.data / "a", self.data / "b", self.data.parent / "outside"
+            for path in (a, b, outside):
+                path.write_text("image")
+            link = self.data.parent / "link"
+            link.symlink_to(a)
+            first, measured = self.measure([a, b, outside])
+            self.assertEqual(first, [((1, 2, 3, 5), 1.1), ((1, 2, 3, 5), None), ((1, 2, 3, 5), None)])
+            self.assertCountEqual(measured, [a, b, outside])
+            self.assertEqual(self.measure([link, b]), (first[:2], []))
+            self.assertEqual(self.measure([outside])[1], [outside])
+            b.write_text("changed image")
+            self.assertEqual(self.measure([b, a]), ([((1, 2, 3, 13), None), first[0]], [b]))
+            self.assertEqual(self.measure([a], dims=(100, 90))[1], [a])
 
 
 class Patch(unittest.TestCase):

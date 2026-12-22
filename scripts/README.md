@@ -76,6 +76,7 @@ The offline command checks the release and file hashes, excludes positions withi
 | `detect/` | nightly maps to candidates | `detector.py` holds the live settings (`THREE`), `linker.py` the search they steer |
 | `verify/` | check leads | `triage.py`, then `confirm.py`. Nothing is a detection before that |
 | `evaluate/` | measure the detector | `bench_run.py` compares two detectors |
+| `evaluate/` | compare near DES stamp filters | [near_stamps.py](decam_multi_season/evaluate/near_stamps.py) builds examples, [near_verifier.py](decam_multi_season/evaluate/near_verifier.py) fits and scores them with [stamp_cnn.py](decam_multi_season/evaluate/stamp_cnn.py) |
 
 ### DES at 130–180 AU
 
@@ -112,6 +113,55 @@ gets individual calibration instead. Its scores and area are excluded from the p
 reruns include their initial sample in elapsed time and report its count separately in `pilot_controls_run`.
 The 5 per square degree target applies to the pooled area. Rates can vary between tiles.
 Keep the default individual mode for comparisons and use `--full-controls` to audit a tile.
+
+### Local CNN experiment at 130–180 AU
+
+The [experiment plan](../docs/near-cnn-plan.md) uses a single centre row of C1 and C3 for fitting, C2 for calibration and E1 for evaluation. This is an offline comparison. The search and independent verification do not load a model.
+
+The local inputs are `work/near-cnn/{c1,c3,c2,e1}.json`. Each JSON contains `field`, the full field's `rows` (tile, field, ra, dec, seasons), and `plans`, the two eight-night `field_strips.Layer` plans in order. Each plan maps exposure keys to [image metadata, mask metadata, chip-to-local-image-path map]. The original local export used `work/near-cnn/manifest.py` and the near-field runner. Each output field directory has its own manifest copy. The examples contain detector-selected 49×49 nightly maps and injection indices, with −1 reserved for shuffles. Keep all of them under ignored local storage.
+
+On a Metal Mac with the project environment, use a new model directory for each fit. The example below reuses completed stamp files. Use a fresh examples directory with new manifests if inputs or collection settings change.
+
+```sh
+root=work/near-cnn
+bench=scripts/decam_multi_season/evaluate
+uv pip install --python .venv/bin/python --target "$root/packages" mlx==0.33.0
+for field in c1 c3 c2 e1; do
+    V10_DEVICE=metal .venv/bin/python -B "$bench/near_stamps.py" "$root" "$field" || break
+done
+for stage in fit calibrate evaluate; do
+    PYTHONPATH="$root/packages" .venv/bin/python -B "$bench/near_verifier.py" "$stage" "$root" "$root/model" || break
+done
+PYTHONPATH="$root/packages" .venv/bin/python -B "$bench/near_verifier.py" rank work/near-field/c1/field "$root/model" > "$root/c1_scores.json"
+```
+
+The network samples every other pixel, including the centre. It sees signal-to-noise and relative weight in each night and in the stack. Shared filters with mean and max pooling over nights hide the shuffle order. The combined network also sees the seven physical measurements used for logistic regression. Training balances positive and negative examples within 0.1-wide detector score bins.
+
+`report.json` gives the C2-calibrated results on E1. Its `descriptive_roc` compares rankings at equal E1 retention and supplies no operating thresholds. The `rank` command reads `verify_clean.json` and its matching `verify/*.npz` files, then prints raw scores in descending CNN order. These scores are for inspection only. A high score has no interpretation as a discovery probability.
+
+#### Peak normalization
+
+The [paired comparison](../docs/near-peak-plan.md) reuses the centre rows of C1, C3 and C2 and evaluates on separate E1 rows in `e1_peak_test`. With the same `root`, `bench` and MLX environment as above, run these steps once in order.
+
+```sh
+V10_DEVICE=metal .venv/bin/python -B "$bench/near_stamps.py" "$root" e1 --peak-test
+PYTHONPATH="$root/packages" .venv/bin/python -B "$bench/peak_comparison.py" fit "$root" "$root/peak-models"
+PYTHONPATH="$root/packages" .venv/bin/python -B "$bench/peak_comparison.py" evaluate "$root" "$root/peak-models"
+```
+
+For each training seed, `peak_comparison.py` pairs `original.safetensors` with `near_verifier.images(stamps)` and `scaled.safetensors` with `images(stamps, normalize_peak=True)`. The latter rescales all nights and the stack together before clipping. The relative weights stay unchanged. In `peak-models/report.json`, positive paired differences favour peak scaling. Each model uses its own C2 thresholds. The original ranking command and live verifier are unchanged.
+
+#### Dual-input CNN
+
+The [dual-input comparison](../docs/near-dual-plan.md) trains both baselines and a third network using the original signal, relative weight and peak-scaled signal, in that order. It tests on separate E1 rows −02 and −03. Use the same environment and examples folder as above.
+
+```sh
+V10_DEVICE=metal .venv/bin/python -B "$bench/near_stamps.py" "$root" e1 --dual-test
+PYTHONPATH="$root/packages" .venv/bin/python -B "$bench/peak_comparison.py" fit "$root" "$root/dual-models" --dual
+PYTHONPATH="$root/packages" .venv/bin/python -B "$bench/peak_comparison.py" evaluate "$root" "$root/dual-models" --dual
+```
+
+In `dual-models/report.json`, `descriptive_roc` reports strong recovery and shuffled rejection at equal faint retention on E1. The `methods` and `dual_vs` entries instead use thresholds fixed on C2. Positive differences under `dual_vs` favour the dual model. The three seeds use the same test tiles.
 
 ### Standard multi-season search
 

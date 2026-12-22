@@ -7,6 +7,7 @@ import json
 import sys
 import tarfile
 import tempfile
+import threading
 import time
 import shutil
 import unittest
@@ -395,6 +396,110 @@ class Run(unittest.TestCase):
         done = json.loads(files[f"_manifests/{raw}/_done.json"])
         self.assertEqual((done["bundles"], done["retries"]), (tars, 0))
 
+    def _two_chunk_plan(self):
+        keys = ["c4d_150101_010101", "c4d_150301_010101"]
+        images, masks = [], []
+        for i, k in enumerate(keys):
+            for kind, rows in (("ooi", images), ("ood", masks)):
+                data = exposure([("S1", 0.01 * i + (0.001 if kind == "ood" else 0), 0.0)], checksum=True)
+                FakeSession.blobs[hashlib.md5(data).hexdigest()] = data
+                rows.append(dict(archive_filename=f"/x/{k}_{kind}_VR_v1.fits.fz", md5sum=hashlib.md5(data).hexdigest()))
+        plan = dict(fields=[dict(name="fX", ra=200.0, dec=-10.0, keep_deg=1.28, chunks=[
+            dict(folder="s2015_1", keys=keys[:1], est_gb=0.001), dict(folder="s2015_2", keys=keys[1:], est_gb=0.001)])])
+        return plan, images, masks
+
+    def test_next_chunk_downloads_while_the_last_uploads(self):
+        plan, images, masks = self._two_chunk_plan()
+        real_fetch, before_done = W.retrieve_ccds, []
+        done1 = "_manifests/planet_x2/fields/fX/raw/s2015_1/_done.json"
+
+        class SlowDrive(FakeDrive):
+            def upload(self, local, path):
+                time.sleep(0.5)
+                return super().upload(local, path)
+
+        def fetch(*a, **k):
+            before_done.append(done1 in drive.files)
+            return real_fetch(*a, **k)
+        drive = SlowDrive()
+        with tempfile.TemporaryDirectory() as d, \
+                mock.patch.object(W, "find", lambda s, prod, *a: images if prod == "image" else masks), \
+                mock.patch("requests.Session", FakeSession), mock.patch.object(W, "retrieve_ccds", fetch):
+            W.run(plan, ["fX"], drive, None, work=d, min_free_gb=0, whole_sep=None)
+            self.assertEqual(sorted(p.name for p in Path(d).rglob("*") if p.is_file()), [])
+        self.assertEqual(len(before_done), 4)                 # image + mask of each chunk
+        self.assertFalse(any(before_done[2:]))                # chunk 2 fetched before chunk 1 had finished uploading
+        for folder in ("s2015_1", "s2015_2"):
+            self.assertIn(f"_manifests/planet_x2/fields/fX/raw/{folder}/_done.json", drive.files)
+
+    def test_centred_images_and_masks_come_whole_with_the_same_bundles(self):
+        plan, images, masks = self._two_chunk_plan()
+        calls = []
+        real = {n: getattr(W, n) for n in ("retrieve", "retrieve_ccds")}
+
+        def spy(name):
+            def call(session, md5, *a, **k):
+                calls.append((name, md5))
+                return real[name](session, md5, *a, **k)
+            return call
+        out = {}
+        for mode, centre in (("per_ccd", None), ("whole", (200.0, -10.0)), ("far", (200.0, -8.5))):
+            imgs = [dict(r, ra_center=centre[0], dec_center=centre[1]) if centre else r for r in images]
+            drive, calls[:] = FakeDrive(), []
+            with tempfile.TemporaryDirectory() as d, \
+                    mock.patch.object(W, "find", lambda s, prod, *a, i=imgs: i if prod == "image" else masks), \
+                    mock.patch("requests.Session", FakeSession), \
+                    mock.patch.object(W, "retrieve", spy("retrieve")), mock.patch.object(W, "retrieve_ccds", spy("retrieve_ccds")):
+                W.run(plan, ["fX"], drive, None, work=d, min_free_gb=0, whole_sep=W.WHOLE_SEP)
+            used = {md5: name for name, md5 in calls}
+            out[mode] = {k: {m.name: t.extractfile(m).read() for m in t}                    # tar headers hold mtimes
+                         for k, v in drive.files.items() if k.endswith(".tar")
+                         for t in [tarfile.open(fileobj=io.BytesIO(v))]}
+            self.assertEqual({used[m["md5sum"]] for m in masks}, {"retrieve"})                  # masks always whole
+            want = "retrieve" if mode == "whole" else "retrieve_ccds"
+            self.assertEqual({used[r["md5sum"]] for r in images}, {want})
+        self.assertEqual(out["whole"], out["per_ccd"])                                           # same bytes on Drive
+        self.assertEqual(out["far"], out["per_ccd"])
+
+    def test_upload_failure_stops_the_run(self):
+        plan, images, masks = self._two_chunk_plan()
+
+        class BadDrive(FakeDrive):
+            def upload(self, local, path):
+                raise RuntimeError("quota")
+        drive = BadDrive()
+        with tempfile.TemporaryDirectory() as d, \
+                mock.patch.object(W, "find", lambda s, prod, *a: images if prod == "image" else masks), \
+                mock.patch("requests.Session", FakeSession):
+            with self.assertRaisesRegex(RuntimeError, "quota"):
+                W.run(plan, ["fX"], drive, None, work=d, min_free_gb=0)
+        self.assertFalse([k for k in drive.files if k.endswith("_done.json")])
+
+    def test_download_failure_lets_the_upload_in_flight_finish(self):
+        plan, images, masks = self._two_chunk_plan()
+        real_fetch, calls = W.retrieve_ccds, [0]
+
+        class SlowDrive(FakeDrive):
+            def upload(self, local, path):
+                time.sleep(0.3)
+                return super().upload(local, path)
+
+        def fetch(*a, **k):
+            calls[0] += 1
+            if calls[0] > 2:                                  # image + mask of chunk 1 succeed, chunk 2 breaks
+                raise OSError("archive gone")
+            return real_fetch(*a, **k)
+        drive = SlowDrive()
+        with tempfile.TemporaryDirectory() as d, \
+                mock.patch.object(W, "find", lambda s, prod, *a: images if prod == "image" else masks), \
+                mock.patch("requests.Session", FakeSession), mock.patch.object(W, "retrieve_ccds", fetch):
+            with self.assertRaisesRegex(OSError, "archive gone"):
+                W.run(plan, ["fX"], drive, None, work=d, min_free_gb=0, whole_sep=None)
+        raw = "_manifests/planet_x2/fields/fX/raw"
+        self.assertIn(f"{raw}/s2015_1/_done.json", drive.files)          # finished despite the later failure
+        self.assertIn(f"{raw}/s2015_1/S1.tar.json", drive.files)
+        self.assertNotIn(f"{raw}/s2015_2/_done.json", drive.files)
+
     def test_a_ccd_whose_mask_fails_is_dropped_with_its_image(self):
         key = "c4d_150101_010101"
         ccds = [("S1", 0.0, 0.0), ("S2", 0.1, 0.0), ("S3", 0.2, 0.0)]
@@ -427,7 +532,7 @@ class Run(unittest.TestCase):
 
         def done(folder, damaged, **extra):
             drive.files[f"{raw}/{folder}/_done.json"] = json.dumps(dict(damaged=damaged, **extra)).encode()
-        done("s2014_1", ["b", "d"])
+        done("s2014_1", ["d"], unreachable=["b"])                              # unreachable ones are redone too
         done("s2014_2", [])
         done("s2015_1", ["g"])
         self.assertEqual(W.repair_plan(plan, ["fX"], drive)["fields"], [])          # s2016_1 is not done yet
@@ -511,6 +616,18 @@ class Plan(unittest.TestCase):
 
     def test_chunks_keep_order_and_limit(self):
         self.assertEqual(CF.chunk_items("abcde", [5, 5, 12, 1, 1], 10), [["a", "b"], ["c"], ["d", "e"]])
+
+    def test_seasons_starting_in_one_year_get_distinct_folders(self):
+        chunks = [dict(folder=f) for f in ("s2025", "s2025", "s2024", "s2025", "s2019V")]  # May (2 chunks), ..., Dec 2025
+        self.assertEqual([c["folder"] for c in CF.number_chunks(chunks)],
+                         ["s2025_1", "s2025_2", "s2024_1", "s2025_3", "s2019V_1"])
+        old = [dict(folder=f) for f in ("s2025_1", "s2025_2", "s2025_1")]                 # a plan made before the fix
+        self.assertEqual([c["folder"] for c in CF.number_chunks(old)], ["s2025_1", "s2025_2", "s2025_3"])
+
+    def test_worker_refuses_repeated_folders(self):
+        plan = dict(fields=[dict(name="fX", chunks=[dict(folder="s2025_1"), dict(folder="s2025_1")])])
+        with self.assertRaisesRegex(ValueError, "repeat"):
+            list(W.chunks(plan, ["fX"]))
 
     def test_notebook_holds_sources_and_plan(self):
         plan = dict(made="now", fields=[dict(name="f217-01", rank=2, ra=213.8, dec=-15.0, keep_deg=1.28, est_gb=1.0,

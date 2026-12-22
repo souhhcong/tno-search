@@ -40,7 +40,12 @@ ROOT_FOLDER = "tno-search"            # the folder the Mac's rclone remote tnodr
 MANIFESTS = "_manifests"
 CCD_HALF_DIAG = 0.17                  # deg, half the diagonal of a 2k x 4k DECam CCD
 NAME = re.compile(r"^c4d_\d{6}_\d{6}(?:_([NS]\d+))?_(?:img|dqm)\.fits$")   # as drive_bundles.NAME
-FIELDS = ["md5sum", "archive_filename", "ifilter", "exposure", "dateobs_center", "caldat"]
+FIELDS = ["md5sum", "archive_filename", "ifilter", "exposure", "dateobs_center", "caldat", "ra_center", "dec_center"]
+# An image centred within WHOLE_SEP of the field keeps most of its CCDs. Measured on Colab (21 December 2026):
+# ?hdus= sends about 0.7-1 MB/s per request after a 15-30 s header lookup (61 CCDs took 464 s), a whole file
+# 1.2-1.7 MB/s per stream. Whole wins above roughly half the CCDs, which a 2.2 deg wide exposure reaches inside
+# about 1.3 deg of a field kept to 1.45 deg. stream_keep still keeps only the CCDs near(), so this sets speed only.
+WHOLE_SEP = 1.2
 
 
 class Damaged(ValueError):
@@ -564,6 +569,10 @@ def chunks(plan, names, folders=None):
     """folders: {field: [folder, ...]} to fetch only those chunks, e.g. the season holding a search window."""
     fields = {f["name"]: f for f in plan["fields"]}
     for n in names:
+        seen = [c["folder"] for c in fields[n]["chunks"]]
+        if len(seen) != len(set(seen)):            # two chunks in one folder would overwrite each other
+            raise ValueError(f"{n}: chunk folders repeat: {sorted({x for x in seen if seen.count(x) > 1})}")
+    for n in names:
         f = fields[n]
         for c in f["chunks"]:
             if folders is not None and c["folder"] not in folders.get(n, ()):
@@ -579,8 +588,8 @@ def summary(plan, names):
 
 
 def repair_plan(plan, names, drive):
-    """A plan that refetches the exposures that earlier runs listed as damaged, under the DATASUM rule of
-    stream_keep. Fields with a chunk not yet done are left out.
+    """A plan that refetches the exposures that earlier runs listed as damaged (under the DATASUM rule of
+    stream_keep) or unreachable (the archive often serves them on a later night). Fields with a chunk not yet done are left out.
 
     Each repaired chunk gets a new folder <season>_<j>, numbered after the plan's own chunks of that season in plan
     order, so the bundles already on Drive stay as they are, and a repair that was cut off is redone in the same
@@ -599,27 +608,34 @@ def repair_plan(plan, names, drive):
         chunks = []
         for c in f["chunks"]:
             done = drive.read_json(f"{raw}/{c['folder']}/_done.json")
-            if not done["damaged"]:
+            redo = sorted(set(done["damaged"]) | set(done.get("unreachable", [])))
+            if not redo:
                 continue
             season = c["folder"].rsplit("_", 1)[0]
             last[season] += 1
             folder = f"{season}_{last[season]}"
             if drive.exists(f"{raw}/{folder}/_done.json"):
                 continue
-            chunks.append(dict(folder=folder, keys=sorted(done["damaged"]), repairs=c["folder"],
-                               est_gb=c["est_gb"] * len(done["damaged"]) / len(c["keys"])))
+            chunks.append(dict(folder=folder, keys=redo, repairs=c["folder"],
+                               est_gb=c["est_gb"] * len(redo) / len(c["keys"])))
         if chunks:
             fields.append(dict(f, chunks=chunks))
     return dict(plan, fields=fields)
 
 
 def run(plan, names, drive, session, work="/content/work", max_gb=60, daily_gb=700, workers=4, uploads=1,
-        min_free_gb=15, folders=None, per_ccd=True):
+        min_free_gb=15, folders=None, per_ccd=True, whole_sep=None):
     """Fetch the chunks of the named fields until done or until max_gb (this run) would be passed.
     session is used for archive queries; each download thread opens its own. workers downloads run at once;
     uploads bundles go to Drive at once when the Drive allows it (MountedDrive), else one at a time.
     folders limits the run to some chunks (see chunks). per_ccd fetches only the kept CCDs (retrieve_ccds);
-    per_ccd=False streams whole files and checks their MD5 (retrieve)."""
+    per_ccd=False streams whole files and checks their MD5 (retrieve). With per_ccd and whole_sep set (e.g.
+    WHOLE_SEP), an image centred within whole_sep deg of the field and every mask come whole instead; on
+    21 December 2026 that was no faster than per CCD head to head (docs/data.md), so the default is per CCD.
+
+    Pipelined: while one chunk is bundled and uploaded in the background, the next chunk downloads. At most one
+    chunk waits for upload, so the disk holds at most two chunks. An upload failure stops the run before the next
+    chunk starts; a download failure waits for the upload in flight, so no half-written manifest is left behind."""
     import requests
     local_session = threading.local()
 
@@ -631,65 +647,31 @@ def run(plan, names, drive, session, work="/content/work", max_gb=60, daily_gb=7
     work = Path(work)
     found = {}
     start = time.time()
-    fetch = retrieve_ccds if per_ccd else retrieve
-    for f, c, rel_dir in chunks(plan, names, folders):
-        man_dir = f"{MANIFESTS}/{rel_dir.removeprefix('data/')}"
-        if drive.exists(f"{man_dir}/_done.json"):
-            print(f"{f['name']} {c['folder']}: already on Drive")
-            continue
-        if (drive.sent + c["est_gb"] * 1e9) / 1e9 > min(max_gb, daily_gb):
-            print(f"stopping: the next chunk (~{c['est_gb']:.0f} GB) would pass this run's limit")
-            return
-        if f["name"] not in found:
-            half = f["keep_deg"] + 1.2
-            found[f["name"]] = [find(session, p, f["ra"], f["dec"], half) for p in ("image", "dqmask")]
-        pairs, gone, nomask = choose(*found[f["name"]], c["keys"])
-        local = work / rel_dir
-        shutil.rmtree(local, ignore_errors=True)
-        local.mkdir(parents=True)
-        keep = near(f["ra"], f["dec"], f["keep_deg"])
-        damaged, unreachable, partial, ccds = [], [], {}, {}
 
-        def one(item):
-            """Returns (key, CCDs saved with both image and mask, checksum reports or None, error or None)."""
-            key, (img, dqm) = item
-            if shutil.disk_usage(work).free < min_free_gb * 1e9:
-                raise RuntimeError("Colab disk is nearly full")
-            try:
-                reports = {}
-                names_, reports["img"] = fetch(thread_session(), img["md5sum"], keep,
-                                                  lambda e: local / f"{key}_{e}_img.fits")
-                if names_:
-                    masked, reports["dqm"] = fetch(thread_session(), dqm["md5sum"],
-                                                      lambda e, h, s=set(names_): e in s,
-                                                      lambda e: local / f"{key}_{e}_dqm.fits")
-                    for e in set(names_) - set(masked):       # a CCD is kept only with its mask
-                        (local / f"{key}_{e}_img.fits").unlink()
-                    names_ = [e for e in names_ if e in set(masked)]
-                return key, names_, {k: v for k, v in reports.items() if v} or None, None
-            except (Damaged, Unreachable) as bad:
-                for p in local.glob(f"{key}_*"):
-                    p.unlink()
-                return key, [], None, bad
+    def fetch_for(record, f):
+        """retrieve (whole file, MD5) or retrieve_ccds (?hdus=) for one archive record of field f."""
+        if not per_ccd:
+            return retrieve
+        if whole_sep is None:
+            return retrieve_ccds
+        ra, dec = record.get("ra_center"), record.get("dec_center")
+        if "_ood_" in record["archive_filename"]:
+            return retrieve
+        if ra is not None and dec is not None and separation(ra, dec, f["ra"], f["dec"]) <= whole_sep:
+            return retrieve
+        return retrieve_ccds
+    n_up = uploads if getattr(drive, "PARALLEL", False) else 1
+    finisher = cf.ThreadPoolExecutor(1)       # bundles and uploads one chunk while the next downloads
+    pending = None                            # (future, est bytes) of the chunk being uploaded
 
-        t0, r0 = time.time(), len(RETRIES)
-        ex = cf.ThreadPoolExecutor(workers)
-        try:
-            for n, (key, names_, report, err) in enumerate(ex.map(one, sorted(pairs.items())), 1):
-                ccds[key] = names_
-                if report:
-                    partial[key] = report
-                if err:
-                    (damaged if isinstance(err, Damaged) else unreachable).append(key)
-                if n % 20 == 0 or n == len(pairs):
-                    gb = kept_bytes(local) / 1e9
-                    print(f"  {f['name']} {c['folder']}: {n}/{len(pairs)} exposures, {gb:.1f} GB kept, "
-                          f"{(time.time() - t0) / 60:.0f} min", flush=True)
-        except BaseException:
-            ex.shutdown(wait=False, cancel_futures=True)      # stop at the first failure, not after every download
-            raise
-        ex.shutdown()
-        retries, t1 = len(RETRIES) - r0, time.time()
+    def wait_pending():
+        nonlocal pending
+        if pending is not None:
+            fut, pending = pending[0], None
+            fut.result()
+
+    def finish(f, c, rel_dir, man_dir, local, ccds, damaged, unreachable, partial, gone, nomask, retries):
+        t1 = time.time()
 
         def put(path, tar_path, man):
             resp = drive.upload(tar_path, path)
@@ -699,16 +681,15 @@ def run(plan, names, drive, session, work="/content/work", max_gb=60, daily_gb=7
             tar_path.unlink()
             return path, man["bytes"]
 
-        tars, pending = {}, set()
-        n_up = uploads if getattr(drive, "PARALLEL", False) else 1
+        tars, inflight = {}, set()
         up = cf.ThreadPoolExecutor(n_up)
         try:
             for item in bundles(local, rel_dir, work / "tars" / rel_dir):
-                pending.add(up.submit(put, *item))
-                if len(pending) >= n_up:                       # at most this many tars on local disk
-                    done, pending = cf.wait(pending, return_when=cf.FIRST_COMPLETED)
+                inflight.add(up.submit(put, *item))
+                if len(inflight) >= n_up:                      # at most this many tars on local disk
+                    done, inflight = cf.wait(inflight, return_when=cf.FIRST_COMPLETED)
                     tars.update(d.result() for d in done)
-            tars.update(d.result() for d in cf.as_completed(pending))
+            tars.update(d.result() for d in cf.as_completed(inflight))
         except BaseException:
             up.shutdown(wait=True, cancel_futures=True)        # a half-written manifest must not be left behind
             raise
@@ -727,4 +708,78 @@ def run(plan, names, drive, session, work="/content/work", max_gb=60, daily_gb=7
               f"by DATASUM, {len(unreachable)} unreachable, "
               f"{retries} retried downloads, {len(gone)} gone, {len(nomask)} without mask. "
               f"Run total {drive.sent / 1e9:.1f} GB in {(time.time() - start) / 3600:.1f} h", flush=True)
-    print("all requested chunks are on Drive")
+
+    stopped = False
+    try:
+        for f, c, rel_dir in chunks(plan, names, folders):
+            man_dir = f"{MANIFESTS}/{rel_dir.removeprefix('data/')}"
+            if drive.exists(f"{man_dir}/_done.json"):
+                print(f"{f['name']} {c['folder']}: already on Drive")
+                continue
+            if pending is not None and pending[0].done():
+                wait_pending()                                 # surface an upload failure before more downloads
+            queued = pending[1] if pending is not None else 0
+            if (drive.sent + queued + c["est_gb"] * 1e9) / 1e9 > min(max_gb, daily_gb):
+                print(f"stopping: the next chunk (~{c['est_gb']:.0f} GB) would pass this run's limit")
+                stopped = True
+                break
+            if f["name"] not in found:
+                half = f["keep_deg"] + 1.2
+                found[f["name"]] = [find(session, p, f["ra"], f["dec"], half) for p in ("image", "dqmask")]
+            pairs, gone, nomask = choose(*found[f["name"]], c["keys"])
+            local = work / rel_dir
+            shutil.rmtree(local, ignore_errors=True)
+            local.mkdir(parents=True)
+            keep = near(f["ra"], f["dec"], f["keep_deg"])
+            damaged, unreachable, partial, ccds = [], [], {}, {}
+
+            def one(item, local=local, keep=keep, f=f):
+                """Returns (key, CCDs saved with both image and mask, checksum reports or None, error or None)."""
+                key, (img, dqm) = item
+                if shutil.disk_usage(work).free < min_free_gb * 1e9:
+                    raise RuntimeError("Colab disk is nearly full")
+                try:
+                    reports = {}
+                    names_, reports["img"] = fetch_for(img, f)(thread_session(), img["md5sum"], keep,
+                                                      lambda e: local / f"{key}_{e}_img.fits")
+                    if names_:
+                        masked, reports["dqm"] = fetch_for(dqm, f)(thread_session(), dqm["md5sum"],
+                                                          lambda e, h, s=set(names_): e in s,
+                                                          lambda e: local / f"{key}_{e}_dqm.fits")
+                        for e in set(names_) - set(masked):       # a CCD is kept only with its mask
+                            (local / f"{key}_{e}_img.fits").unlink()
+                        names_ = [e for e in names_ if e in set(masked)]
+                    return key, names_, {k: v for k, v in reports.items() if v} or None, None
+                except (Damaged, Unreachable) as bad:
+                    for p in local.glob(f"{key}_*"):
+                        p.unlink()
+                    return key, [], None, bad
+
+            t0, r0 = time.time(), len(RETRIES)
+            ex = cf.ThreadPoolExecutor(workers)
+            try:
+                for n, (key, names_, report, err) in enumerate(ex.map(one, sorted(pairs.items())), 1):
+                    ccds[key] = names_
+                    if report:
+                        partial[key] = report
+                    if err:
+                        (damaged if isinstance(err, Damaged) else unreachable).append(key)
+                    if n % 20 == 0 or n == len(pairs):
+                        gb = kept_bytes(local) / 1e9
+                        print(f"  {f['name']} {c['folder']}: {n}/{len(pairs)} exposures, {gb:.1f} GB kept, "
+                              f"{(time.time() - t0) / 60:.0f} min", flush=True)
+            except BaseException:
+                ex.shutdown(wait=False, cancel_futures=True)  # stop at the first failure, not after every download
+                raise
+            ex.shutdown()
+            retries = len(RETRIES) - r0
+            wait_pending()                                     # at most one chunk waits for upload
+            pending = (finisher.submit(finish, f, c, rel_dir, man_dir, local, ccds, damaged, unreachable, partial,
+                                       gone, nomask, retries), c["est_gb"] * 1e9)
+        wait_pending()
+    finally:
+        if pending is not None:
+            cf.wait([pending[0]])                              # let the upload in flight finish its manifests
+        finisher.shutdown(wait=True)
+    if not stopped:
+        print("all requested chunks are on Drive")

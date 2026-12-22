@@ -2,7 +2,7 @@
 
 Docs: [README](README.md) · [Status](docs/status.md) · [Live scripts](scripts/README.md) · [Rubin](docs/rubin.md) · [Experiments](docs/experiments.md) · [Image cache](docs/data.md)
 
-Use `.venv/bin/python -B` (quick tests: `.venv/bin/python -B scripts/check.py`). You have broad autonomy across both DECam and Rubin work to choose methods, tools, and workflows; older frozen protocols (such as `docs/experiments.md` or `scripts/rubin/plans/survey_3.md`) are optional references, not mandatory gates.
+Use `.venv/bin/python -B` (quick tests: `.venv/bin/python -B scripts/check.py`). You have broad autonomy across both DECam and Rubin work to choose methods, tools, and workflows; older frozen protocols (such as `docs/experiments.md` or `scripts/rubin/plans/survey_3.md`) are optional references when choosing a method, not mandatory gates. Never edit a frozen plan or change its pass criteria after seeing results; a new method gets a new plan and fresh data.
 
 - **Verify any claimed detection (DECam and Rubin):** treat every detection or linked tracklet as an unverified lead until independently confirmed — crossmatch against known objects (MPC/Horizons/SkyBoT/Fink), check for false positives (cutouts/residuals/artifacts for DECam; bound-orbit fit, astrometric/photometric consistency, and chance-link or static-source checks for Rubin alerts), and confirm on independent images or epochs (e.g., archival DECam/PS1 pixels or independent Rubin nights), reporting negative or inconclusive checks honestly.
 - **Hard boundaries:** E2 is sealed (never download, open, or search it); keep `candidate_a`, cutouts, unpublished Rubin leads (`data/rubin/`), `scripts/outreach/`, and `.env`/Fink credentials local; ask before pushing, uploading, or contacting anyone.

@@ -42,14 +42,11 @@ sys.path.insert(0, str(next(p for p in Path(__file__).resolve().parents if p.nam
 import codepaths  # noqa: E402
 
 codepaths.add()
-from drive_bundles import NAME, PRIVATE, bundle_key, digest, new_path
+from drive_bundles import NAME, PRIVATE, READ_REMOTE, bundle_key, digest, new_path
 
 ROOT = Path(__file__).resolve().parents[2]
 FLOOR = 24_000_000_000  # stay above the 20 GB rule and the 22-24 GB checks in the search code
 READ_ONLY = ("lsjson", "copyto")  # the only rclone commands used, always with Drive as the source
-# Reads go through a drive.readonly login: it also sees the bundles Colab wrote, which drive_bundles.REMOTE's
-# drive.file login (used for uploads in drive_bundles.py) cannot.
-READ_REMOTE = "tnodrive_ro:tno-search"
 # Bundles fetched at once. On 16 December one bundle came at 22 MB/s; 4 at once reached the 40-45 MB/s
 # ceiling of this Mac and Drive, and 8 or 16 were no faster (docs/data.md).
 PARALLEL = 4

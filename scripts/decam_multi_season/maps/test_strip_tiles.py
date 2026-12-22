@@ -93,6 +93,18 @@ class StripTiles(unittest.TestCase):
         layer, _, _ = self.tile("high")
         np.testing.assert_allclose(layer.mjd, np.concatenate(NIGHTS) + .8)
 
+    def test_a_night_missing_under_a_tile_is_empty(self):
+        with tempfile.TemporaryDirectory() as folder:
+            psi, phi = sky()
+            psi[4], phi[4] = 0, 0
+            masks = strip_tiles.StripMasks(field_layers(), CFG)
+            active = strips(psi, phi, folder)
+            masks.update(active, HEIGHT)
+            layer = masks.tile("high", active, lambda mjd: np.full(len(mjd), 2))
+            np.testing.assert_allclose(layer.mjd, np.concatenate(NIGHTS) + .8)
+            self.assertFalse(layer.phi[:, :, :][4].any())
+            self.assertTrue(layer.phi[:, :, :][5].any())
+
     def test_a_strip_waits_for_the_next(self):
         masks = strip_tiles.StripMasks(field_layers(), CFG)
         masks.update([live[:3] for live in self.active], HEIGHT)

@@ -1,3 +1,4 @@
+import json
 import sys
 import tarfile
 import tempfile
@@ -60,6 +61,54 @@ class Bundles(unittest.TestCase):
             self.assertEqual(d.new_path("data/runs/x3/raw/a.fits"), "data/common/runs/x3/raw/a.fits")
             self.assertEqual(d.old_path("data/common/runs_2/a"), "data/common/runs_2/a")
             self.assertEqual(d.new_path("data/runs_2/a"), "data/runs_2/a")
+
+
+    def test_new_files_join_the_bundle_and_old_ones_stay(self):
+        old, new = (f"data/a/c4d_{day}_014119_S12_img.fits" for day in ("170930", "150930"))
+        (self.tmp / "data/a").mkdir(parents=True)
+        for rel in (old, new):
+            (self.tmp / rel).write_bytes(rel.encode() * 100)
+        tar = self.tmp / "out/S12.tar"
+        before = d.build(self.tmp, [old], tar)
+        (self.tmp / old).unlink()  # evicted from the Mac: only Drive's bundle has it
+        with mock.patch.object(d, "MANIFESTS", self.tmp / "m"):
+            (self.tmp / "m/a").mkdir(parents=True)
+            (self.tmp / "m/a/S12.tar.json").write_text(json.dumps(before))
+            self.assertEqual(d.new_files(d.find_bundles(self.tmp)), {"a/S12.tar": [new]})
+        after = d.add_to_bundle(self.tmp, [new], before, tar)
+        self.assertEqual(set(after["files"]), {old, new})
+        self.assertEqual(after["files"][old], before["files"][old])
+        with self.assertRaisesRegex(RuntimeError, "differs from its manifest"):
+            d.add_to_bundle(self.tmp, [new], before, tar)
+
+
+def item(path, id="", folder=True):
+    return {"Path": path, "ID": id, "IsDir": folder}
+
+
+class Destinations(unittest.TestCase):
+    """The upload login cannot see Colab's folders, so a plain path would make a second planet_x2."""
+    drive = d.by_path([item("planet_x2", "colab"), item("planet_x2/fields", "fields"), item("planet_x2/x.tar", "x", False)])
+
+    def test_uploads_go_into_the_existing_folder_by_id(self):
+        self.assertEqual(d.destination("planet_x2/fields/f1/raw", self.drive), "tnodrive,root_folder_id=fields:f1/raw")
+        self.assertEqual(d.destination("planet_x2/fields", self.drive), "tnodrive,root_folder_id=fields:")
+        self.assertEqual(d.destination("planet_x2_b/raw", self.drive), "tnodrive:tno-search/planet_x2_b/raw")
+
+    def test_two_folders_with_one_name_stop_the_upload(self):
+        with self.assertRaisesRegex(RuntimeError, "share the path planet_x2"):
+            d.by_path([item("planet_x2", "a"), item("planet_x2", "b")])
+
+    def test_a_file_colab_made_is_never_duplicated(self):
+        with mock.patch.object(d, "rclone", return_value="") as rclone:
+            with self.assertRaisesRegex(RuntimeError, "cannot replace"):
+                d.send(Path("/none"), ["planet_x2/x.tar"], self.drive)
+        self.assertEqual([c.args[0] for c in rclone.call_args_list], ["lsf"])
+
+    def test_private_folders_are_not_copied(self):
+        for folder in (*d.PRIVATE, "data/rubin/leads", "data", "scripts"):
+            with mock.patch.object(d, "rclone", side_effect=AssertionError), self.assertRaisesRegex(RuntimeError, "stays local"):
+                d.copy([folder])
 
 
 if __name__ == "__main__":

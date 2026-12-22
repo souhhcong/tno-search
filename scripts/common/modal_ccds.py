@@ -264,9 +264,12 @@ def fetch_one(job, ip, context, ns, times=None):
                 return out
 
 
-def retrying(download, attempts=3, wait_s=5):
+def retrying(download, attempts=3, wait_s=5, retry_bytes=None):
     """Network errors and cut replies are retried; a second MD5 or DATASUM mismatch means the copy is damaged."""
+    budget_lock = threading.Lock()
+
     def run(job):
+        nonlocal retry_bytes
         mismatches = 0
         for attempt in range(1, attempts + 2):
             try:
@@ -281,6 +284,12 @@ def retrying(download, attempts=3, wait_s=5):
                 if attempt >= attempts:
                     raise
                 print(f"RETRY {job_id(job)} attempt={attempt} {type(e).__name__}: {e}", flush=True)
+            if retry_bytes is not None:
+                # Charge the full file even for a partial reply. All first attempts are reserved on the Mac.
+                with budget_lock:
+                    if retry_bytes < job[3]:
+                        raise RuntimeError("archive retry budget exhausted")
+                    retry_bytes -= job[3]
             time.sleep(wait_s * attempt)
     return run
 
@@ -307,7 +316,7 @@ def batch_folder(token, n):
     return f"{token[:8]}-b{n:05d}"
 
 
-def worker(index, q, volume, extractor_src):
+def worker(index, q, volume, extractor_src, retry_bytes=None):
     context = ssl.create_default_context()
     report = probe(index, context)
     token = secrets.token_hex(12)  # a replacement container never takes the original's assignment
@@ -325,10 +334,10 @@ def worker(index, q, volume, extractor_src):
             raise ValueError("Unprobed archive address")
         ns = {"__name__": "fits_stream"}
         exec(extractor_src, ns)  # this project's own extractor, so the bytes match the direct route
-        return campaign(index, token, work, volume, ip, context, q, ns)
+        return campaign(index, token, work, volume, ip, context, q, ns, retry_bytes)
 
 
-def campaign(index, token, work, volume, ip, context, q, ns):
+def campaign(index, token, work, volume, ip, context, q, ns, retry_bytes=None):
     start = time.monotonic()
     lock = threading.Lock()
     state = dict(batch=0, items=[], total=0, done=0, failed=[], commit_s=0.0, modes={"whole": 0, "hdus": 0, "header": 0})
@@ -350,7 +359,7 @@ def campaign(index, token, work, volume, ip, context, q, ns):
         state["items"] = []
 
     times = []
-    download = retrying(lambda j: fetch_one(j, ip, context, ns, times))
+    download = retrying(lambda j: fetch_one(j, ip, context, ns, times), retry_bytes=retry_bytes)
 
     def store(job):
         try:
@@ -484,7 +493,7 @@ class Retriever:
         shutil.rmtree(self.tmp, ignore_errors=True)
 
 
-def screen(remote, q, jobs, extractor_src, vol, retriever, want_workers, pools=20, max_ms=10.0, fallback_ms=20.0, settle_pools=4):
+def screen(remote, q, jobs, extractor_src, vol, retriever, want_workers, pools=20, max_ms=10.0, fallback_ms=20.0, settle_pools=4, retry_bytes=None):
     """Hold up to want_workers workers of 20 ms or less; stop once the best is 10 ms or less, or after settle_pools
     pools with at least one. Then all held workers share the jobs through one queue."""
     live, reports, held = {}, {}, {}  # held: index -> (ms, ip)
@@ -509,7 +518,7 @@ def screen(remote, q, jobs, extractor_src, vol, retriever, want_workers, pools=2
         for pool in range(pools):
             indices = range(pool * 8, pool * 8 + 8)
             for i in indices:
-                live[i] = remote.spawn(i, q, vol, extractor_src)
+                live[i] = remote.spawn(i, q, vol, extractor_src, retry_bytes)
             deadline, missing = time.monotonic() + 100, set(indices)
             while missing:
                 left = deadline - time.monotonic()
@@ -606,6 +615,13 @@ def main(argv):
     name = "decam-ccds-" + secrets.token_hex(8)
     start = time.monotonic()
     k = workers_for(jobs)
+    retry_bytes = None
+    if "DECAM_WHOLE_BYTE_CAP" in os.environ:
+        if k != 1 or any(mode_of(j) != "whole" or not j[3] for j in jobs):
+            raise ValueError("the whole-file cap requires one worker and known file sizes")
+        retry_bytes = int(os.environ["DECAM_WHOLE_BYTE_CAP"]) - sum(j[3] for j in jobs)
+        if retry_bytes < 0:
+            raise ValueError("files exceed the archive byte cap")
     subprocess.run([sys.executable, "-m", "modal", "volume", "create", name], check=True, capture_output=True)
     retriever = None
     try:
@@ -615,7 +631,7 @@ def main(argv):
         remote = app.function(cpu=1, memory=1024, region="us-west", serialized=True, timeout=86400, retries=0,
                               max_containers=8 + k, single_use_containers=True, volumes={str(VOLUME): vol})(worker)
         with modal.Queue.ephemeral() as q, app.run():
-            results = screen(remote, q, jobs, EXTRACTOR.read_text(), vol, retriever, k)
+            results = screen(remote, q, jobs, EXTRACTOR.read_text(), vol, retriever, k, retry_bytes=retry_bytes)
         if results is None:
             print(json.dumps(dict(ok=False, reason="no worker within 20 ms")), flush=True)
             return 2

@@ -1,0 +1,9 @@
+# Peak normalization comparison, 22 December 2026
+
+Compare the image-only CNN with and without peak scaling. Both models get the same C1 and C3 training examples and C2 calibration examples as the first pilot. Use the original hyperparameters, balancing, training score range [5.5, 7) and seed 80422. Repeat with paired seeds 80423 and 80424 to check sensitivity to initialization and minibatches. Report the original seed first and all repeats. Never select the best seed.
+
+Before clipping, find the maximum stacked signal-to-noise in the central 3×3 pixels of the stride-two input. Multiply every signal plane of that example, including the stack, by 6 divided by that peak (denominator at least 1). This keeps typical values near their original range. Leave the weights, clipping, masks and relative nightly amplitudes unchanged.
+
+Test on E1 rows +02 and +03, absent from the earlier CNN sample, with new gravity injections and permutations. Use 22 tiles in sorted name order, base seed 80622000 plus tile index, 128 injections per tile and three derangements seeded 100000 higher. The observing season is shared with prior work. Keep the same 2 arcsec one-to-one matching and exclude unidentified sky candidates.
+
+Primary question: at the 95% faint recovery target set separately on C2, does scaling keep more recovered injections scoring at least 7 on E1? Also report faint retention and shuffled rejection. Show paired 95% tile bootstrap intervals. A gain in strong retention alone does not establish a better filter if noise rejection suffers. Check the 99% target, compare rankings at equal faint retention descriptively, and count recoveries across all scores at the empirical five-per-square-degree budget. Include the unfiltered detector. Treat the latter counts as exploratory because few controls set the cutoff. Keep all cutouts and weights local and leave production decisions untouched.

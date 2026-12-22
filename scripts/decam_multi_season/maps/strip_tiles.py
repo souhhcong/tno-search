@@ -38,6 +38,10 @@ def planned_nights(layers):
             for night in sorted({int(strips.night_ids(im["mjd_obs"])) for im, _, _ in layer.plan.values()})]
 
 
+def planned_time(layer, night):
+    return float(np.mean([im["mjd_obs"] for im, _, _ in layer.plan.values() if strips.night_ids(im["mjd_obs"]) == night]))
+
+
 class Strip:
     """One layer of one strip: its stored maps, and which night of the field each stored night is."""
 
@@ -117,9 +121,9 @@ class StripMasks:
         times = []
         for j, (layer, live) in enumerate(zip(self.layers, active, strict=True)):
             _, index, mjd, _ = strips.join(tile, layer, live)
-            if [(j, int(n)) for n in index] != [n for n in self.nights if n[0] == j]:
-                raise ValueError(f"{tile} lacks a night of the field")
-            times.append(mjd)
+            # A night of few exposures can miss a tile at the field edge. Its maps are empty there.
+            seen = dict(zip(map(int, index), mjd, strict=True))
+            times.append([seen.get(night, planned_time(layer, night)) for k, night in self.nights if k == j])
         (x0, x1, y0, y1), origin = self.layers[0].windows[tile]
         if not self.covers(tile):
             raise ValueError(f"unmasked strips under {tile}")

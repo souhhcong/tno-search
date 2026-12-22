@@ -22,6 +22,66 @@ Work is on the 130–180 AU search first. Waiting:
 - **180–2,000 AU, sixteen nights:** repeat the two-stage search on another DES field, then on larger maps. C2 is the best candidate, with 14 nights of 2016 on Drive over one patch.
 - **Planet X2 fields:** split long nights into blocks of about an hour, since a night's exposures are combined without following the object's motion.
 
+## Dual-input CNN at 130–180 AU · 22 December 2026
+
+**No clear benefit from combining both views.** At matched faint retention the dual CNN kept more strong recoveries than the original CNN and fewer than the peak-normalized CNN. The noise rejection differences were uncertain. The live search and follow-up rules remain unchanged.
+
+[Plan](near-dual-plan.md) and [commands](../scripts/README.md#dual-input-cnn). For each of three seeds, the retrained original and peak-normalized models reproduced the previous weights and C2 cutoffs exactly. The dual CNN received both signal channels and a single relative weight channel. The test used 2,816 new injections across 22 E1 tiles in rows −02 and −03, separate from the earlier CNN test rows but in the same season. It yielded 1,822 strong recoveries (score ≥7), 263 faint recoveries (5.5 to below 7) and 8,804 faint shuffled detections.
+
+Mean over seeds 80422, 80423 and 80424. The ranking columns use the point keeping 250 of 263 faint E1 recoveries for each model. The last two columns use each model's 95% C2 calibration threshold.
+
+| CNN | Strong kept at equal faint retention | Faint shuffles rejected at equal faint retention | Faint kept with C2 threshold | Mean recovered at matched false-alarm budget |
+|---|---:|---:|---:|---:|
+| Original | 94.86% | 33.60% | 95.31% | 1,717 |
+| Peak-normalized | 99.84% | 27.95% | 91.13% | 1,786 |
+| Dual | 98.59% | 30.86% | 91.89% | 1,767 |
+
+At 250 faint recoveries, dual minus original and dual minus normalized changed strong retention by +3.73 and −1.24 percentage points. Paired 95% intervals over 2,000 tile resamples were +1.78 to +5.87 and −1.90 to −0.64. For noise rejection both intervals included zero. At 261 faint recoveries, the dual model rejected 4.24% of shuffles versus 10.14% original and 5.81% normalized. These ranking points use E1 labels and are descriptive only.
+
+At the 99% C2 target, mean recoveries at the same false-alarm budget were 1,782.3 original, 1,789 normalized and 1,785 dual. The detector alone recovered 1,788. Only seven peaks fit the five per square degree budget over 1.5489 square degrees of shuffles, so these counts establish no depth gain. Local results and weights are in `work/near-cnn/dual-models/`. The local `work/near-cnn/dual-summary.py` checks counts against predictions and recomputes the matched ranking point within each resample.
+
+## Peak normalization for the near DES CNN · 22 December 2026
+
+**Peak scaling consistently preserved more strong injections. Faint rankings did not consistently improve.** Keep the CNN experimental. The detector and independent follow-up are unchanged.
+
+[Plan](near-peak-plan.md) and [commands](../scripts/README.md#peak-normalization). The scaled input brings the central stack peak to 6 before clipping and rescales all 16 nights by the same factor. Tested three paired training seeds with identical C1/C3 training and C2 calibration samples. The original seed reproduced the earlier unscaled CNN weights and thresholds exactly. The test used 2,816 new injections on 22 E1 tiles in rows +02 and +03, separate from the original pilot but using the same season.
+
+With thresholds set to retain 95% of C2 recoveries scoring 5.5 to below 7, the first pair (seed 80422) gave these E1 counts. Intervals resample the 22 tiles in pairs 2,000 times with thresholds fixed.
+
+| Measure | Original | Scaled | Change in percentage points (95% interval) |
+|---|---:|---:|---:|
+| Kept at scores ≥7 | 1,800/1,919 | 1,901/1,919 | +5.26 (+4.18 to +6.28) |
+| Kept at scores 5.5 to <7 | 203/213 | 186/213 | −7.98 (−11.98 to −3.91) |
+| Shuffled detections rejected at 5.5 to <7 | 2,443/8,584 | 4,343/8,584 | +22.13 (+20.64 to +23.67) |
+
+The other paired runs gained 13 and 98 strong recoveries and changed faint recoveries by −14 and +1. At exactly 203 faint recoveries in a descriptive E1 ranking comparison, scaling changed shuffled rejection by −1.5, −0.4 and +4.6 points. At 211 recoveries the original ranking rejected more shuffles for all three seeds.
+
+At the empirical five per square degree budget, scaling changed the all-score counts from 1,809 to 1,881, 1,899 to 1,920 and 1,830 to 1,902 at the 95% target. At the 99% target the changes were −20, +1 and −12. The unfiltered detector recovered 1,883. Only seven control peaks fit the budget in 1.5596 square degrees of shuffles, so this does not establish a depth gain. Full results and weights are local in `work/near-cnn/peak-models/`.
+
+## CNN verification pilot at 130–180 AU · 22 December 2026
+
+**Use the CNN for experimental ranking only.** It improved both retention and noise rejection on lower-scoring E1 peaks, but applying it to every score lost objects. The live search and independent-night confirmation are unchanged.
+
+[Plan](near-cnn-plan.md) and [commands](../scripts/README.md#local-cnn-experiment-at-130180-au). Injected 6,656 objects across 52 tiles in four fields. The models trained on 415 recoveries and 5,261 shuffled detections in C1 and C3, with equal class weight within score bins. C2 supplied 161 recoveries for threshold selection. E1 was held out for this experiment. The primary comparison uses detector scores from 5.5 to below 7. Most E1 controls (4,115 of 4,971) scored below 6. Shuffles are a noise proxy. Unidentified sky peaks supplied no labels.
+
+| Filter | E1 injections kept of 142 | E1 shuffles rejected of 4,971 | Recovered of 1,664 at matched false-alarm budget, all scores |
+|---|---:|---:|---:|
+| Detector alone | 142 | 0 | 1,120 |
+| Current three checks | 127 (89.4%) | 1,184 (23.8%) | 1,094 |
+| Also reject one-night warnings | 81 (57.0%) | 3,042 (61.2%) | 1,032 |
+| Logistic regression, 95% C2 target | 127 (89.4%) | 2,160 (43.5%) | 1,109 |
+| CNN, 95% | 135 (95.1%) | 1,683 (33.9%) | 1,061 |
+| CNN with physical features, 95% | 129 (90.8%) | 2,095 (42.1%) | 1,093 |
+| Logistic regression, 99% | 142 (100%) | 279 (5.6%) | 1,119 |
+| CNN, 99% | 141 (99.3%) | 374 (7.5%) | 1,107 |
+| CNN with physical features, 99% | 142 (100%) | 132 (2.7%) | 1,120 |
+
+At the 95% C2 target the CNN gained 5.6 percentage points of retention and 10.0 points of rejection over the three checks. Paired 95% intervals over 2,000 resamples of the 13 E1 tiles were +1.4 to +11.1 and +5.1 to +14.4 points respectively, conditional on these models and thresholds. Comparing the rankings retrospectively at exactly 135 retained, the physical score, CNN and combined model rejected 30.2%, 34.6% and 36.8% of shuffles. At 141 retained they rejected 13.3%, 7.9% and 16.7%. These comparisons do not set new thresholds.
+
+**Why the all-score result differs.** At five false alarms per square degree, 0.9567 square degrees of shuffles allow only four peaks. The CNN at the 95% target lowered the cutoff from 7.083 to 6.960, gaining 22 injections and losing 81 above the old cutoff, outside its training range. This small test establishes no depth gain. A fresh experiment could rank only the weaker peaks and preserve stronger detections for independent checks.
+
+Local results, per-bin rates, weights and inspection rankings for the 61 C-field peaks are in `work/near-cnn/results.md` and `work/near-cnn/model/`. No candidate was confirmed or discarded by these scores.
+
 ## Whole E1 field at 130–180 AU · 21 December 2026
 
 Searched all 135 E1 tiles (2.685 deg²) on sixteen nights of 2016 with one shuffle per tile and a shared cutoff, then
@@ -99,6 +159,86 @@ the peak's brightness, while at least 80% of the fakes reach 4. After a first ca
 1 of 600 fakes of its brightness scores as low. The frozen rule (`work/near-field/check/test_years.py`) allows a refutation only if 80% of fakes reach 4,
 and here 77% do. The orbits agree with `integrate_gravity` to 0.02 pixels, and stars line up with 2016 to 0.2 arcsec. The other 322 chips of
 2014, 2015 and 2017 (3.93 GB, archive only) were not downloaded: the peak is very probably noise.
+
+**The five peaks short of 2016 images, in 2015 and 2017 (22 December): one more refuted, none confirmed.** First look with the chips Drive holds, same test
+with each peak's own 2016 brightness for the fakes (`work/near-field/check/test_five.py`, fixed before scoring):
+
+| Tile | Nights with data | Score | Fakes reaching 4 | Blanks as high | Fakes as low | Verdict |
+|---|---|---|---|---|---|---|
+| `t+03+02` | 10 | 3.10 | 83% | 57% | 1.3% | refuted, below 3.23 |
+| `t-03+05` | 9 | 4.19 | 92% | 6.6% | 11% | inconclusive, open |
+| `t+03-04` | 8 | 2.24 | 69% | 94% | 0.8% | inconclusive, very probably noise |
+| `t+05-01` | 4 at most | not scored | 39% | | | too few images |
+| `t+02-05` | 0 | not scored | | | | none on Drive |
+
+So 10 of the 15 peaks were refuted after this look.
+
+**Second look with the archive's 2015 and 2017 chips (22 December): three more refuted, none confirmed.** 4.48 GB fetched through Modal
+(`fetch_five.py`). Two N19 images of 1 August 2015 failed their checksum twice and were left out. Same rules, calibrated before scoring:
+
+| Tile | Nights with data | Score | Confirm above | Refute below | Fakes reaching 4 | Blanks as high | Fakes as low | Verdict |
+|---|---|---|---|---|---|---|---|---|
+| `t-03+05` | 24 | 3.72 | 5.37 | 3.53 | 96% | 22% | 2.3% | inconclusive, probably noise |
+| `t+05-01` | 35 | 3.44 | 5.33 | 4.44 | 99.7% | 46% | 0.2% | refuted |
+| `t+02-05` | 43 | 3.14 | 5.45 | 3.24 | 89% | 80% | 1.5% | refuted |
+| `t+03-04` | 34 | 3.39 | 5.40 | 4.94 | 99.8% | 43% | 0% | refuted |
+
+So 13 of the 15 peaks were refuted after this look. `t-03+05` fell from 4.19 to 3.72 as its nights went from 9 to 24.
+
+**Third and last look at `t-03+05`, 2017, 2019 and 2021 together (22 December): refuted.** 82 nights, 500,000 orbits, each fake on one orbit through
+all three years (`test_final.py`, `score_tracks.c`; limits set on blanks and fakes before scoring). It scored 5.47. All fakes score at least 4, and 98.3% score above
+the refutation limit, 7.57. The highest of 3,000 blanks is 6.18, and 0.9% score as high as the peak. That gave 14 of the 15 peaks refuted; [replaced below](#c1-c2-and-c3-at-130180-au--22-december-2026) by tests with every allowed orbit.
+
+## C1, C2 and C3 at 130–180 AU · 22 December 2026
+
+Same search as E1, on the 16 sharpest 2016 nights of each field (`DES_FIELD=c1 work/near-field/field.py`). 135 tiles per field, 24 fakes in each of 35 tiles.
+Nothing here is verified. Noise alone gives about 13 peaks per field.
+
+| Field | Cutoff | Peaks above | Interior fakes r < 24 found | Interior 50% depth |
+|---|---|---|---|---|
+| C1 | 6.73 | 18 in 14 tiles | 215 of 217 | 24.77 |
+| C2 | 6.83 | 18 in 15 tiles | 207 of 210 | 24.90 |
+| C3 (`all_images_40`) | 6.67 | 25 in 16 tiles | 181 of 193 | 24.97 |
+| E1, for comparison | 6.77 | 16 | 97% | 25.29 |
+
+Tile `t+06+00` has 5, 3 and 5 of these peaks, mostly on 5–8 nights, so it is probably an artifact at that place on the camera.
+
+**First verifier stage, on the search's own images: 35 of the 61 peaks pass.** `work/near-field/verify_peaks.py` applies the stamp flags of `verify/triage.py`
+(edge or mask, dipole, shape). 10 of 18 pass in C1, 9 of 18 in C2 and 16 of 25 in C3. The same flags reject 4 of 92 recovered fakes that score like the peaks. Its "steady" flag would
+reject 30 of the 92 and is not used. No known object of SkyBoT lies within 200 arcsec of a peak. Passing is no evidence for an object, since noise peaks pass too.
+
+**Second stage, C1 `t-01+02` in 2015 and 2017: refuted.** `DES_FIELD=c1 work/near-field/stage_two.py paths|maps|calibrate|open TILE`, by the rules of `check/test_rest.py`.
+14 nights, limits set before scoring: confirm above 5.42, refute below 4.37, 98.5% of fakes reach 4. It scored 3.70; 62% of blanks score as high and 1.0% of fakes as low.
+
+**The E1 year tests missed some orbits.** Their path sampler (`check/years_paths.py`) changed distance without the matching change of drift, so it hardly moved in distance. On C1 `t-01+02` it gave
+165.7-167.4 AU where 164.3-167.6 AU is allowed, and missed roughly 15-20% of the orbits. `stage_two.py` moves both together and agrees with a direct scan over distance.
+The other-year tests were redone with wider paths, below. The nine peaks refuted on other 2016 nights (`check/test_rest.py`) used the same sampler. Position depends much less on drift there; they have not been rechecked.
+
+**The other-year tests redone with every allowed orbit (22 December): four refuted, two inconclusive, none confirmed.** These replace the other-year verdicts above.
+`check/wide/paths.py` moves distance and drift together, and `scan.py` checks its range one distance at a time. `test.py` draws from both. Same images, fake brightness
+and rules, with limits set on 3,000 blanks and 600 fakes and frozen before scoring. The images are not fresh: every peak had been scored on them before with the narrower orbits.
+
+| Tile | AU allowed | Nights | Score | Confirm above | Refute below | Fakes reaching 4 | Blanks as high | Fakes as low | Verdict |
+|---|---|---|---|---|---|---|---|---|---|
+| `t+00-01` | 176.2–176.8 | 17 | 2.297 | 5.63 | 2.955 | 86% | 90.8% | 0.2% | refuted |
+| `t+03+02` | 165.7–167.1 | 11 | 3.249 | 5.93 | 3.145 | 85% | 57.9% | 2.3% | inconclusive |
+| `t+03-04` | 139.6–141.5 | 34 | 4.342 | 5.24 | 4.501 | 99% | 7.3% | 1.3% | refuted |
+| `t+05-01` | 169.6–177.2 | 35 | 3.539 | 6.39 | 4.661 | 100% | 71.9% | 0.0% | refuted |
+| `t+02-05` | 151.6–155.9 | 43 | 3.576 | 5.64 | 3.578 | 94% | 74.9% | 1.7% | refuted |
+| `t-03+05` | 159.9–165.4 | 82 | 5.100 | 6.29 | 4.647 | 100% | 5.7% | 2.8% | inconclusive |
+
+So 13 of the 15 E1 peaks are refuted. `t+02-05` is refuted by only 0.003, so treat it as borderline. The two open peaks look like the blanks and are not leads:
+- `t+03+02` has 11 nights, too few to tell a faint object from noise. It was refuted before at 3.10 against 3.23.
+- `t-03+05` was refuted before at 5.47 against 7.57. Its corrected orbits spread over about 2,500 px by 2021, where up to 20% leave the images. Fakes now score from 4.65 upwards, so the test
+  separates less well. On its best orbit it stacks to 3.1, −0.8 and 4.6 in 2017, 2019 and 2021, where its 2016 brightness predicts 7.4, 4.5 and 13.3.
+
+**C3 needs a looser flux check.** Its nights differ in filters and span up to 4.8 hours, while E1 nights take the same set within 0.2. The single-season check
+rejects tracks whose nightly flux varies more than about 25%, and lost bright fakes: 166 of 193 found. With `V17Config.flux_spread` at 0.4 (`FLUX_SPREAD=0.4`),
+181 of the same 193 are found, at the same cutoff. Using only one hour of each C3 night was worse: cutoff 7.25 and depth 24.86, so it was dropped.
+C1 has nights of a single exposure that miss some edge tiles. `strip_tiles` now treats such a night as empty there.
+
+**Rebuilding the 136 maps takes 67 s instead of 86 s**, with every value identical. CCD footprints are now kept in `data/common/footprints` (`field_strips.footprints`),
+which saves about 16 s at the start of any run that lays out the sixteen E1 nights. A third map worker did not help.
 
 **Where the time went.** Strips of both layers are built at once and in the background, stored in half precision, and masked while tiles
 are searched. The next tile is packed during the current scan, and one search refines while the next scans. These steps leave
