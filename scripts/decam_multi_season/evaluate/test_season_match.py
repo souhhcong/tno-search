@@ -221,6 +221,15 @@ class MatcherTest(unittest.TestCase):
         np.testing.assert_allclose(root/maps.ROOT_STEPS, np.sqrt(phi[:, ::2, ::2]), atol=.02)
 
 class ReportTest(unittest.TestCase):
+    def test_rows_for_the_results_table(self):
+        r = {"field": "c1", "half": "all", "fakes": [0]*8, "seconds": {"sky": 4.}}
+        with unittest.mock.patch.object(report.S, "tiles", return_value=[0]*4):
+            alone, both = report.result_rows(r, "frozen test", [8., 12.], 4, {"found": 3}, {"found": 5, "result": "fail"})
+        self.assertEqual([(x["test"], x["found"], x["fakes"], x["seconds"]) for x in (alone, both)],
+                         [("Season matching, C1", 3, 8, 2.), ("Season matching, C1", 5, 8, 6.)])
+        self.assertEqual(both["result"], "fail")
+        self.assertLessEqual(set(alone) | set(both), set(report.results.COLUMNS))
+
     def test_no_false_alarm_still_has_an_upper_limit(self):
         rate, limit = report.false_alarms([[(0, 1.)]*10])
         self.assertEqual(rate, 0)

@@ -18,10 +18,26 @@ We combine nights of public images along possible orbits to look for objects 180
 
 ## Backlog · 21 December 2026
 
-Work is on the 130–180 AU search first. Next: [match separate 2016 and 2017 searches](season-match-plan.md) (passed on E1, a test on another field next). Waiting:
+Work is on the 130–180 AU search first. Next: [match separate 2016 and 2017 searches](season-match-plan.md) (passed on E1, failed on C1: the cutoff has to be set for each field). Waiting:
 
 - **180–2,000 AU, sixteen nights:** repeat the two-stage search on another DES field, then on larger maps. C2 is the best candidate, with 14 nights of 2016 on Drive over one patch.
 - **Planet X2 fields:** split long nights into blocks of about an hour, since a night's exposures are combined without following the object's motion.
+
+## Season matching on C1, frozen test · 22 December 2026
+
+**Failed: 0.61 false alarms per square degree (upper 95% limit 0.89), and the limit was 0.5.** It found more fakes, 1,802 of 3,240 against 1,478 by 2016 alone, with fewer false alarms than its 5.8. [Rules and commands](season-match-plan.md#stage-2-c1-a-second-field), frozen in commit `e244956`. Not for live use.
+
+| | 2016 alone at the live cutoff, 6.73 | Season matching |
+|---|---|---|
+| Fakes found of 3,240 | 1,478 | 1,802 (+335, −11) |
+| 50% depth | 24.70 | 25.00 |
+| False alarms in 53.7 deg² | 311 | 33: 30 pairs and 3 strong 2016 peaks |
+| Seconds per tile, clean | 2.4 | 8.6 |
+
+- **Why:** C1's false pairs score about 0.3 higher than E1's. At 9.0 there are 0.56 per square degree, against 0 in E1 south and 0.03 in E1 north. They lie in 25 different tiles, at most 2 in each, so this is not a few bad places. Why C1 is noisier was not examined.
+- **Seen after the result, so not a test:** on the same shuffles 9.2 gives 0.13 false pairs per square degree and 9.4 gives 0.04, and with 7.4 for 2016 peaks they find 1,795 and 1,788 fakes. A cutoff set for each field on its own shuffles might work. It needs a new plan and fresh data.
+- **Real sky:** one pair above 9.0 (9.09, tile `t+02-02`) and no 2016 peak of 7.4. The measured rate predicts about 1.6 false alarms in the field, so it is what noise gives. **No object is claimed.** It is unchecked: no crossmatch, cutouts or other nights.
+- Results are local in `work/season-match/c1/`.
 
 ## Season matching on E1, frozen test · 22 December 2026
 
