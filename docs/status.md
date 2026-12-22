@@ -17,10 +17,25 @@ We combine nights of public images along possible orbits to look for objects 180
 
 ## Backlog · 21 December 2026
 
-Work is on the 130–180 AU search first. Next: [match separate 2016 and 2017 searches](season-match-plan.md) (draft plan, nothing run). Waiting:
+Work is on the 130–180 AU search first. Next: [match separate 2016 and 2017 searches](season-match-plan.md) (simulation passed, real images next). Waiting:
 
 - **180–2,000 AU, sixteen nights:** repeat the two-stage search on another DES field, then on larger maps. C2 is the best candidate, with 14 nights of 2016 on Drive over one patch.
 - **Planet X2 fields:** split long nights into blocks of about an hour, since a night's exposures are combined without following the object's motion.
+
+## Season matching simulation · 22 December 2026
+
+**Passed: 0.18 mag deeper than searching 2016 alone (95% 0.16–0.20), at 5 false alarms per square degree.** The limit was 0.10, with the lower end above 0.05. This is Gaussian noise, so real images should gain less.
+
+[Plan and frozen settings](season-match-plan.md). 4,000 simulated objects at 130–180 AU, r 24.6–26.6, with 6 square degrees of noise peaks for the cutoffs. Results are local in `work/season-match/stage_0.json`.
+
+| Search | Cutoff | Objects found | Gained, lost against 2016 alone | Gain in 50% depth |
+|---|---|---|---|---|
+| 2016 alone | 6.77 | 2,421 | | |
+| **Match, from a peak in either season** | 7.64 | 2,516 | +385, −290 | **0.18 (0.16–0.20)** |
+| Match, from 2016 peaks only | 7.56 | 2,416 | +285, −290 | 0.13 (0.11–0.15) |
+| Match, peaks needed in both seasons | 6.84 | 2,313 | +227, −335 | 0.07 (0.05–0.09) |
+
+**Only 4% more objects in total.** 476 of the 4,000 (12%) left the E1 tiles by 2017, so matching cannot find them however bright they are. Keeping the 2016-only search beside the match, with a shared false alarm rate, should recover most of the bright ones. This was not tested.
 
 ## Dual-input CNN at 130–180 AU · 22 December 2026
 

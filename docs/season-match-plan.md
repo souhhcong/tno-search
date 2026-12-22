@@ -1,6 +1,6 @@
 # Season matching at 130–180 AU, 22 December 2026
 
-**Status: stage 0 is frozen, stages 1 and 2 are drafts.** Each stage is frozen by a commit before it starts. After its results are seen, its rules do not change.
+**Status: stage 0 passed ([result](status.md#season-matching-simulation--22-december-2026)). Stages 1 and 2 are drafts.** Each stage is frozen by a commit before it starts. After its results are seen, its rules do not change.
 
 **Question:** does searching 2016 and 2017 separately in E1, then matching peaks on orbit and brightness, find more faint objects than the 2016 search alone at the same false alarm rate?
 
@@ -37,6 +37,8 @@ Use the real 2016 and 2017 night dates and Gaussian noise. Compare 2016 alone, t
 
 E1 is development sky. Use the same gravity fakes with KBO colours in both seasons' raw images, r 23–26 and 130–180 AU. Tune on one half of the field and report the other half once. Before that report, commit the settings, tiles, seeds and number of fakes.
 
+The method now also keeps the 2016-only search, because 12% of simulated objects left the field by 2017. The match and the 2016-only search share the 5 false alarms per square degree. Fix the split on the tuning half.
+
 **Pass:** more fakes recovered than by 2016 alone at the same measured false alarm rate, with the 95% interval of the gain, resampled over tiles, above zero, and at least 0.10 mag gained in 50% depth. Report gains, losses, run time and objects that left the field. Also compare with 2016 alone followed by the other-season search, to show whether starting from 2017 helps.
 
 ## Stage 2: fresh data
@@ -50,10 +52,11 @@ The archive has 104 r, i and z exposures of E1 on 26 nights of 2017, four per ni
 | Sixteen nights of 2017, all 60 CCDs | |
 |---|---|
 | Chips needed | 3,840 |
-| Already on this Mac | about 1,440 |
-| Missing | about 2,400, roughly 30 GB at 12.2 MB each |
+| Already on this Mac or Drive, image and mask | 1,061 |
+| Missing | 2,779 |
+| Archive transfer | 21.14 GB, without retries |
 
-This is an estimate from file counts. Check image quality, coverage and exact size before asking for the download. This Mac had 30 GB free on 22 December, so other images must move to Drive first.
+These are the sixteen nights of stage 0, 64 exposures, sized from the archive's file records on 22 December. The download needs approval. This Mac has 60 GB free after 27.9 GB of images that are also on Drive were deleted here. All E1 images were kept.
 
 ## Code
 
