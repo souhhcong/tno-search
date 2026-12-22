@@ -1,11 +1,11 @@
 """Search one season of a DES field at 130-180 AU and keep what matching it with another season needs.
 
-    season_match_maps.py OUTPUT_FOLDER 2016|2017 clean|fake [--field e1|c1] [--peaks-only] [TILE...]
-    season_match_maps.py OUTPUT_FOLDER 2016|2017 noise [--field e1|c1] --shuffles N --seed N [TILE...]
+    season_match_maps.py OUTPUT_FOLDER 2016|2017 clean [--field e1|c1] [--peaks-only] [--shuffles N --seed N] [TILE...]
+    season_match_maps.py OUTPUT_FOLDER 2016|2017 fake [--field e1|c1] [--peaks-only] [TILE...]
 
 Writes peaks_KIND_YEAR/TILE.json (peaks as observed, and for clean runs those of one shuffle, with their paths over the
 field) and maps_KIND_YEAR/ (the masked nightly maps of the whole field, see FieldMaps). Both seasons get the same fakes.
-noise writes only noise_YEAR/TILE.json: the scores of N shuffles, to measure the false alarms of one season alone.
+--shuffles also writes noise_YEAR/TILE.json: the scores of N more shuffles, to measure the false alarms of one season alone.
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -165,11 +165,14 @@ def built_tiles(field, year, kind, out, names):
     print({k: round(v, 1) for k, v in feed.seconds.items()}, flush=True)
 
 
-def search(field, year, kind, out, names, peaks_only=False):
+def search(field, year, kind, out, names, peaks_only=False, shuffles=0, seed=1):
+    """Search the tiles. A clean search adds the shuffle whose peaks are matched, and the scores of `shuffles` more."""
     started = tic = time.monotonic()
     season, *_ = FIELDS[field].setup(year)
-    peaks, maps = out/f"peaks_{kind}_{year}", None
+    peaks, noise, maps = out/f"peaks_{kind}_{year}", out/f"noise_{year}", None
     peaks.mkdir(parents=True)
+    if shuffles:
+        noise.mkdir()
     with ThreadPoolExecutor(1) as saver:
         for tile in built_tiles(field, year, kind, out, names):
             layer, name = tile.layer, tile.row["tile"]
@@ -177,8 +180,13 @@ def search(field, year, kind, out, names, peaks_only=False):
                 maps = FieldMaps.create(out/f"maps_{kind}_{year}", layer.mjd, 2*tile.pad+4*600)
             saved = saver.submit(maps.save, layer, tile.window, tile.dims) if maps else None
             order = tile.shuffled_order()
-            found = tile.search(season, [None] if kind == "fake" else [None, order])
-            result = dict(tile=name, mjd=layer.mjd.tolist(), covered=night._covered_fraction(tile.row, layer), peaks=found[0])
+            more = make_derangements(layer.mjd, shuffles, seed=seed+tile.index) if shuffles else []
+            found = tile.search(season, [None] if kind == "fake" else [None, order, *more])
+            covered = night._covered_fraction(tile.row, layer)
+            result = dict(tile=name, mjd=layer.mjd.tolist(), covered=covered, peaks=found[0])
+            if shuffles:
+                (noise/f"{name}.json").write_text(json.dumps(dict(
+                    seed=seed+tile.index, covered=covered, scores=[[p["score"] for p in run] for run in found[2:]])))
             if kind == "clean":
                 result.update(shuffled=found[1], order=list(map(int, order)))
             if saved:
@@ -190,36 +198,21 @@ def search(field, year, kind, out, names, peaks_only=False):
     print("seconds", round(time.monotonic()-started, 1))
 
 
-def noise(field, year, out, names, shuffles, seed):
-    folder = out/f"noise_{year}"
-    folder.mkdir(parents=True)
-    tic = time.monotonic()
-    for tile in built_tiles(field, year, "clean", out, names):
-        orders = make_derangements(tile.layer.mjd, shuffles, seed=seed+tile.index)
-        found = tile.search(FIELDS[field].setup(year)[0], orders)
-        result = dict(seed=seed+tile.index, covered=night._covered_fraction(tile.row, tile.layer), scores=[[p["score"] for p in run] for run in found])
-        (folder/f"{tile.row['tile']}.json").write_text(json.dumps(result))
-        print(year, "noise", tile.row["tile"], "seconds", round(time.monotonic()-tic, 1), flush=True)
-        tic = time.monotonic()
-        tile.layer = None
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("output", type=Path)
     parser.add_argument("year", type=int, choices=YEARS)
-    parser.add_argument("kind", choices=("clean", "fake", "noise"))
-    parser.add_argument("--shuffles", type=int, default=20)
+    parser.add_argument("kind", choices=("clean", "fake"))
+    parser.add_argument("--shuffles", type=int, default=0)
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--peaks-only", action="store_true", help="for maps that were saved before")
     parser.add_argument("--field", choices=FIELDS, default="e1")
     parser.add_argument("tiles", nargs="*")
     args = parser.parse_args()
     names = args.tiles or [r["tile"] for r in tiles(args.field)]
-    if args.kind == "noise":
-        noise(args.field, args.year, args.output, names, args.shuffles, args.seed)
-    else:
-        search(args.field, args.year, args.kind, args.output, names, args.peaks_only)
+    if args.shuffles and args.kind == "fake":
+        parser.error("shuffles come from the clean search")
+    search(args.field, args.year, args.kind, args.output, names, args.peaks_only, args.shuffles, args.seed)
 
 
 if __name__ == "__main__":

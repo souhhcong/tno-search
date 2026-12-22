@@ -2,9 +2,10 @@
 
     season_match_report.py RESULT.json NOISE_FOLDER [--maps FOLDER] [--record STAGE SECONDS_2016 SECONDS_2017]
 
-An object is found by a pair, or by a 2016 peak, above the field's own cutoffs. The first CALIBRATION shuffles set both
-cutoffs, for TARGET false alarms per square degree each. Only the other shuffles measure the false alarms.
-NOISE_FOLDER: noise_2016 from season_match_maps.py. --maps: the folder given to season_match_test.py.
+An object is found by a pair, or by a 2016 peak, above the field's own cutoffs. The first shuffles, until ENOUGH scores lie
+in the tail, set each of them: for 2016 peaks that is the shuffle saved by the clean search. Both
+aim at TARGET false alarms per square degree each. Only the other shuffles measure the false alarms.
+NOISE_FOLDER: noise_2016 from season_match_maps.py --shuffles. --maps: the folder given to season_match_test.py.
 --record adds the result to docs/results.csv. The seconds are those of the two clean searches of the whole field.
 """
 import argparse
@@ -20,22 +21,23 @@ import results
 from search_near import tail_cutoff
 from season_match_test import SAME_ORBIT, in_half
 
-CALIBRATION, TARGET = 10, .05
+ENOUGH, TARGET = 100, .05
 PAIR_TAIL, PEAK_TAIL = 8., 6.  # noise above these is fitted
 MOST_FALSE = .5  # per square degree, for the upper 95% limit
 DRAWS = 20_000
 
 
-def split_noise(runs, areas, start):
-    """Cutoff from the first CALIBRATION shuffles, and [count above it, area] of every tile in the others.
+def cutoff_from(shuffles, area, start):
+    """Cutoff from the first shuffles that hold ENOUGH scores above start, and how many those are. None: too few.
 
-    runs: for each tile, the scores of every shuffle. areas: square degrees of each tile in one shuffle."""
-    shuffles = {len(r) for r in runs}
-    if len(shuffles) != 1 or min(shuffles) <= CALIBRATION:
-        raise ValueError(f"every tile needs the same number of shuffles, more than {CALIBRATION}")
-    cutoff = tail_cutoff([s for r in runs for run in r[:CALIBRATION] for s in run], CALIBRATION*sum(areas), TARGET, start)
-    rest = [r[CALIBRATION:] for r in runs]
-    return cutoff, [(sum(s >= cutoff for run in r for s in run), a*len(r)) for r, a in zip(rest, areas)]
+    shuffles: the scores of each, over `area` square degrees. On E1 and C1 the cutoff from 1 to 4 shuffles let through
+    at most 0.1 false pairs per square degree of the other shuffles, in 97.5% of random choices."""
+    scores = []
+    for n, more in enumerate(shuffles, 1):
+        scores += more
+        if sum(s > start for s in scores) >= ENOUGH:
+            return tail_cutoff(scores, n*area, TARGET, start), n
+    return None
 
 
 def false_alarms(parts, seed=1):
@@ -103,13 +105,19 @@ def main():
     shuffled = {p.stem: S.read(p) for p in args.noise.glob("*.json")}
     if shuffled.keys() != tiles.keys():
         raise ValueError("the 2016 noise must cover the same tiles")
-    joint = {t: [[] for _ in range(r["shuffles"])] for t in tiles}
+    areas = {t: z["covered"]*S.night.BOX_AREA_DEG2 for t, z in tiles.items()}
+    area = sum(areas.values())
+    joint = [[] for _ in range(r["shuffles"])]
     for p in r["noise"]:
-        joint[p["tile"]][p["shuffle"]].append(p["total"])
-    areas = [z["covered"]*S.night.BOX_AREA_DEG2 for z in tiles.values()]
-    pair_cutoff, pairs = split_noise(list(joint.values()), areas, PAIR_TAIL)
-    peak_cutoff, strong = split_noise([shuffled[t]["scores"] for t in tiles], areas, PEAK_TAIL)
-    print(f"cutoffs from {CALIBRATION} shuffles: pairs {pair_cutoff:.2f}, 2016 peaks {peak_cutoff:.2f}")
+        joint[p["shuffle"]].append(p["total"])
+    pair_cutoff, used = cutoff_from(joint, area, PAIR_TAIL) or parser.error("too few noise pairs for a cutoff")
+    peak_cutoff, _ = cutoff_from([[p["score"] for z in tiles.values() for p in z["shuffled"]]], area, PEAK_TAIL) or parser.error("too few 2016 peaks")
+    if used == r["shuffles"]:
+        parser.error("no shuffles are left to measure the false alarms")
+    false = Counter(p["tile"] for p in r["noise"] if p["shuffle"] >= used and p["total"] >= pair_cutoff)
+    pairs = [(false[t], a*(r["shuffles"]-used)) for t, a in areas.items()]
+    strong = [(sum(s >= peak_cutoff for run in shuffled[t]["scores"] for s in run), a*len(shuffled[t]["scores"])) for t, a in areas.items()]
+    print(f"cutoffs: pairs {pair_cutoff:.2f} from {used} shuffles, 2016 peaks {peak_cutoff:.2f}")
     rate, limit = false_alarms([pairs, strong])
     for name, part in (("pairs", pairs), ("strong 2016 peaks", strong)):
         n, area = np.sum(part, 0)
@@ -133,11 +141,11 @@ def main():
     print("PASS" if passed else "FAIL")
     if args.record:
         stage, *seconds = args.record
-        area = sum(a for _, a in strong)
+        area = min(sum(a for _, a in part) for part in (pairs, strong))
         results.record(result_rows(
             r, stage, [float(s) for s in seconds], len(tiles),
             {"found": live.sum(), "depth50": round(half_depth(mag, live), 2), "shuffled_deg2": round(area, 1),
-             "false_alarms": sum(s >= cutoff for z in shuffled.values() for run in z["scores"][CALIBRATION:] for s in run)},
+             "false_alarms": sum(s >= cutoff for z in shuffled.values() for run in z["scores"] for s in run)},
             {"found": found.sum(), "depth50": round(half_depth(mag, found), 2), "shuffled_deg2": round(area, 1),
              "false_alarms": sum(n for n, _ in pairs+strong), "false_upper95": round(limit, 3), "result": "pass" if passed else "fail"}))
 

@@ -106,7 +106,21 @@ Stage 2 failed because the 9.0 of E1 is too low for C1. Now each field sets both
 
 **Development, on results already seen:** C1 gets 9.48 for pairs and 7.58 for 2016 peaks, finds 1,776 fakes against 1,478 by 2016 alone, and has 0.04 false alarms per square degree, upper limit 0.27. E1 south gets 9.10 and 7.57, finds the same 949, and has none in 35 deg², upper limit 0.16.
 
+### Fewer shuffles, after 3a
+
+The cutoffs now use only as many shuffles as hold 100 scores in the tail: 1 on C1 and 2 on the whole of E1 for pairs, and the shuffle saved by the clean search for 2016 peaks. In 300 random choices from saved shuffles, 97.5% let through at most 0.1 false pairs per square degree of the others. That was chosen on shuffles already seen, so 3b has to confirm it. The extra 2016 shuffles of a test come from the clean search itself (`season_match_maps.py ... clean --shuffles N`), with identical results.
+
+A real search needs no fakes or extra shuffles:
+
+```bash
+.venv/bin/python -B scripts/decam_multi_season/evaluate/season_match_search.py work/season-match/c1 --field c1
+```
+
+On C1 and E1, once both years are searched, it takes about a minute: 67 and 61 s. With the searches, about 18 minutes on C1. Neither field has a lead.
+
 ### 3a: new shuffles of C1, frozen 22 December 2026
+
+Run with the scripts of commit `a2e3016`, where ten shuffles set the cutoffs.
 
 This checks the rule on noise it has not seen, but on the same images and fakes. It cannot replace a test on another field (3b), which needs its own approval for downloads.
 
@@ -140,6 +154,8 @@ These are the sixteen nights of stage 0, 64 exposures, sized from the archive's 
 - `detect/near_des.py` and `maps/strip_tiles.py`: take the season and reference date as inputs. 2016 results must stay identical.
 - `detect/season_match.py`: allowed orbits, matching and the joint score, with tests.
 - `evaluate/season_match_maps.py`, `season_match_test.py`, `season_match_report.py`: the search of each year, the matching, and pass or fail.
+- `evaluate/season_match_search.py`: a real search of a field, without fakes.
+- `evaluate/season_match_dev.py`: 12 tiles of E1 and C1 in 35 s, to compare a change of the matching with an earlier version. With `--search` it takes about 17 minutes, mostly to build maps.
 - Results stay local in `work/season-match/`.
 
 A failure removes the new scripts and leaves the result in [status](status.md). Any peak on real sky is only a lead until checked on independent images. The 15 E1 peaks already examined cannot serve as a fresh test.

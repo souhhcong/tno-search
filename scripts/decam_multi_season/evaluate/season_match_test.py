@@ -67,13 +67,15 @@ def brief(o, **more):
     return dict({k: o[k] for k in ("start", "peak", "total", "other", "steady", "nights")}, **more)
 
 
-def noise_pairs(match, peaks, shuffles, normals, seed):
-    """Follow every peak of the shuffled searches into `shuffles` orders of the other season."""
+def noise_pairs(match, peaks, shuffles, normals, seed, only=None):
+    """Follow every peak of the shuffled searches into `shuffles` orders of the other season. only: just these of them."""
     jobs, places = [], []
     for season, tiles in enumerate(peaks):
         for i, (tile, found) in enumerate(tiles.items()):
             others = make_derangements(match.maps[1-season].mjd, shuffles, seed=seed+1000*season+i)
             for k, order in enumerate(others):
+                if only is not None and k not in only:
+                    continue
                 shuffled = copy(match).reorder([found["order"], order] if season == 0 else [order, found["order"]])
                 jobs += [(shuffled, season, peak) for peak in found["shuffled"]]
                 places += [dict(tile=tile, shuffle=k)]*len(found["shuffled"])
