@@ -13,6 +13,7 @@ from scipy import ndimage
 import season_match as M
 import season_match_gpu
 import season_match_pixels as pixels
+import season_match_report as report
 import season_match_sim as sim
 
 PHI = np.r_[sim.NIGHTS_2016[:, 1], sim.NIGHTS_2017[:, 1]]
@@ -218,6 +219,36 @@ class MatcherTest(unittest.TestCase):
         seen = phi > 0
         np.testing.assert_allclose((sn[seen]-128.)/maps.SN_STEPS, (psi/np.sqrt(np.maximum(phi, 1)))[seen], atol=.02)
         np.testing.assert_allclose(root/maps.ROOT_STEPS, np.sqrt(phi[:, ::2, ::2]), atol=.02)
+
+class ReportTest(unittest.TestCase):
+    def test_no_false_alarm_still_has_an_upper_limit(self):
+        rate, limit = report.false_alarms([[(0, 1.)]*10])
+        self.assertEqual(rate, 0)
+        self.assertAlmostEqual(limit, .369, delta=.02)  # exact Poisson limit, 3.69 events in 10
+
+    def test_false_alarms_in_one_tile_are_less_certain(self):
+        even, crowded = (report.false_alarms([part])[1] for part in ([(1, 1.)]*20, [(20, 1.)]+[(0, 1.)]*19))
+        self.assertGreater(crowded, even+.5)
+
+    def test_rates_of_two_searches_add(self):
+        rate, limit = report.false_alarms([[(1, 5.)]*2, [(0, 5.)]*2])
+        self.assertAlmostEqual(rate, .2)
+        self.assertGreater(limit, report.false_alarms([[(1, 5.)]*2])[1])
+
+    def test_only_steady_pairs_on_the_true_path_count(self):
+        good = dict(total=9., steady=True, miss=1., start=1)
+        fakes = [dict(pairs=q) for q in ([good], [good | dict(steady=False)], [good | dict(miss=3.5)], [])]
+        self.assertEqual(report.best_pairs(fakes).tolist(), [9., 0., 0., 0.])
+        self.assertEqual(report.best_pairs(fakes, (0,)).tolist(), [0.]*4)
+
+    def test_depth_of_known_fakes(self):
+        rng = np.random.default_rng(1)
+        mag = rng.uniform(23, 26, 20_000)
+        self.assertAlmostEqual(report.half_depth(mag, rng.random(20_000) < 1/(1+np.exp((mag-25)/.1))), 25, delta=.03)
+
+    def test_passing_needs_both_rules(self):
+        self.assertEqual([report.verdict(*x) for x in ((10, 10, .5), (9, 10, .1), (10, 9, .51))], [True, False, False])
+
 
 if __name__ == "__main__":
     unittest.main()

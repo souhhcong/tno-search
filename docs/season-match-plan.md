@@ -1,6 +1,6 @@
 # Season matching at 130–180 AU, 22 December 2026
 
-**Status: [stage 0](status.md#season-matching-simulation--22-december-2026) and the [noise check](status.md#season-matching-noise-on-real-2017-pixels--22-december-2026) passed. Stages 1 and 2 are drafts.** Each stage is frozen by a commit before it starts. After its results are seen, its rules do not change.
+**Status: [stage 0](status.md#season-matching-simulation--22-december-2026) and the [noise check](status.md#season-matching-noise-on-real-2017-pixels--22-december-2026) passed. Stage 1 is frozen for its southern half. Stage 2 is a draft.** Each stage is frozen by a commit before it starts. After its results are seen, its rules do not change.
 
 **Main goal, changed on 22 December after stage 0:** at least 10 times fewer false alarms than the 2016 search alone (5 per square degree), while finding at least as many objects. Extra depth is secondary.
 
@@ -57,6 +57,25 @@ E1 is development sky. Use the same gravity fakes with KBO colours in both seaso
 The method now also keeps the 2016-only search, because 12% of simulated objects left the field by 2017. The match and the 2016-only search share the 5 false alarms per square degree. Fix the split on the tuning half.
 
 **Pass:** at least as many fakes recovered as by 2016 alone at 5 false alarms per square degree, with the upper 95% limit of the measured false alarm rate, resampled over tiles, at most 0.5. Also report the gain in 50% depth at equal false alarm rates. Report gains, losses, run time and objects that left the field. Also compare with 2016 alone followed by the other-season search, to show whether starting from 2017 helps.
+
+### Frozen for the southern half, 22 December 2026
+
+An object is found by **a pair with a joint score of 9.0 or more, or a 2016 peak of 7.4 or more**. On 40 northern shuffles (60 deg²), 9.0 gave 0.03 false pairs per square degree and 8.8 gave 0.13, for one fake fewer of 1,776. Both searches use the live 3″ tracks. The pass rule is the one above, with 6.768, the live cutoff, for 2016 alone.
+
+```bash
+O=work/season-match
+E=scripts/decam_multi_season/evaluate
+SOUTH=($(.venv/bin/python -c "import json;print(*[r['tile'] for r in json.load(open('work/near-field/tiles.json')) if r['tile'][-3]=='-'])"))
+.venv/bin/python -B $E/season_match_maps.py $O/noise_south 2016 noise --shuffles 40 --seed 52000 $SOUTH
+.venv/bin/python -B $E/season_match_test.py $O/e1 south $O/south.json --shuffles 40 --seed 52001
+.venv/bin/python -B $E/season_match_report.py $O/south.json $O/noise_south/noise_2016
+```
+
+- **North, same procedure:** 1,113 of 1,776 fakes against 922 by 2016 alone. 50% depth 25.39 against 25.10. False alarms 0.03 per square degree, upper limit 0.54, because only 5 shuffles of 2016 (7.5 deg², none false) were made. Hence 40 for the south.
+- **Tiles:** the 61 with a negative last number. 24 fakes each (1,464), seed 20301300, already in the maps.
+- **False alarms:** pairs from 40 shuffles of the other season, and 2016 peaks from 40 new shuffles. The two rates add. The upper limit is the end of the two-sided 95% interval, from resampled tiles or from the counts alone, whichever is higher.
+- **Not entirely fresh:** the 7.4 was first chosen on 31 shuffles of 56 tiles that all lie in the south. Northern noise alone predicts 0.07 to 0.15 per square degree there, so it stays. The test uses other shuffles. The live 6.768 also used noise from the whole field. The 2016 search of these tiles, with other fakes, is in [status](status.md). No southern fake or pair of this test was used.
+- **Real sky:** any southern pair is an unverified lead.
 
 ## Stage 2: fresh data
 

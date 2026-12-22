@@ -1,9 +1,11 @@
 """Search one season of E1 at 130-180 AU and keep what matching it with another season needs.
 
     season_match_maps.py OUTPUT_FOLDER 2016|2017 clean|fake [--peaks-only] [TILE...]
+    season_match_maps.py OUTPUT_FOLDER 2016|2017 noise --shuffles N --seed N [TILE...]
 
 Writes peaks_KIND_YEAR/TILE.json (peaks as observed, and for clean runs those of one shuffle, with their paths over the
 field) and maps_KIND_YEAR/ (the masked nightly maps of the whole field, see FieldMaps). Both seasons get the same fakes.
+noise writes only noise_YEAR/TILE.json: the scores of N shuffles, to measure the false alarms of one season alone.
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -167,15 +169,35 @@ def search(year, kind, out, names, peaks_only=False):
     print("seconds", round(time.monotonic()-started, 1))
 
 
+def noise(year, out, names, shuffles, seed):
+    folder = out/f"noise_{year}"
+    folder.mkdir(parents=True)
+    tic = time.monotonic()
+    for tile in built_tiles(year, "clean", out, names):
+        orders = make_derangements(tile.layer.mjd, shuffles, seed=seed+tile.index)
+        found = tile.search(SETTINGS[year][0], orders)
+        result = dict(seed=seed+tile.index, covered=night._covered_fraction(tile.row, tile.layer), scores=[[p["score"] for p in run] for run in found])
+        (folder/f"{tile.row['tile']}.json").write_text(json.dumps(result))
+        print(year, "noise", tile.row["tile"], "seconds", round(time.monotonic()-tic, 1), flush=True)
+        tic = time.monotonic()
+        tile.layer = None
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("output", type=Path)
     parser.add_argument("year", type=int, choices=SETTINGS)
-    parser.add_argument("kind", choices=("clean", "fake"))
+    parser.add_argument("kind", choices=("clean", "fake", "noise"))
+    parser.add_argument("--shuffles", type=int, default=20)
+    parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--peaks-only", action="store_true", help="for maps that were saved before")
     parser.add_argument("tiles", nargs="*")
     args = parser.parse_args()
-    search(args.year, args.kind, args.output, args.tiles or [r["tile"] for r in tiles()], args.peaks_only)
+    names = args.tiles or [r["tile"] for r in tiles()]
+    if args.kind == "noise":
+        noise(args.year, args.output, names, args.shuffles, args.seed)
+    else:
+        search(args.year, args.kind, args.output, names, args.peaks_only)
 
 
 if __name__ == "__main__":
