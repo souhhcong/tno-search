@@ -17,10 +17,29 @@ We combine nights of public images along possible orbits to look for objects 180
 
 ## Backlog · 21 December 2026
 
-Work is on the 130–180 AU search first. Next: [match separate 2016 and 2017 searches](season-match-plan.md) (simulation passed, real images next). Waiting:
+Work is on the 130–180 AU search first. Next: [match separate 2016 and 2017 searches](season-match-plan.md) (simulation and noise check passed, whole E1 field next). Waiting:
 
 - **180–2,000 AU, sixteen nights:** repeat the two-stage search on another DES field, then on larger maps. C2 is the best candidate, with 14 nights of 2016 on Drive over one patch.
 - **Planet X2 fields:** split long nights into blocks of about an hour, since a night's exposures are combined without following the object's motion.
+
+## Season matching noise on real 2017 pixels · 22 December 2026
+
+**Passed: 0.04 false pairs per square degree at a joint score of 8.24 (95% 0.001–0.11), against 5 for 2016 alone.** The limit was 0.5. This covers matches that start from a 2016 peak, at four places in E1.
+
+[Plan and frozen settings](season-match-plan.md#noise-check-on-real-2017-pixels-no-downloads). 200,000 peaks with scores from real E1 shuffles were followed into real 2017 maps, and again into Gaussian noise with the same gaps and depths. Rates are per square degree, after the brightness checks. Results are local in `work/season-match/pixels.json`.
+
+| Joint score | Real pixels, count | Rate (95%) | Gaussian, count | Rate |
+|---|---|---|---|---|
+| 7.0 | 6,583 | 79 (57–99) | 4,944 | 59 |
+| 7.5 | 553 | 6.6 (4.5–8.9) | 358 | 4.3 |
+| 8.0 | 18 | 0.22 (0.10–0.36) | 9 | 0.11 |
+| **8.24** | **3** | **0.04 (0.001–0.11)** | 3 | 0.04 |
+| 8.5 | 0 | below 0.03 | 0 | below 0.03 |
+
+- **Real noise is about 1.3 to 1.5 times the Gaussian rate** where the counts are large (7.0 and 7.5).
+- **Objects:** at 8.24 the match found 2,385 of 4,000 fakes on real pixels and 2,402 on Gaussian noise. 2016 alone found 2,382 of the same fakes. These fakes never leave the field. In stage 0, 12% did.
+- **The brightness checks made almost no difference:** 6,585 pairs above 7.0 without them, 6,583 with them.
+- **Limits:** the 200,000 placements reuse the pixels of four places, so the intervals are approximate. The 2016 side was simulated, and matches that start from 2017 were not tested.
 
 ## Season matching simulation · 22 December 2026
 

@@ -1,6 +1,6 @@
 # Season matching at 130–180 AU, 22 December 2026
 
-**Status: stage 0 passed ([result](status.md#season-matching-simulation--22-december-2026)). Stages 1 and 2 are drafts.** Each stage is frozen by a commit before it starts. After its results are seen, its rules do not change.
+**Status: [stage 0](status.md#season-matching-simulation--22-december-2026) and the [noise check](status.md#season-matching-noise-on-real-2017-pixels--22-december-2026) passed. Stages 1 and 2 are drafts.** Each stage is frozen by a commit before it starts. After its results are seen, its rules do not change.
 
 **Main goal, changed on 22 December after stage 0:** at least 10 times fewer false alarms than the 2016 search alone (5 per square degree), while finding at least as many objects. Extra depth is secondary.
 
