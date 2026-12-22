@@ -17,7 +17,7 @@ We combine nights of public images along possible orbits to look for objects 180
 
 ## Backlog · 21 December 2026
 
-Work is on the 130–180 AU search first. Waiting:
+Work is on the 130–180 AU search first. Next: [match separate 2016 and 2017 searches](season-match-plan.md) (draft plan, nothing run). Waiting:
 
 - **180–2,000 AU, sixteen nights:** repeat the two-stage search on another DES field, then on larger maps. C2 is the best candidate, with 14 nights of 2016 on Drive over one patch.
 - **Planet X2 fields:** split long nights into blocks of about an hour, since a night's exposures are combined without following the object's motion.

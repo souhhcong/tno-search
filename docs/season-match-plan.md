@@ -1,0 +1,55 @@
+# Season matching at 130–180 AU, 22 December 2026
+
+**Status: draft. Nothing has been run.** Each stage is frozen by a commit before it starts. After its results are seen, its rules do not change.
+
+**Question:** does searching 2016 and 2017 separately in E1, then matching peaks on orbit and brightness, find more faint objects than the 2016 search alone at the same false alarm rate?
+
+**Why:** a longer time span needs many more trial orbits ([Geringer-Sameth et al. 2025](https://arxiv.org/abs/2509.25428v1)). Two short searches add their costs instead of multiplying them, and a chance pair must agree in position, drift and distance.
+
+## Method
+
+1. Search each season alone with the 130–180 AU detector, sixteen nights each. Keep peaks down to 5.5.
+2. Start from every peak in either season. Take all bound orbits it allows, including the unknown line-of-sight speed, and carry them to the other season.
+3. Search only along those orbits in the other season's maps. Start with a floor of 4.0.
+4. Score each pair with **one orbit and one brightness** over all 32 nights, allowing for colour and rotation. Refine the orbit locally. Never add the best scores of separate orbits.
+5. Merge duplicates, including pairs found from both sides.
+6. Set the cutoff at 5 false alarms per square degree on night shuffles that go through steps 1–5. Shuffle each season independently.
+
+An object drifts a median of 570″ in a year, and up to about 1,200″, in our simulated population. A tile is about 510″ wide, so matching runs across the field. Objects that leave the field count as lost.
+
+## Stage 0: simulation, no downloads
+
+Use the real 2016 and 2017 night dates and Gaussian noise. Compare 2016 alone, this method, and requiring a 5.5 peak in both seasons. Use the same injected objects and measure each cutoff on noise.
+
+**Go on only if** the method gains at least 0.10 mag in 50% depth over 2016 alone, and the lower end of the 95% interval is above 0.05. This is an optimistic case, so a failure here ends the experiment.
+
+## Stage 1: E1 images
+
+E1 is development sky. Use the same gravity fakes with KBO colours in both seasons' raw images, r 23–26 and 130–180 AU. Tune on one half of the field and report the other half once. Before that report, commit the settings, tiles, seeds and number of fakes.
+
+**Pass:** more fakes recovered than by 2016 alone at the same measured false alarm rate, with the 95% interval of the gain, resampled over tiles, above zero, and at least 0.10 mag gained in 50% depth. Report gains, losses, run time and objects that left the field. Also compare with 2016 alone followed by the other-season search, to show whether starting from 2017 helps.
+
+## Stage 2: fresh data
+
+A pass in stage 1 needs a new frozen test on another field with two deep seasons before live use. Choose the field then. E2 stays sealed.
+
+## Images
+
+The archive has 104 r, i and z exposures of E1 on 26 nights of 2017, four per night. No CCD has more than 15 of those nights in our copies, and the detector needs exactly sixteen.
+
+| Sixteen nights of 2017, all 60 CCDs | |
+|---|---|
+| Chips needed | 3,840 |
+| Already on this Mac | about 1,440 |
+| Missing | about 2,400, roughly 30 GB at 12.2 MB each |
+
+This is an estimate from file counts. Check image quality, coverage and exact size before asking for the download. This Mac had 30 GB free on 22 December, so other images must move to Drive first.
+
+## Code
+
+- `detect/near_des.py` and `maps/strip_tiles.py`: take the season and reference date as inputs. 2016 results must stay identical.
+- `detect/season_match.py`: allowed orbits, matching and the joint score, with tests.
+- `evaluate/season_match_test.py`: the comparisons above.
+- Results stay local in `work/season-match/`.
+
+A failure removes the new scripts and leaves the result in [status](status.md). Any peak on real sky is only a lead until checked on independent images. The 15 E1 peaks already examined cannot serve as a fresh test.
