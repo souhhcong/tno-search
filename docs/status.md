@@ -18,10 +18,31 @@ We combine nights of public images along possible orbits to look for objects 180
 
 ## Backlog · 21 December 2026
 
-Work is on the 130–180 AU search first. Next: [match separate 2016 and 2017 searches](season-match-plan.md) (passed on E1, failed on C1: the cutoff has to be set for each field). Waiting:
+Work is on the 130–180 AU search first. Next: [match separate 2016 and 2017 searches](season-match-plan.md) (passed on E1, failed on C1 with E1's cutoff, passed there on new shuffles with [a cutoff for each field](#a-cutoff-for-each-field-new-shuffles-of-c1--22-december-2026); a new field next). Waiting:
 
 - **180–2,000 AU, sixteen nights:** repeat the two-stage search on another DES field, then on larger maps. C2 is the best candidate, with 14 nights of 2016 on Drive over one patch.
 - **Planet X2 fields:** split long nights into blocks of about an hour, since a night's exposures are combined without following the object's motion.
+
+## A cutoff for each field, new shuffles of C1 · 22 December 2026
+
+**Passed: 0.04 false alarms per square degree (upper 95% limit 0.27, allowed 0.5), with 1,794 of 3,240 fakes against 1,577 by 2016 alone.** [Rules and commands](season-match-plan.md#stage-3-a-cutoff-for-each-field), frozen in commit `a2e3016`. **Not yet shown on a new field:** the images and fakes are those of the failed test below, so only the noise is new.
+
+- **Cutoffs from the first 10 shuffles:** 9.51 for pairs and 7.59 for 2016 peaks. The other 10 shuffles, 26.9 deg², gave no false pair and one false 2016 peak.
+- **Real sky:** nothing passes. The 9.09 pair of the failed test is below the new cutoff.
+- **C1 is noisier in 2017, not in 2016:** its 2017 shuffles have about twice as many peaks above 6 as E1's.
+- **The run was interrupted:** matching stopped at a time limit before writing anything, and was run again with the same command and seed.
+- **Starting from 2016 peaks only** finds 1,611 on C1 and 906 on E1 south at the same target, on shuffles already seen: hardly more than 2016 alone.
+
+**Correction to every count of season matching.** The frozen reports counted a fake as found by 2016 alone within 2″ of its true path, but let pairs start from peaks up to 4″ away. That flattered matching. With 4″ for both:
+
+| | 2016 alone, before → now | Matching, before → now | 50% depth now |
+|---|---|---|---|
+| E1 north | 922 → 1,011 | 1,113 → 1,143 | 25.16, 25.39 |
+| E1 south | 786 → 878 | 949 → 974 | 25.12, 25.32 |
+| C1, cutoffs of E1 | 1,478 → 1,577 | 1,802 → 1,821 | 24.70, 24.99 |
+| C1, own cutoffs | 1,478 → 1,577 | 1,778 → 1,794 | 24.70, 24.97 |
+
+Matching finds 11 to 15% more fakes than 2016 alone, not 20%. No verdict changes, and false alarm rates are not affected. [results.csv](results.csv) has the new counts; the sections below keep the frozen ones.
 
 ## Season matching on C1, frozen test · 22 December 2026
 

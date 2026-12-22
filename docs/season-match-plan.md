@@ -1,6 +1,6 @@
 # Season matching at 130–180 AU, 22 December 2026
 
-**Status: [stage 0](status.md#season-matching-simulation--22-december-2026) and the [noise check](status.md#season-matching-noise-on-real-2017-pixels--22-december-2026) passed. [Stage 1](status.md#season-matching-on-e1-frozen-test--22-december-2026) passed too. [Stage 2](status.md#season-matching-on-c1-frozen-test--22-december-2026), on C1, failed. [Stage 3](#stage-3-a-cutoff-for-each-field) sets the cutoff for each field.** Each stage is frozen by a commit before it starts. After its results are seen, its rules do not change.
+**Status: [stage 0](status.md#season-matching-simulation--22-december-2026) and the [noise check](status.md#season-matching-noise-on-real-2017-pixels--22-december-2026) passed. [Stage 1](status.md#season-matching-on-e1-frozen-test--22-december-2026) passed too. [Stage 2](status.md#season-matching-on-c1-frozen-test--22-december-2026), on C1, failed. [Stage 3](#stage-3-a-cutoff-for-each-field) sets the cutoff for each field and [passed on new shuffles of C1](status.md#a-cutoff-for-each-field-new-shuffles-of-c1--22-december-2026).** Each stage is frozen by a commit before it starts. After its results are seen, its rules do not change.
 
 **Main goal, changed on 22 December after stage 0:** at least 10 times fewer false alarms than the 2016 search alone (5 per square degree), while finding at least as many objects. Extra depth is secondary.
 
