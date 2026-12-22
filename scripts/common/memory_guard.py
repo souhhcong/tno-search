@@ -16,7 +16,7 @@ import tempfile
 import threading
 import time
 
-PROCESS_GB, TOTAL_GB = 8., 24.
+PROCESS_GB, TOTAL_GB = 16., 24.
 EXIT_CODE = 86
 _FOOTPRINT = 9  # of the 64-bit words in rusage_info_v0
 _started = threading.Lock()

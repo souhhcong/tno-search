@@ -16,7 +16,7 @@ Code and data are grouped by the work they belong to. `data/` has the same group
 | `outreach/` | summaries for other teams (not in git: it holds unpublished candidates) |
 | `attic/` | scripts nothing live uses ([attic/README.md](attic/README.md)) |
 
-Every script that calls `codepaths.add()` runs under [memory_guard.py](common/memory_guard.py): it stops itself above 8 GB, and when all
+Every script that calls `codepaths.add()` runs under [memory_guard.py](common/memory_guard.py): it stops itself above 16 GB, and when all
 project processes together pass 24 GB the largest one stops, with exit code 86. Raise a limit for one job with `MEMORY_PROCESS_GB` or `MEMORY_TOTAL_GB`.
 
 The top level holds `status.py`, `progress.py` with its page, `check.py`, `codepaths.py` and their tests. In `data/`, `data/common/` holds the images (`field_runs`, `s2_raw`), the image cache and the Drive manifests, and `data/surveys/` holds other teams' lists.
