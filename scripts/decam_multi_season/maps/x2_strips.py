@@ -128,6 +128,7 @@ def _make_x2_block_layer_class():
                 "centre": [round(float(c), 8) for c in centre],
                 "n_exps": len(self.plan),
                 "manifest_sha1": _manifest_hash(self.plan),
+                "seeing": "every CCD",
             }
             cache_path = x3.OUT / source.name / f"strip_footprints_{layer_name}.json"
             loaded = False
@@ -147,11 +148,10 @@ def _make_x2_block_layer_class():
                 jobs = [(key, chip, path) for key, (_, _, chips) in self.plan.items() for chip, path in chips.items()]
                 with ThreadPoolExecutor(8) as pool:
                     found = list(pool.map(lambda j: field_strips.footprint(j[2], self.target), jobs))
-                    zeros = list(pool.map(lambda j: field_strips.header_zero_point(j[2]), jobs))
                 self.boxes = {(key, chip): box for (key, chip, _), (box, _) in zip(jobs, found)}
                 self.seeing = defaultdict(list)
-                for (key, chip, _), (_, s), zero in zip(jobs, found, zeros):
-                    if s is not None and zero is not None:
+                for (key, chip, _), (_, s) in zip(jobs, found):
+                    if s is not None:
                         self.seeing[key].append(s)
                 boxes_json: dict[str, dict[str, list[int]]] = {}
                 for (k, c), box in self.boxes.items():
@@ -161,11 +161,16 @@ def _make_x2_block_layer_class():
                     json.dumps({"key": cache_key, "boxes": boxes_json, "seeing": dict(self.seeing)})
                 )
 
+            self.zero_points = source.zero_points(layer_name, {
+                key: (im["ifilter"][0], list(chips.values())) for key, (im, _, chips) in self.plan.items()})
             nights = defaultdict(set)
             for key, (im, _, _) in self.plan.items():
                 if self.sharp(key):
                     nights[im["ifilter"][0]].add(int(np.floor(im["mjd_obs"] - 0.625)))
             self.band_nights = {band: len(n) for band, n in sorted(nights.items())}
+
+        def sharp(self, key):
+            return key in self.zero_points and super().sharp(key)
 
         def season_ids(self, mjd):
             return self.source.season_ids(mjd)
@@ -226,6 +231,7 @@ def _make_x2_block_layer_class():
                 work / "truth.json",
                 keep_dq7=False,
                 d_min=night.D_MIN if self.name != "2016" else None,
+                zero_points=self.zero_points,
             )
             origin, extent = field_strips.map_origin(self.dims, rect)
             with (code / "fields.py").open("a") as f:

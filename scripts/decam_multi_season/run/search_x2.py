@@ -34,6 +34,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(next(p for p in Path(__file__).resolve().parents if p.name == "scripts")))
 import codepaths; codepaths.add()  # noqa: E401,E402
 import fake_tiles as t5  # noqa: E402
+import zero_points  # noqa: E402
 REPO = HERE.parents[2]
 DATA = REPO / "data"
 FIELDS_CSV = DATA / "planet_x2" / "band_coverage" / "next_fields.csv"
@@ -45,6 +46,7 @@ TILE = 600.0                             # arcsec, as the DES tiles
 RADIUS = 0.98 * 3600                     # a 3 deg^2 field
 HALF_CCD = (537.0, 269.0)
 MIN_COVER = 0.35
+MAY_LEAVE_OUT = 0.05                     # share of exposures without usable stars
 D_MIN = 180.0                            # AU, as search_tile.D_MIN
 
 
@@ -216,6 +218,7 @@ class X2Field(t5.Field):
         self.name, self.ra, self.dec, self.lo, self.hi = name, info["ra"], info["dec"], info["lo"], info["hi"]
         self.tiles = json.loads((OUT / name / "tiles.json").read_text())
         self.home = OUT / name / "tiles"
+        self.tried, self.measured = set(), {}  # exposures calibrated so far, and their zero points
         self.by_layer = split_layers(inventory(name), info["anchor_season"], self.lo, self.hi)
         self.others = tuple((L, "", str((OUT / name / "layers" / L).relative_to(DATA))) for L in ("15_17", "14_18") if L in self.by_layer)
 
@@ -233,8 +236,16 @@ class X2Field(t5.Field):
     def nights_needed(self, nights: int) -> int:
         return min(5, max(3, nights - 1))
 
-    def zero_points(self, name: str, exposures: dict) -> None:
-        """These fields use VR and partly lie outside DES, so they keep the header values."""
+    def zero_points(self, name: str, exposures: dict) -> dict[str, float]:
+        """Measured once for all local exposures of the field, so every tile and layer uses the same values."""
+        if not exposures.keys() <= self.tried:
+            local: dict[str, tuple] = {}
+            for r in (r for rows in self.by_layer.values() for r in rows):
+                if (REPO / r["path"]).is_file():
+                    local.setdefault(r["key"], (r["filter"][0], []))[1].append(REPO / r["path"])
+            self.measured = zero_points.calibrate(self.name, local, self.name, may_leave_out=MAY_LEAVE_OUT)
+            self.tried = set(local)
+        return self.measured
 
     def raw_dir(self, layer: str, extent: tuple[int, int] | None = None) -> Path:
         folder = self.home / t5.TILE

@@ -19,6 +19,7 @@ import validation_data as vd
 from archive_pool import ArchivePool
 from ccd_download import CcdDownload
 from fits_stream import should_stream
+from zero_points import star_lists_for
 
 ROOT = Path("data/decam_single_season/cross_season")
 RAW = ROOT / "raw"
@@ -240,6 +241,11 @@ def fetch(plan, on_done=None, priority=None, *, total_bytes=0):
     jobs = modal_jobs(plan, RAW)
     if not jobs:
         return
+    with star_lists_for([RAW]):
+        _fetch_images(plan, jobs, on_done, priority, total_bytes)
+
+
+def _fetch_images(plan, jobs, on_done, priority, total_bytes):
     estimate = max(total_bytes, archive_bytes(jobs))
     if estimate > MODAL_THRESHOLD:
         print(f"NOIRLab via Modal, {len(jobs)} files, estimated scope {estimate / 1e9:.3f} GB", flush=True)

@@ -8,7 +8,7 @@ import sys
 import tempfile
 import time
 import unittest
-from contextlib import redirect_stdout
+from contextlib import nullcontext, redirect_stdout
 from pathlib import Path
 from unittest import mock
 sys.path.insert(0, str(next(p for p in Path(__file__).resolve().parents if p.name == "scripts")))
@@ -47,7 +47,8 @@ class CacheTest(unittest.TestCase):
             out.write_text(json.dumps(d.build(self.root, files, self.remote / key)))
         self.cache = cache = ic.Cache(self.root, floor=0)
         size, age, real = self.used(), {BUNDLE_A: 5000, BUNDLE_B: 1000}, cache.evictable
-        for target, name, new in ((ic, "rclone", self.rclone), (cache, "undeclared", lambda: []),
+        self.star_lists = mock.Mock(side_effect=lambda files: nullcontext())
+        for target, name, new in ((ic, "rclone", self.rclone), (ic, "star_lists_for", self.star_lists), (cache, "undeclared", lambda: []),
                                   (cache, "free", lambda: size - self.used()),
                                   (cache, "evictable", lambda: sorted((age[n], s, n) for _, s, n in real()))):
             p = mock.patch.object(target, name, new)
@@ -134,6 +135,12 @@ class CacheTest(unittest.TestCase):
         self.cache.need(["data/tile/raw"])
         self.assertEqual({p.name: p.read_bytes() for p in tile.iterdir()}, want)
         self.assertEqual([*self.root.rglob("*.part"), *(self.root / "data/common/image_cache/staging").rglob("*.tar")], [])
+
+    def test_star_lists_load_beside_the_images(self):
+        self.cache.need([B], dry=True)
+        self.star_lists.assert_not_called()
+        self.cache.need([B])
+        self.assertTrue(all(f.startswith(B) for f in self.star_lists.call_args.args[0]))
 
     def test_a_tar_from_before_the_regroup_restores_to_the_new_folder(self):
         self.cache.make_room(100)

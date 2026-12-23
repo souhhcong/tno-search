@@ -62,7 +62,7 @@ APPROVED_WINDOWS = {
     (2016, "g"),
     (2018, "i"),
 }
-COLOR_VS_VR = {"r": -0.20, "i": -0.55, "g": 0.45, "z": -0.80, "V": 0.0}
+COLOR_VS_VR = {"r": 0.0, "i": -0.35, "g": 0.65, "z": -0.60, "V": 0.0}  # calibrated VR magnitudes equal r (zero_points.py)
 MIN_FREE_DISK = 20_500_000_000
 MAX_CCD_RADIUS_DEG = 1.05
 
@@ -397,17 +397,17 @@ def _select_ccds_for_exp(hdr_path: Path, exp_targets: list[dict[str, Any]]) -> l
     return out
 
 
-def _cutout_header(ph: Any, image: Path, band: str, ra: float, dec: float) -> dict[str, Any] | None:
-    """Header values kept with a cutout. In r, i and z of a DES field MAGZERO is measured from stars on the same CCD;
-    None there means too few stars, and the cutout is left out."""
+def _cutout_header(ph: Any, image: Path, band: str, field: str) -> dict[str, Any] | None:
+    """Header values kept with a cutout. MAGZERO is measured from stars on the same CCD where the field's star list has the
+    band. None means too few stars, and the cutout is left out."""
     kept = {k: ph[k] for k in ("EXPNUM", "FILTER", "MAGZERO", "MAGZPT", "EXPTIME", "MJD-OBS", "DIMMSEE", "G-SEEING") if k in ph}
-    if band not in ("r", "i", "z") or zero_points.field_of(ra, dec) is None:
+    if field not in zero_points.fields() or band not in zero_points.bands_of(field):
         return kept
-    zero, n_stars = zero_points.measure_chip(image, band)
+    zero, n_stars = zero_points.measure_chip(image, band, field)
     if zero is None:
-        print(f"  left out {image.name}: only {n_stars} DES stars to calibrate it", flush=True)
+        print(f"  left out {image.name}: only {n_stars} stars to calibrate it", flush=True)
         return None
-    return kept | {"MAGZERO": zero, "ZEROFROM": "DES DR2 stars"}
+    return kept | {"MAGZERO": zero, "ZEROFROM": "catalogue stars"}
 
 
 def _extract_exp_cutouts(
@@ -460,7 +460,7 @@ def _extract_exp_cutouts(
                 mask_src = "impulse"
             if min(cut.shape) < 32:
                 continue
-            p_keep = _cutout_header(ph, im_p, exp_info["band"], float(r["ra"]), float(r["dec"]))
+            p_keep = _cutout_header(ph, im_p, exp_info["band"], str(r["field"]))
             if p_keep is None:
                 continue
             meta = {
@@ -1425,7 +1425,7 @@ def _extract_local_lead_cutouts(
             except Exception as exc:
                 print(f"  skip corrupt/unreadable {r['key']} {r['ccd']}: {exc}", flush=True)
                 continue
-            p_keep = _cutout_header(ph, Path(r["path"]), r["band"], ra_p, dec_p)
+            p_keep = _cutout_header(ph, Path(r["path"]), r["band"], str(lead["field"]))
             if p_keep is None:
                 continue
             meta = {

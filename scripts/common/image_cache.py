@@ -43,6 +43,7 @@ import codepaths  # noqa: E402
 
 codepaths.add()
 from drive_bundles import NAME, PRIVATE, READ_REMOTE, bundle_key, digest, new_path
+from zero_points import star_lists_for
 
 ROOT = Path(__file__).resolve().parents[2]
 FLOOR = 24_000_000_000  # stay above the 20 GB rule and the 22-24 GB checks in the search code
@@ -359,18 +360,19 @@ class Cache:
                     staging = sorted((self.bundles[n]["bytes"] for n in names), reverse=True)[:PARALLEL]
                     self._make_room(size + far + sum(staging), dry)
                 if not dry:
-                    with ThreadPoolExecutor(max_workers=PARALLEL) as pool:
-                        jobs = [pool.submit(self._from_drive, name) for name in names]
-                        try:
-                            for i, (name, job) in enumerate(zip(names, jobs), 1):
-                                job.result()
-                                print(f"{i}/{len(names)} {name}", flush=True)
-                        except BaseException:
-                            for job in jobs:
-                                job.cancel()
-                            raise
-                    for folder in sorted({f.rpartition("/")[0] for f in rest}):
-                        self._from_archive(folder, {f for f in rest if f.startswith(folder + "/")}, total_bytes=far)
+                    with star_lists_for(files):
+                        with ThreadPoolExecutor(max_workers=PARALLEL) as pool:
+                            jobs = [pool.submit(self._from_drive, name) for name in names]
+                            try:
+                                for i, (name, job) in enumerate(zip(names, jobs), 1):
+                                    job.result()
+                                    print(f"{i}/{len(names)} {name}", flush=True)
+                            except BaseException:
+                                for job in jobs:
+                                    job.cancel()
+                                raise
+                        for folder in sorted({f.rpartition("/")[0] for f in rest}):
+                            self._from_archive(folder, {f for f in rest if f.startswith(folder + "/")}, total_bytes=far)
                     lost = [f for f in files if not (self.root / f).exists()]
                     if lost:
                         raise CacheError(f"{len(lost)} images could not be fetched, first {lost[0]}")

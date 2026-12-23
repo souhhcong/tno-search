@@ -16,17 +16,21 @@ We combine nights of public images along possible orbits to look for objects 180
 | Explore other data | [Survey comparisons](surveys.md), [Rubin feasibility](rubin.md), [HSC work stopped](hsc-deep-plan.md), [next DECam fields for Planet X2](hsc-deep-plan.md#next-decam-fields-to-search-for-planet-x2-16-december-2026) |
 | Reconstruct earlier work | [History](../PROGRESS.md), [archives](archive/), [rules audit](rules-audit.md) |
 
-## Brightness calibration of the DES fields · 23 December 2026
+## Brightness calibration · 23 December 2026
 
 **The archive's brightness calibration of E1 is wrong.** Against DES DR2 stars its header zero points are about 0.2 mag too low in r, 0.4 too high in i and 0.7 too high in z, in 2014–2017. C1 is right to 0.1 mag, with a few exposures off by up to 0.7. C2 agrees to 0.06 on four exposures. S1, S2, C3 and X1–X3 are not measured yet.
 
-**New maps no longer use those headers.** [zero_points.py](../scripts/decam_multi_season/maps/zero_points.py) measures every exposure from stars before a DES field or tile is built, and stops the run if one has too few. The maps, the artificial objects and `confirm.py` all use the measured value. Planet X2 fields keep their headers: they use VR, which DES DR2 does not have.
+**Planet X2 headers are wrong too.** In f209-01 (130 exposures of 2014 and 2016, two or three CCDs each) the VR header zero points are 0.30 mag too high in the median, and between 0.73 too low and 0.67 too high for single exposures. Two f208-01 exposures of 2024 agree with their headers to 0.08. Other years and fields are not measured yet.
 
-**Time:** 203 CCDs took 6 s to measure. A run measures about six CCDs per exposure, and only new images. A field's star list takes 3–5 minutes to download, once, because the only server that answered is slow. The lists are kept in `data/common/zero_points/`.
+**New maps no longer use those headers.** [zero_points.py](../scripts/decam_multi_season/maps/zero_points.py) measures every exposure from stars before a field or tile is built. The maps, the artificial objects and `confirm.py` all use the measured value.
+- **DES fields** use DES DR2 stars. The run stops if an exposure has too few.
+- **Planet X2 fields** use Pan-STARRS stars. A VR magnitude is the Pan-STARRS r magnitude: 25,833 star measurements show no colour term for g−r between 0.2 and 0.9, and redder stars are not used. Exposures with too few stars are left out, up to 5% of a field. One of 130 was: `c4d_140328_054046`, whose sky positions do not match the stars.
 
-**Effect, on one strip of real maps:** E1 is 0.2 mag less deep per night than its headers claim, and the same artificial objects drop from S/N 51 to 37. C1 hardly changes (S/N 32 to 33).
+**Time:** the measurement takes 9 s for the largest Planet X2 field (437 exposures, three CCDs each), with the images already in memory. Three CCDs agree with all CCDs of an exposure to 0.008 mag (95% of 40 DES exposures). A star list takes 1 minute (Planet X2) or 3–6 minutes (DES) to download, once, and downloads while the field's images are fetched. The lists are kept in `data/common/zero_points/`.
 
-**Earlier E1 depths and recovery rates are too optimistic**, including those at 130–180 AU, and need a rerun. Maps, results and cutouts saved before this change keep the old calibration and are still reused if present, so build E1 into a new folder.
+**Effect, on one strip of real maps:** E1 is 0.2 mag less deep per night than its headers claim, and the same artificial objects drop from S/N 51 to 37. C1 hardly changes (S/N 32 to 33). One f209-01 strip is 0.45–0.58 mag less deep per night than its headers claim, and its artificial objects drop from S/N 93 to 65.
+
+**Earlier E1 and f209-01 depths and recovery rates are too optimistic**, including those of E1 at 130–180 AU, and need a rerun. Other Planet X2 fields may have the same problem. Maps, results and cutouts saved before this change keep the old calibration and are still reused if present, so build these fields into a new folder.
 
 ## Backlog · 21 December 2026
 
