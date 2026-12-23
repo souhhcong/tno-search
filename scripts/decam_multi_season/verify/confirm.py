@@ -43,6 +43,7 @@ codepaths.add()
 import kbo_sanity as ks  # noqa: E402
 import search_tile as ms17  # noqa: E402
 import triage as vl  # noqa: E402
+import zero_points  # noqa: E402
 from season_layers import CAP, PIX, _offsets_custom  # noqa: E402
 import s2_common  # noqa: E402
 
@@ -396,6 +397,19 @@ def _select_ccds_for_exp(hdr_path: Path, exp_targets: list[dict[str, Any]]) -> l
     return out
 
 
+def _cutout_header(ph: Any, image: Path, band: str, ra: float, dec: float) -> dict[str, Any] | None:
+    """Header values kept with a cutout. In r, i and z of a DES field MAGZERO is measured from stars on the same CCD;
+    None there means too few stars, and the cutout is left out."""
+    kept = {k: ph[k] for k in ("EXPNUM", "FILTER", "MAGZERO", "MAGZPT", "EXPTIME", "MJD-OBS", "DIMMSEE", "G-SEEING") if k in ph}
+    if band not in ("r", "i", "z") or zero_points.field_of(ra, dec) is None:
+        return kept
+    zero, n_stars = zero_points.measure_chip(image, band)
+    if zero is None:
+        print(f"  left out {image.name}: only {n_stars} DES stars to calibrate it", flush=True)
+        return None
+    return kept | {"MAGZERO": zero, "ZEROFROM": "DES DR2 stars"}
+
+
 def _extract_exp_cutouts(
     key: str,
     exp_info: dict[str, Any],
@@ -446,7 +460,9 @@ def _extract_exp_cutouts(
                 mask_src = "impulse"
             if min(cut.shape) < 32:
                 continue
-            p_keep = {k: ph[k] for k in ("EXPNUM", "FILTER", "MAGZERO", "MAGZPT", "EXPTIME", "MJD-OBS", "DIMMSEE", "G-SEEING") if k in ph}
+            p_keep = _cutout_header(ph, im_p, exp_info["band"], float(r["ra"]), float(r["dec"]))
+            if p_keep is None:
+                continue
             meta = {
                 **r,
                 "key": key,
@@ -1409,7 +1425,9 @@ def _extract_local_lead_cutouts(
             except Exception as exc:
                 print(f"  skip corrupt/unreadable {r['key']} {r['ccd']}: {exc}", flush=True)
                 continue
-            p_keep = {k: ph[k] for k in ("EXPNUM", "FILTER", "MAGZERO", "MAGZPT", "EXPTIME", "MJD-OBS", "DIMMSEE", "G-SEEING") if k in ph}
+            p_keep = _cutout_header(ph, Path(r["path"]), r["band"], ra_p, dec_p)
+            if p_keep is None:
+                continue
             meta = {
                 "lead_id": lead["lead_id"],
                 "field": lead["field"],

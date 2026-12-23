@@ -73,7 +73,7 @@ The offline command checks the release and file hashes, excludes positions withi
 | Folder | Stage | Start with |
 |---|---|---|
 | `run/` | start a search | `search_des.py` (DES fields), `search_x2.py` (Planet X2 fields) |
-| `maps/` | raw images to nightly maps | `tile_builder.py` builds one tile. `des_strips.py` and `x2_strips.py` build a whole field in strips, sharing `field_strips.py` and `sky_grid.py`. `strip_tiles.py` reads tiles for the 130–180 AU search straight from masked strips |
+| `maps/` | raw images to nightly maps | `zero_points.py` measures every DES exposure from DES DR2 stars first, and maps, fakes and `confirm.py` use that value instead of the header's. `tile_builder.py` builds one tile. `des_strips.py` and `x2_strips.py` build a whole field in strips, sharing `field_strips.py` and `sky_grid.py`. `strip_tiles.py` reads tiles for the 130–180 AU search straight from masked strips |
 | `detect/` | nightly maps to candidates | `detector.py` holds the live settings (`THREE`), `linker.py` the search they steer |
 | `verify/` | check leads | `triage.py`, then `confirm.py`. Nothing is a detection before that |
 | `evaluate/` | measure the detector | `bench_run.py` compares two detectors |

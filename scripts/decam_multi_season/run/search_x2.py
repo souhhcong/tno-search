@@ -233,6 +233,9 @@ class X2Field(t5.Field):
     def nights_needed(self, nights: int) -> int:
         return min(5, max(3, nights - 1))
 
+    def zero_points(self, name: str, exposures: dict) -> None:
+        """These fields use VR and partly lie outside DES, so they keep the header values."""
+
     def raw_dir(self, layer: str, extent: tuple[int, int] | None = None) -> Path:
         folder = self.home / t5.TILE
         if layer == "2016":
