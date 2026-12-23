@@ -17,6 +17,7 @@ import codepaths; codepaths.add()  # noqa: E401,E402
 
 from field_registry import FieldConfig, check_disk_reserve, get_field
 from common.orbits import draw_population
+import zero_points
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 V9_CODE = REPO_ROOT / "scripts" / "common" / "v9" / "code"
@@ -158,7 +159,9 @@ def _stage_code(
     keep_dq7: bool,
     d_min: float | None = None,
     d_max: float | None = None,
+    zero_points: dict[str, float] | None = None,
 ) -> Path:
+    """zero_points: measured value of every exposure. None: the archive's header values."""
     code_dir = bench_dir / "code"
     if code_dir.exists():
         shutil.rmtree(code_dir)
@@ -176,6 +179,7 @@ def _stage_code(
         f"RA, DEC, LO, HI, RAW_DIR = {cfg.as_tuple()!r}\n"
         f"OUT = {str(bench_dir.resolve())!r}\n"
         f"BLOCK = 1\n"
+        f"ZERO_POINTS = {zero_points!r}\n"
     )
     (code_dir / "bench_hook.py").write_text(
         HOOK_TEMPLATE.format(
@@ -284,7 +288,8 @@ def build_benchmark(
     fakes_input = bench_dir / "fakes_input.json"
     fakes_input.write_text(json.dumps(fakes_compat, indent=1))
 
-    code_dir = _stage_code(bench_dir, cfg, truth_path, keep_dq7=keep_dq7)
+    zeros = zero_points.calibrate(field_name, zero_points.in_folder(plan, cfg.raw_dir))
+    code_dir = _stage_code(bench_dir, cfg, truth_path, keep_dq7=keep_dq7, zero_points=zeros)
 
     # 1. Clean maps (seed_0)
     clean_maps = bench_dir / "seed_0" / "nightly.npz"

@@ -37,6 +37,7 @@ from field_registry import FieldConfig, check_disk_reserve
 from metrics import BOX_AREA_DEG2, _summarize_pooled_op, far_threshold
 from common.orbits import draw_population
 from prepare import REPO_ROOT, _run_process, _stage_code
+import zero_points
 
 BENCH = REPO_ROOT / "data" / "decam_multi_season" / "bench"
 SEASON_RAW = REPO_ROOT / "data"
@@ -60,6 +61,10 @@ class Field:
     def nights_needed(self, nights: int) -> int:
         """Valid anchor nights that make a pixel count as searched."""
         return 5
+
+    def zero_points(self, name: str, exposures: dict) -> dict[str, float] | None:
+        """Zero point of every exposure, {key: (band, CCD paths)}. None: use the image headers."""
+        return zero_points.calibrate(name, exposures)
 
     def raw_dir(self, layer: str, extent: tuple[int, int] | None = None) -> Path:
         if layer == "2016":
@@ -258,8 +263,9 @@ def stage(folder: Path, layer: str, truth: dict, d_min: float = 250.0, extent: t
     ]
     (folder / "fakes_input.json").write_text(json.dumps(compat))
     cfg = FieldConfig(T.field, RA, DEC, LO, HI, rdir)
+    zeros = T.source.zero_points(layer, zero_points.in_folder(plan, rdir))
     code = _stage_code(folder, cfg, folder / "truth.json", keep_dq7=False,
-                       d_min=d_min if d_min != 250.0 else None)
+                       d_min=d_min if d_min != 250.0 else None, zero_points=zeros)
     if layer != "2016":
         with (code / "fields.py").open("a") as f:
             f.write(f"MAP_ORIGIN = (0, 0)\nMAP_EXTENT = {ext!r}\n")

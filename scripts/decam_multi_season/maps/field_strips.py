@@ -61,13 +61,18 @@ def headers(path):
     return primary, image
 
 
+def header_zero_point(path):
+    primary, image = headers(path)
+    return primary.get("MAGZERO") or image.get("MAGZERO")
+
+
 def footprint(path, target):
     """Bounding box (x0, x1, y0, y1) of a CCD on the field grid with s2_process's 16-pixel margin, and its seeing."""
     import warnings
 
     from astropy.wcs import WCS
 
-    ph, h = headers(path)
+    _, h = headers(path)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         w = WCS(h)
@@ -76,7 +81,7 @@ def footprint(path, target):
     u = np.concatenate((EDGE, EDGE, zero, one)) * nx
     v = np.concatenate((zero, one, EDGE, EDGE)) * ny
     x, y = target.all_world2pix(*w.all_pix2world(u, v, 0), 0)
-    seeing = h["FWHM"] * 0.263 if (ph.get("MAGZERO") or h.get("MAGZERO")) is not None and h.get("FWHM") else None
+    seeing = h["FWHM"] * 0.263 if h.get("FWHM") else None
     return (int(x.min()) - 16, int(x.max()) + 17, int(y.min()) - 16, int(y.max()) + 17), seeing
 
 
@@ -147,7 +152,7 @@ class Layer:
         self.boxes = {(key, chip): box for (key, chip, _), (box, _) in zip(jobs, found)}
         self.unused = sum(s is None for _, s in found)
         if self.unused:
-            print(f"WARNING: {name}: {self.unused} of {len(found)} CCDs have no zero point or seeing, so the maps leave them out", flush=True)
+            print(f"WARNING: {name}: {self.unused} of {len(found)} CCDs have no seeing, so the maps leave them out", flush=True)
         self.seeing = defaultdict(list)
         for (key, chip, _), (_, s) in zip(jobs, found):
             if s is not None:
@@ -157,6 +162,8 @@ class Layer:
             if self.sharp(key):
                 nights[im["ifilter"][0]].add(int(np.floor(im["mjd_obs"] - 0.625)))
         self.band_nights = {band: len(n) for band, n in sorted(nights.items())}
+        self.zero_points = self.season.zero_points(name, {
+            key: (im["ifilter"][0], list(chips.values())) for key, (im, _, chips) in self.plan.items() if self.sharp(key)})
 
     def season_ids(self, mjd):
         return self.season.season_ids(mjd)
@@ -227,7 +234,7 @@ class Layer:
             for f in fakes]))
         cfg = t5.FieldConfig("c2", *self.centre, self.season.lo, self.season.hi, raw)
         code = t5._stage_code(work, cfg, work / "truth.json", keep_dq7=False,
-                              d_min=night.D_MIN if self.name != "2016" else None)
+                              d_min=night.D_MIN if self.name != "2016" else None, zero_points=self.zero_points)
         origin, extent = map_origin(self.dims, rect)
         with (code / "fields.py").open("a") as f:
             f.write(f"MAP_ORIGIN = {origin!r}\nMAP_EXTENT = {extent!r}\n")

@@ -1,6 +1,6 @@
 """Build nightly matched-filter maps (psi, phi) from S2 instcal CCDs.
 
-Steps per exposure: mask bad pixels (DQ mask), subtract background, scale to ZP=25,
+Steps per exposure: mask bad pixels (DQ mask), subtract background, scale to ZP=25 (with fields.ZERO_POINTS if set),
 resample onto a common tangent-plane grid, Gaussian-homogenise to TARGET_FWHM.
 Per band: median template over all nights (a moving body is elsewhere on other
 nights), difference image = image - template. Optional fake moving sources are
@@ -66,6 +66,12 @@ def headers(path):
         return f[0].header, f[1].header
 
 
+def zero_point(key, ph, h):
+    """The measured value where fields.py lists them, otherwise the archive's."""
+    measured = getattr(fields, "ZERO_POINTS", None)
+    return measured.get(key) if measured is not None else ph.get("MAGZERO") or h.get("MAGZERO")
+
+
 def background(img):
     """Block-median background (128 px blocks), bilinearly upsampled."""
     b = 128
@@ -94,7 +100,7 @@ def process_exposure(entry):
         if not os.path.exists(fi):
             continue
         ph, h = headers(fi)
-        if (ph.get("MAGZERO") or h.get("MAGZERO")) is not None and h.get("FWHM"):
+        if zero_point(key, ph, h) is not None and h.get("FWHM"):
             fwhms.append(h["FWHM"] * 0.263)
     tick("headers")
     if not fwhms or np.median(fwhms) > TARGET_FWHM:
@@ -110,7 +116,7 @@ def process_exposure(entry):
             continue
         ph, h = headers(fi)
         tick("image_header")
-        zp = ph.get("MAGZERO") or h.get("MAGZERO")
+        zp = zero_point(key, ph, h)
         if zp is None:
             continue
         gain = 10 ** (0.4 * (25.0 - zp))

@@ -147,10 +147,11 @@ def _make_x2_block_layer_class():
                 jobs = [(key, chip, path) for key, (_, _, chips) in self.plan.items() for chip, path in chips.items()]
                 with ThreadPoolExecutor(8) as pool:
                     found = list(pool.map(lambda j: field_strips.footprint(j[2], self.target), jobs))
+                    zeros = list(pool.map(lambda j: field_strips.header_zero_point(j[2]), jobs))
                 self.boxes = {(key, chip): box for (key, chip, _), (box, _) in zip(jobs, found)}
                 self.seeing = defaultdict(list)
-                for (key, chip, _), (_, s) in zip(jobs, found):
-                    if s is not None:
+                for (key, chip, _), (_, s), zero in zip(jobs, found, zeros):
+                    if s is not None and zero is not None:
                         self.seeing[key].append(s)
                 boxes_json: dict[str, dict[str, list[int]]] = {}
                 for (k, c), box in self.boxes.items():
