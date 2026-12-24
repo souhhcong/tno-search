@@ -127,6 +127,18 @@ An approved raw-image backup uses the rclone remote `tnodrive:tno-search` and `s
 
 Drive retains the old bundle names. Restore through the cache, which uses [the path mapping](../scripts/common/data_layout.json). For example, `field_runs/x3/raw/S12.tar` maps to CCD S12 under `data/common/field_runs/x3/raw`.
 
+## Season-match maps of E1 and C1 on Drive (24 December 2026)
+
+The four `maps_*` folders of `work/season-match/e1` and of `work/season-match/c1` (22.6 GB each) are moved to the project's Drive as `season-match-maps/<e1 or c1>/<folder>/<name>.npy.zst`. `maps_on_drive.json` in each local folder lists the files moved, with sizes and checksums. The links in `work/season-match/e1_fine` lead to the E1 maps, so they work again only after a restore.
+
+The image cache does not know these files, so restore them by hand. One field needs 23 GB, plus about 10 GB while unpacking. For E1:
+
+```bash
+rclone copy tnodrive_ro:tno-search/season-match-maps/e1 work/season-match/e1 --transfers 4 && zstd -d --rm work/season-match/e1/maps_*/*.zst
+```
+
+Check the unpacked files against `sha256` in that list. The peak lists, leads and logs stayed on this Mac.
+
 ## Layout
 
 `data/` is grouped like `scripts/`: `common/` (images in `field_runs` and `s2_raw`, the image cache, Drive manifests, `decam_recent`), `decam_multi_season/` (`bench`, `multiseason*`), `decam_single_season/` (`v2`–`v10_3`, `overnight`, `cross_season`, `s1_blind`, `candidate_a`, ...), `rubin/`, `planet_x2/` (`hsc`, `band_coverage`), `kbmod_compare/`, `outreach/`, `surveys/` (other teams' lists) and `attic/` (ZTF, Milky Way and Planet Nine region work). The folders were regrouped on 16 December 2026; `scripts/common/data_layout.json` maps each old folder to its new place.

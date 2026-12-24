@@ -14,7 +14,7 @@ Which telescopes have images or detections we can use, whether they still observ
 | [Rubin](#rubin-84-m-chile) | Yes | South and ecliptic | about 24.5 | Alerts yes, images no | Alerts tested, work | Linking alerts |
 | [Subaru HSC](#subaru-hyper-suprime-cam-82-m-hawaii) | Not checked | Selected fields | 24.3–26.0 by band | Yes, with free accounts | Sites answer | Deep search, recovering objects |
 | [VST](#vst-omegacam-26-m-chile) | Yes | South, selected fields | r 23.8–24.2 in 320 s (measured) | Yes, after 12 months | Tested, reduced service until 3 January | Recovering objects |
-| [CFHT](#cfht-megacam-36-m-hawaii) | Yes | North and equator | 24.1–25.2 (OSSOS) | Yes, after 12 months | Works, slow | Listings only |
+| [CFHT](#cfht-megacam-36-m-hawaii) | Yes | North and equator | 24.1–25.2 (OSSOS) | Yes, after 12 months | Works, slow | Recovering objects |
 | [Pan-STARRS1](#pan-starrs1-18-m-hawaii) | Survey ended 2014 | Dec > −30° | about 22 | Yes | Tested, works | Trial on known objects |
 | [ZTF](#ztf-12-m-california) | Yes, phase ends 31 December 2026 | North | about 20.5 | Yes, after 60 days | Tested, works | Coverage estimate only |
 | [Euclid](#euclid-12-m-space) | Yes | 1,900 deg² plus deep fields | I_E about 26.2 | Yes | Tested, works | Listings only |
@@ -24,10 +24,12 @@ Which telescopes have images or detections we can use, whether they still observ
 
 Depths are 5σ magnitudes from [our band comparison](hsc-deep-plan.md#other-public-data-in-the-band-16-december-2026) unless a section says otherwise. They mix filters and definitions, so use them to rank surveys, not to plan a detection.
 
+For every other archive the MPC accepts, see the [sorted list with MPC codes](#every-archive-on-the-mpcs-list-sorted-by-use-for-tnos).
+
 **Which to try first for a new object:**
 1. **DECam:** most sky, most nights, and single CCDs can be fetched.
 2. **VST and Subaru HSC:** as deep or deeper, where they happen to cover the path.
-3. **CFHT:** a last resort, since files come whole and its archive search is slow.
+3. **CFHT:** also deep, and single detectors can be fetched, but its archive search is slow.
 4. **Pan-STARRS1 and ZTF:** only for objects brighter than about 22 and 20.5.
 
 ## DECam (Blanco 4 m, Chile)
@@ -119,6 +121,7 @@ Whether the camera is observing now was not checked.
 |---|---|---|
 | [2026 EB130](rubin.md#precovery-of-2026-eb130-24-december-2026), about 41 AU | 50 exposures in g and r, 2023–2024 | The first 15 alone found nothing. All 50 with DECam gave the orbit that predicted the 2013, 2016 and 2021 images |
 | [41 AU object in COSMOS](rubin.md#links-at-4080-au-against-the-mpc-catalogue-23-december-2026) | 20 r exposures, five nights, 2020–2022 | Found where predicted. Orbit errors shrank three to four times |
+| [DEEP2-3 object with a stretched orbit](hsc-deep2-3-search-plan.md#pilot-results) | Ten i exposures, 29 November and 3 December 2020 | Found, later confirmed by DECam images of 2017–2018 |
 
 **Lesson:** list every year and band at the start. The first EB130 list held only r images from 2024 and missed the 2023 nights that mattered.
 
@@ -139,12 +142,19 @@ Whether the camera is observing now was not checked.
 - **Search:** the [Canadian Astronomy Data Centre](https://www.cadc-ccda.hia-iha.nrc-cnrc.gc.ca/en/), TAP service `https://ws.cadc-ccda.hia-iha.nrc-cnrc.gc.ca/argus/sync`. No login for public records.
 - **Keep queries narrow.** A date-limited one took 6 s. Queries by image footprint, and counts, timed out here and in the EB130 work. What worked there was asking for target positions in date slices (`others_cfht.py`, local).
 - **Moving objects:** its SSOIS tool finds images along an orbit, for many telescopes. It receives the object's positions, so use it only for published objects.
-- **Files come whole**, about 300 MB each.
+- **Download single detectors.** The files are at `https://ws.cadc-ccda.hia-iha.nrc-cnrc.gc.ca/raven/files/cadc:CFHT/<id>p.fits.fz` and accept byte ranges. One detector is about 9 MB, a whole file about 300 MB. Local example: `layout.py` in `data/planet_x2/hsc/deep23/elsewhere/cfht2015/`.
+- **Header positions can be off** by up to 13 pixels towards the end of a detector. Refit them to catalogue stars.
 
-**Used for:** listings only. No CFHT pixels are on this Mac.
-- **2026 EB130:** no exposure listed since 2012 covers more than 13% of its early search strip in one night. Once the orbit was known, three r exposures of 25 February 2015 became a good match (912 MB, expected S/N about 8). They were not downloaded.
-- **41 AU object:** no exposure on its path; the nearest MegaCam field was 1.07° away.
-- **Trap:** CADC also lists Subaru HSC, but only to April 2016.
+**Used for:**
+
+| Object | CFHT images | Result |
+|---|---|---|
+| [First DEEP2-3 object](hsc-deep2-3-search-plan.md#pilot-results) | Six detectors, 10 and 11 September 2015 | Found where predicted. Its sightings now span 6.1 years |
+| 2020 MK53 | Eight exposures of 1–2 June 2019, plus others to learn the camera pattern | Not found. Half of the artificial objects were recovered at gri 26.0 (local report in `work/mk53-stars/cfht_deep/`) |
+| [2026 EB130](rubin.md#precovery-of-2026-eb130-24-december-2026) | Listings only | Three r exposures of 25 February 2015 are a good match, expected S/N about 8, not downloaded. The 912 MB in our notes is for whole files |
+| 41 AU object in COSMOS | Listings only | No exposure on its path. The nearest MegaCam field was 1.07° away |
+
+**Trap:** CADC also lists Subaru HSC, but only to April 2016.
 
 ## Pan-STARRS1 (1.8 m, Hawaii)
 
@@ -230,6 +240,85 @@ All have ended. They matter only for large, distant planets.
 | ATLAS | Observing. [Forced photometry](https://fallingstar-data.com/forcedphot/) after registration | Too shallow for most of our objects |
 | VISTA | Camera [retired in March 2023](https://ui.adsabs.harvard.edu/abs/2023Msngr.191...42E/abstract). [VISTA archive](http://vsa.roe.ac.uk/) and ESO | Near infrared. Not looked into |
 
+## Every archive on the MPC's list, sorted by use for TNOs
+
+The MPC lists [38 archives with their observatory codes](https://docs.minorplanetcenter.net/mpc-ops-docs/archival-submissions/how-to-submit-archival-observations/). This sorts all of them by how much they help us find or track distant objects.
+
+**How it was sorted:** "TNOs found" counts discovery sites in the MPC's [TNO list](https://www.minorplanetcenter.net/iau/lists/TNOs.html) of 4,156 objects on 24 December 2026. Centaurs and scattered-disc objects are on a [separate list](https://www.minorplanetcenter.net/iau/lists/Centaurs.html) and are not counted. The groups are our judgement from those counts, depth and field size. Depths marked C are from [CATCH](https://catch.astro.umd.edu/about), a search tool for several of these archives.
+
+### Best for finding TNOs
+
+| Archive | MPC codes | TNOs found | Notes |
+|---|---|---:|---|
+| Mauna Kea | 568, T09, T14 (also T10–T13, T16, T17) | 1,893 | Subaru is T09, [HSC section](#subaru-hyper-suprime-cam-82-m-hawaii). CFHT is T14, [CFHT section](#cfht-megacam-36-m-hawaii). 568 is a shared older code with 1,319 of these. T10–T13 are of no use here; T16 and T17 are Keck, with small fields |
+| DECam | W84 | 683 | Our main source, [DECam section](#decam-blanco-4-m-chile) |
+| Rubin | X05 | 234 | Alerts are public, images are not, [Rubin section](#rubin-84-m-chile) |
+| New Horizons search | 266 (Subaru), 267 (CFHT) | 185 | All under 266. Very deep, but one small area of sky |
+| VST | X11 | 0 | Recovered three of our closer objects, [VST section](#vst-omegacam-26-m-chile) |
+
+### Useful for older positions
+
+| Archive | MPC codes | TNOs found | Notes |
+|---|---|---:|---|
+| Cerro Tololo | 807 | 340 | Best archive we have not tried: 93,469 raw Mosaic II sky frames at [NOIRLab](https://astroarchive.noirlab.edu/), from before DECam |
+| Pan-STARRS | F51, F52 | 306 | r about 21.8 (C). Public images are F51 only, 2009–2015, [Pan-STARRS section](#pan-starrs1-18-m-hawaii) |
+| Kitt Peak | 695 | 285 | Use Mosaic-1: 41,491 raw sky frames at NOIRLab, 25,382 of them within 30° of the equator. Of 71,255 Mosaic-3 frames, 91% are north of Dec +30°, away from the ecliptic |
+| ESO | 262, 309, 809 | 55 | The older Wide Field Imager (809) can be searched like [VST](#vst-omegacam-26-m-chile) |
+| NEAT Palomar | 644 | 19 | V about 20 (C), 2001–2003 |
+| Spacewatch | 291, 691 | 14 | V about 21.7 (C), 2003–2016 |
+| La Palma | 950 | 10 | Wide-field camera archive in Cambridge. Its page answers; no search tried |
+| Sloan (SDSS) | 645 | 2 | About 22. Repeat visits mainly in Stripe 82 |
+| Catalina | V00, G83, G96 (also 703, I52, V06) | 1 | Only the larger telescopes: Bok (V00), LBT (G83), Mt. Lemmon (G96). Bok and Mt. Lemmon also found 50 objects on the Centaur list |
+
+### Only for an object already known
+
+| Archive | MPC codes | TNOs found | Notes |
+|---|---|---:|---|
+| Hubble | 250 | 7 | Deep, tiny field |
+| JWST | 274 | 0 | Deep, tiny field |
+| Gemini North, Gemini South | T15, I11 | 0 | Small fields. The archive asks us for a login |
+| SOAR | I33 | 0 | Small field |
+| ZTF | I41 | 1 | Bright objects only, about 20.5, [ZTF section](#ztf-12-m-california) |
+| SkyMapper | Q55 | 0 | Bright objects only, about 20–22 in the main survey (C), [SkyMapper section](#skymapper-13-m-australia) |
+
+### Recheck later
+
+| Archive | MPC codes | Notes |
+|---|---|---|
+| Euclid | 273 | Deep and wide. Release 1 covers COSMOS and C3 but not the centres of E1, S2 or X3, [Euclid section](#euclid-12-m-space) |
+| Roman | 289 | Still being commissioned |
+| NEO Surveyor | C58 | Launch [no earlier than September 2027](https://www.ipac.caltech.edu/project/neo-surveyor). Built for near-Earth objects |
+
+### Not useful for TNOs
+
+| Archive | MPC codes | Why |
+|---|---|---|
+| ATLAS | M22, R17, T05, T08, W68 | Too shallow. No TNOs found |
+| Haleakala NEAT/GEODSS | 566 | V about 19 (C) |
+| Lowell LONEOS | 699 | V about 18–19 (C) |
+| Siding Spring | 413, E12 | One TNO, in 1995 |
+| Perth, Bickley | 323 | No TNOs found |
+| Asiago, Cima Ekar | 098, 209 | No TNOs found |
+| ESA telescopes | 033, 204, 246, B63, J04, J75, L80, Q12, W57, W98, Z33, Z58, Z84 | Mostly small telescopes. No TNOs found |
+| Las Cumbres (LCO) | E10, F65, K91, K92, K93, L09, Q58, Q63, Q64, T03, T04, V37, V38, V39, W85, W86, W87, W89, W97, Z17, Z21, Z24, Z31 | Small follow-up telescopes, 0.4–2 m. No TNOs found |
+| Gaia | 258 | Star catalogue, no survey images to search |
+| TESS | C57 | Very large pixels. A [stacking search](https://arxiv.org/abs/2010.13791) recovered known objects to V 22.3, but its new candidates were [questioned](https://arxiv.org/abs/2204.02230) |
+| WISE / NEOWISE | C51 | TNOs are too cold and faint for it, [infrared section](#infrared-surveys-wise-iras-akari) |
+| Spitzer | 245 | Infrared, small field |
+| NEOSSat | C53 | Small satellite telescope |
+| SOHO, STEREO | 249, C49, C50 | Watch the Sun |
+
+### Productive sites missing from the MPC's list
+
+| Site | MPC codes | TNOs found |
+|---|---|---:|
+| Palomar | 675 | 36 |
+| Magellan and Las Campanas | 268, 269, 304 | 30 |
+| KMTNet | W93 | 21 |
+| Apache Point | 705 | 16 |
+
+**VST's code is X11, not 309.** 309 is Cerro Paranal in general. Our local VST files use 309, so change it before sending any VST position to the MPC.
+
 ## Reference services
 
 These give known objects, orbits and star positions, not images.
@@ -249,3 +338,4 @@ These give known objects, orbits and star positions, not images.
 - Actual downloads. Only searches and listings were tested.
 - Total sky area with public VST or CFHT images.
 - Euclid coverage away from the field centres above.
+- Depth and sky coverage of the older Mosaic and Wide Field Imager images.

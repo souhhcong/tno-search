@@ -1,6 +1,6 @@
 # HSC-SSP search in Planet X2's band
 
-**Stopped by user request on 16 December 2026.** Four bright-mode cells were searched with zero real candidates. The final section lists incomplete work. Do not resume without a new request. The original plan follows.
+**Stopped by user request on 16 December 2026.** Four bright-mode cells were searched with zero real candidates. The final section lists incomplete work. Do not resume without a new request. The original plan follows. A separate draft covers [other distant objects in DEEP2-3](hsc-deep2-3-search-plan.md).
 
 "Planet X2" is the planet of Lykawka, Bernardinelli & Horner (2026, [arXiv:2611.39197](https://arxiv.org/abs/2611.39197)), not the DES field X2. The paper gives orbits, not a sky position. The band below is our own calculation (as on the status site): q = 200 AU, a = 350–500 AU, tilt 1–15° equally likely, any orbit direction, so the planet is within 15° of the ecliptic.
 

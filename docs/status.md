@@ -15,6 +15,40 @@ We combine nights of public images along possible orbits to look for objects 180
 | Explore other data | [Observatories and archives](observatories.md), [survey comparisons](surveys.md), [Rubin feasibility](rubin.md), [HSC work stopped](hsc-deep-plan.md), [next DECam fields for Planet X2](hsc-deep-plan.md#next-decam-fields-to-search-for-planet-x2-16-december-2026) |
 | Reconstruct earlier work | [History](../PROGRESS.md), [archives](archive/), [rules audit](rules-audit.md) |
 
+## Precovery of the IRAS–AKARI Planet Nine candidate · 23 December 2026
+
+**Nothing found.** We stacked 53 public DECam exposures (2013–2018) along every orbit through the two far-infrared positions of [Phan et al. 2025](https://arxiv.org/abs/2504.17288), 300–900 AU. The strongest peak scored 6.98 against a cutoff of 7.91. In 20 control searches the strongest peaks ran from 6.93 to 7.61. The [rules](precovery-iras-akari-plan.md) were written before the search, which was run once.
+
+**Depth:** 50% at r = 24.65 and 95% at r = 24.32, from 600 artificial objects. The published [catalogue search](https://github.com/papexlabs/iras-akari-candidate-search) reaches 23.34 (50%). A body of 2.9 Earth radii at 700 AU would have been found (95%) down to an albedo of 0.05, and one of 1.4 Earth radii down to 0.21.
+
+**Methane colours:** a second search assuming Neptune's colours also found nothing. Its strongest peak scored 7.27 against a cutoff of 8.14. Depth in r is 24.61 (50%) and 24.06 (95%).
+
+**Limits:** solar and Neptune colours only, the December 2006 AKARI date only, and artificial objects were added to the filtered maps rather than to raw pixels. It says nothing about orbits that miss either position. Code: `scripts/precovery/`. Results stay local in `data/precovery/iras_akari/`.
+
+## Two vanished AKARI sources as Planet Nine · 23 December 2026
+
+[Chen et al. 2025](https://arxiv.org/abs/2506.12854) list two far-infrared sources, each seen twice within a day and gone six months later. For each we stack public DECam images to the end of 2018 along every bound orbit at 400–900 AU through its one position.
+
+**J0250 (July 2007): nothing found.** Over 124 exposures the strongest peak scored 8.17 against a cutoff of 8.73, and the number of weaker peaks matches the controls. In 10 control searches the strongest peaks ran from 7.71 to 8.59. Depth is r = 24.58 (50%) and 24.23 (95%), from 600 artificial objects with solar colours. A body of 2.9 Earth radii at 700 AU would have been found (95%) down to an albedo of 0.05, and one of 1.4 Earth radii down to 0.23.
+
+**J0301 (July 2006): not searched yet.** Its 109 exposures are mapped and its code is frozen, but no control has finished and no real search has run. What is left takes about 1 hour 40 minutes on the GPU, with `one_point_stack.py`: `controls j0301 10`, `cutoff j0301`, `fakes j0301 600`, then `real j0301` once.
+
+**Two false starts, both caught before any real result was seen.** The [first plan](precovery-akari-single-plan.md) let one patch of leftover star light on one night make up to 78 peaks. The [second](precovery-akari-ten-exposures-plan.md) lost about 4% of bright artificial objects because refinement drifted onto unbound orbits. The [plan used](precovery-akari-bound-orbits-plan.md) fixes both and has fresh controls. After it was frozen, one crash fix was added for J0301: drift squares seen by fewer than 10 maps are skipped.
+
+**Limits:** solar colours, artificial objects added to the filtered maps and not to raw pixels, and planets only between 400 and 900 AU. The AKARI sources may themselves be noise or transients.
+
+## Subaru check of 2020 MK53 · 22 December 2026
+
+**No convincing recovery on the predicted June 22, 2020 track.** We fit the stationary star's 2.291-hour variation on June 20 and 25 and removed the prediction before stacking the 91 June 22 visits. The centered template score fell from +11.80 to +3.82 and the PCA score from +0.99 to −2.63. In an exploratory subset of 39 visits with more than one seeing width of separation, corrected scores were +0.26 and −0.12. Adding an artificial r = 25.6 object on that track gave +11.40 and +9.26 in the subset. Scores use local scatter. This checks one track in archival data and cannot rule out MK53. Local scripts, measurements and reproduction instructions are in `work/mk53-stars/recovery/`.
+
+**June 25 remains inconclusive.** A sinusoid fitted on June 20 and 22 worsened the June 25 star's scatter (0.64% to 0.70%). The original template and PCA scores of +1.69 and +2.71 changed to +1.75 and +2.57 after fitting both sources in each exposure. The 40 visits separated by more than one seeing width gave +2.14 and +0.57. Injecting an r = 26.3 source before fitting raised the 84-visit scores to +5.49 and +5.83. These are totals including the existing scene. Local HSCLA warps end at 13:32 UTC, with 36 later 90-second exposures in the catalog outside this test. See `work/mk53-stars/june25/`.
+
+**June 25 archive follow-up.** HSCLA2020 returned 103 chips each for control visits 222230 and 222232 and zero records for the next 36 requested visits across all chips. The calibrated files also end at 222232. [NAOJ reports that SMOKA is suspended](https://www.adc.nao.ac.jp/E/index-e.htm). No late pixels were recovered. Adding the earlier 30-second exposure 222064 gave per-exposure star-subtracted scores of +1.74 and +2.58, essentially unchanged. See `work/mk53-stars/late/` for the visit list and checks.
+
+## 2020 MK53 in June 2018 DECam S13 · 22 December 2026
+
+**No convincing recovery.** All 30 VR visits, masks and weights are local. Relative stellar registration corrected large header errors, including 1,213 pixels in 753836. At the JPL W84 positions 26 visits passed the pixel cuts, scoring −0.29 overall. The strongest of 2,017 adequately covered exploratory tracks crossed bright stationary sources, and 14 of 40 displaced searches had maxima at least as high. At 108 usable offset positions, 23 artificial sources passed at approximate VR 25.6 and one at 26.3. The passband differs from Subaru r and the short arc leaves many possible paths untested. See `work/mk53-stars/decam/search/MK53-S13.md` for the methods, caveats and local rerun steps.
+
 ## Brightness calibration of the DES fields · 23 December 2026
 
 **The archive's brightness calibration of E1 is wrong.** Against DES DR2 stars its header zero points are about 0.2 mag too low in r, 0.4 too high in i and 0.7 too high in z, in 2014–2017. C1 is right to 0.1 mag, with a few exposures off by up to 0.7. C2 agrees to 0.06 on four exposures. S1, S2, C3 and X1–X3 are not measured yet.
