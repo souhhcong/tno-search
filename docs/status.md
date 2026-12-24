@@ -12,7 +12,7 @@ We combine nights of public images along possible orbits to look for objects 180
 | Design a test or quote depth | [Fakes](fakes.md), [validation](validation.md), [evaluation](evaluation.md) |
 | Select tiles or manage images | [Seasons](seasons.md), [image cache](data.md) |
 | Follow up a detection | [Night searches](night-search.md) |
-| Explore other data | [Survey comparisons](surveys.md), [Rubin feasibility](rubin.md), [HSC work stopped](hsc-deep-plan.md), [next DECam fields for Planet X2](hsc-deep-plan.md#next-decam-fields-to-search-for-planet-x2-16-december-2026) |
+| Explore other data | [Observatories and archives](observatories.md), [survey comparisons](surveys.md), [Rubin feasibility](rubin.md), [HSC work stopped](hsc-deep-plan.md), [next DECam fields for Planet X2](hsc-deep-plan.md#next-decam-fields-to-search-for-planet-x2-16-december-2026) |
 | Reconstruct earlier work | [History](../PROGRESS.md), [archives](archive/), [rules audit](rules-audit.md) |
 
 ## Brightness calibration of the DES fields · 23 December 2026
