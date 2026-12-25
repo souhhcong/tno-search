@@ -82,8 +82,8 @@ static float solve(thread const Point *pts, int n, float epoch, float mu, float 
     return chi;
 }
 
-// Chi-square of an offset, with the orbit's own uncertainty and `extra` variance per axis.
-static float distance2(float2 e, thread float h[2][6], thread float r[6][6], float extra) {
+// Variance in x, covariance and variance in y of a predicted place: the orbit's own uncertainty and `extra` per axis.
+static float3 spread(thread float h[2][6], thread float r[6][6], float extra) {
     float z[2][6];
     for (int c = 0; c < 2; c++)
         for (int j = 0; j < 6; j++) {
@@ -93,7 +93,13 @@ static float distance2(float2 e, thread float h[2][6], thread float r[6][6], flo
         }
     float a = extra, b = 0, d = extra;
     for (int j = 0; j < 6; j++) { a += z[0][j] * z[0][j]; b += z[0][j] * z[1][j]; d += z[1][j] * z[1][j]; }
-    return (d * e.x * e.x - 2 * b * e.x * e.y + a * e.y * e.y) / (a * d - b * b);
+    return float3(a, b, d);
+}
+
+// Chi-square of an offset with that variance.
+static float distance2(float2 e, thread float h[2][6], thread float r[6][6], float extra) {
+    float3 v = spread(h, r, extra);
+    return (v.z * e.x * e.x - 2 * v.y * e.x * e.y + v.x * e.y * e.y) / (v.x * v.z - v.y * v.y);
 }
 
 static int load(device const Point *points, device const Track &t, thread Point *pts, thread float *s) {
@@ -103,26 +109,59 @@ static int load(device const Point *points, device const Track &t, thread Point 
     return n;
 }
 
-// Detections each track may have become. First call with write = 0 fills count, the second fills out from offset.
+// One night's detections in square cells, row by row. `first` is the night's first entry in the table of cell starts,
+// which has one entry more than the night has cells. `span` is half the night's length in days.
+struct Night { Point middle; float x0, y0, cell, span; uint first, columns, rows, id; };
+struct Wanted { uint nights, own, least; };      // nights in all, own nights per track, fewest nights with a detection
+
+// Detections each track may have become, night by night, outside its own nights. The track is predicted once per night and
+// only the cells its strip crosses are opened. `placed` holds the detections in cell order, `item` their numbers.
+// Counts them all, writes the first `room` from the track's offset on, and reports none if they lie on too few nights.
 kernel void reach(device const Track *tracks [[buffer(0)]], device const Point *points [[buffer(1)]],
-                  device const Point *dets [[buffer(2)]], constant Params &p [[buffer(3)]],
+                  device const Point *placed [[buffer(2)]], constant Params &p [[buffer(3)]],
                   device const uint *offset [[buffer(4)]], device uint *count [[buffer(5)]],
-                  device uint *out [[buffer(6)]], constant uint &write [[buffer(7)]], uint id [[thread_position_in_grid]]) {
+                  device uint *out [[buffer(6)]], constant uint &room [[buffer(7)]],
+                  device const Night *nights [[buffer(8)]], device const uint *start [[buffer(9)]],
+                  device const uint *item [[buffer(10)]], device const uint *own [[buffer(11)]],
+                  constant Wanted &want [[buffer(12)]], uint id [[thread_position_in_grid]]) {
     Point pts[MOST]; float s[6], r[6][6];
     device const Track &t = tracks[id];
     int n = load(points, t, pts, s);
     solve(pts, n, t.epoch, p.mu, p.sigma, s, r);
-    uint found = 0;
-    for (uint i = 0; i < p.detections; i++) {
+    uint found = 0, seen = 0;
+    float rate = 2 * (.0175f * s[4] + length(float3(s[2], s[3], s[5])));      // most a track moves in a day
+    for (uint k = 0; k < want.nights; k++) {
+        device const Night &a = nights[k];
+        bool used = false;
+        for (uint i = 0; i < want.own; i++) used |= own[id * want.own + i] == a.id;
+        if (used) continue;
         float h[2][6];
-        Point d = dets[i];
-        float2 e = float2(d.x, d.y) - predict(s, d.t - t.epoch, float3(d.ex, d.ey, d.ez), p.mu, h);
-        if (distance2(e, h, r, p.floor2) < p.reach2) {
-            if (write) out[offset[id] + found] = i;
-            found++;
+        float2 at = predict(s, a.middle.t - t.epoch, float3(a.middle.ex, a.middle.ey, a.middle.ez), p.mu, h) - float2(a.x0, a.y0);
+        float3 v = spread(h, r, p.floor2);
+        // The strip is an ellipse: at height y its middle is lean * y and its half-width at most `wide`. The orbit's
+        // variance and the place change a little within the night, hence 1.05 and `spare`.
+        float lean = v.y / v.z, side = 1.05f * sqrt(p.reach2), spare = rate * a.span + 1e-6f;
+        float tall = side * sqrt(v.z) + spare, wide = side * sqrt(max(v.x - v.y * lean, 0.f)) + spare * (1 + fabs(lean));
+        float low = floor((at.y - tall) / a.cell), high = floor((at.y + tall) / a.cell);
+        if (!(high >= 0 && low < a.rows)) continue;
+        uint before = found;
+        for (int row = max(low, 0.f), last = min(high, a.rows - 1.f); row <= last; row++) {
+            float y0 = lean * max(row * a.cell - at.y, -tall), y1 = lean * min((row + 1) * a.cell - at.y, tall);
+            float left = floor((at.x + min(y0, y1) - wide) / a.cell), right = floor((at.x + max(y0, y1) + wide) / a.cell);
+            if (!(right >= 0 && left < a.columns)) continue;
+            uint line = a.first + row * a.columns;
+            for (uint i = start[line + uint(max(left, 0.f))], end = start[line + uint(min(right, a.columns - 1.f)) + 1]; i < end; i++) {
+                Point d = placed[i];
+                float2 e = float2(d.x, d.y) - predict(s, d.t - t.epoch, float3(d.ex, d.ey, d.ez), p.mu, h);
+                if (distance2(e, h, r, p.floor2) < p.reach2) {
+                    if (found < room) out[offset[id] + found] = item[i];
+                    found++;
+                }
+            }
         }
+        seen += found > before;
     }
-    count[id] = found;
+    count[id] = seen < want.least ? 0 : found;
 }
 
 // One fit per pairing of a track with a detection, then the nights of the other season it also hits.

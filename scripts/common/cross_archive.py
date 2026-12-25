@@ -122,6 +122,8 @@ def build_jobs(plan, raw, chunk=None, workers=None, priority=None):
     missing_dqm = []
     for key, im, mk, want in plan:
         for kind, meta, bucket in (("img", im, missing_img), ("dqm", mk, missing_dqm)):
+            if meta is None:
+                continue
             need = [w for w in want if not (raw / f"{key}_{w[1]}_{kind}.fits").exists()]
             if need:
                 bucket.append((key, kind, meta["md5sum"], need))
@@ -201,6 +203,8 @@ def modal_jobs(plan, raw):
     jobs = []
     for key, im, mk, want in plan:
         for kind, meta in (("img", im), ("dqm", mk)):
+            if meta is None:
+                continue
             need = [[int(i), e] for i, e in want if not (Path(raw) / f"{key}_{e}_{kind}.fits").is_file()]
             if need:
                 jobs.append([key, kind, meta["md5sum"], meta.get("filesize"), need])
@@ -235,7 +239,8 @@ def modal_fetch(jobs, raw):
 
 
 def fetch(plan, on_done=None, priority=None, *, total_bytes=0):
-    """Fetch approved CCDs. For a split transfer pass its full size on every call."""
+    """Fetch approved CCDs. For a split transfer pass its full size on every call. A plan entry is (key, image, mask,
+    CCDs); give None for the image or the mask to leave it out."""
     plan = list(plan)
     jobs = modal_jobs(plan, RAW)
     if not jobs:

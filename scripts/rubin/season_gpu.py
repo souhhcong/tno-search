@@ -22,7 +22,10 @@ from scripts.common.rubin_orbit import AS, MASSES
 
 HERE = Path(__file__).resolve().parent
 MOST = 15           # nights of a track used in the fit
-WORK = 1.5e9        # track-detection tests in one GPU call, about a second
+WORK = 1.5e9        # pairs of detections in one GPU call of `asteroids`, about 0.1 s
+VISITS = 2e7        # nights looked at in one GPU call of `reach`, all tracks together
+CELL = 240.0        # arcsec, smallest side of a night's cells
+ROOM = 32           # detections in a track's strip kept in the first pass; 99% of the southern tracks have under 20
 JOBS = 400_000      # fits in one GPU call
 SPEEDS = (10.0, 200.0)  # arcsec per hour of an asteroid; an object at 25 AU stays below 6
 HOURS = 1.0         # longest time between two detections of an asteroid's track
@@ -41,6 +44,7 @@ class Rule:
 SEASONS = Rule()
 POINT = np.dtype([(k, "f4") for k in ("x", "y", "t", "ex", "ey", "ez")])
 TRACK = np.dtype([("first", "u4"), ("count", "u4"), ("epoch", "f4"), ("state", "f4", 6)])
+NIGHT = np.dtype([("middle", POINT)] + [(k, "f4") for k in ("x0", "y0", "cell", "span")] + [(k, "u4") for k in ("first", "columns", "rows", "id")])
 FIT = np.dtype([("state", "f4", 6), ("chi", "f4"), ("nights", "u4"), ("match_chi", "f4"), ("hits", "u4", 8)])
 PARAMS = np.dtype([("tracks", "u4"), ("detections", "u4")] + [(k, "f4") for k in (
     "mu", "sigma", "floor2", "reach2", "match2", "per_dof", "spare")])
@@ -104,25 +108,69 @@ def tracks(states: np.ndarray, epochs: np.ndarray, counts: np.ndarray) -> np.nda
     return out
 
 
+def _part(track: np.ndarray, pts: np.ndarray) -> list[np.ndarray]:
+    """These tracks with only their own points: every buffer is copied to the GPU."""
+    low, high = int(track["first"].min()), int((track["first"] + track["count"]).max())
+    out = track.copy()
+    out["first"] -= low
+    return [out, pts[low:high]]
+
+
 def _params(count: int, detections: int, rule: Rule) -> np.ndarray:
     return np.array([(count, detections, MASSES.sum(), rule.sigma / AS, (rule.floor / AS) ** 2, rule.reach ** 2, rule.match ** 2,
                       rule.per_dof, 0)], PARAMS)
 
 
-def reach(track: np.ndarray, pts: np.ndarray, dets: np.ndarray, rule: Rule = SEASONS) -> tuple[np.ndarray, np.ndarray]:
-    """Detections in each track's strip: offsets (one more than tracks) and indices, ascending within a track."""
-    step = max(1, int(WORK // max(1, len(dets))))
+def by_night(dets: np.ndarray, night: np.ndarray) -> list[np.ndarray]:
+    """Detections sorted into cells of the sky, night by night: what `reach` searches. dets must be sorted by night."""
+    ids, begin, k = np.unique(night, return_index=True, return_inverse=True)
+    low, high = ({n: f.reduceat(dets[n].astype("f8"), begin) for n in POINT.names} for f in (np.minimum, np.maximum))
+    wide, tall = high["x"] - low["x"], high["y"] - low["y"]
+    out = np.zeros(len(ids), NIGHT)
+    for n in POINT.names:
+        out["middle"][n] = (low[n] + high[n]) / 2
+    # Larger cells for sparse nights, so that there are never many more cells than detections.
+    out["cell"] = np.maximum(CELL / AS, np.maximum(np.sqrt(wide * tall / np.bincount(k)) / 2, np.maximum(wide, tall) / 1000))
+    out["x0"], out["y0"], out["span"], out["id"] = low["x"], low["y"], (high["t"] - low["t"]) / 2, ids
+    out["columns"], out["rows"] = (np.floor(v / out["cell"]) + 1 for v in (wide, tall))
+    size = out["columns"].astype("i8") * out["rows"] + 1
+    out["first"] = np.cumsum(size) - size
+    column, row = (np.clip(np.floor((dets[v] - out[f"{v}0"][k]) / out["cell"][k]), 0, out[n][k] - 1.0).astype("i8") for v, n in (("x", "columns"), ("y", "rows")))
+    cell = out["first"][k] + row * out["columns"][k] + column
+    item = np.argsort(cell, kind="stable").astype("u4")
+    start = np.r_[0, np.cumsum(np.bincount(cell, minlength=size.sum()))][:-1].astype("u4")
+    return [dets[item], out, start, item]
+
+
+def reach(track: np.ndarray, pts: np.ndarray, index: list[np.ndarray], rule: Rule = SEASONS, own: np.ndarray | None = None,
+          least: int = 0) -> tuple[np.ndarray, np.ndarray]:
+    """Detections in each track's strip outside its `own` nights: offsets (one more than tracks) and indices, ascending within
+    a track. None for a track with detections on fewer than `least` nights. index: from by_night."""
+    placed, nights, start, item = index
+    own = np.zeros((len(track), 0), "u4") if own is None else own.astype("u4")
+    want = np.array([len(nights), own.shape[1], least], "u4")
+
+    def run(which: np.ndarray, offset: np.ndarray, room: int, size: int) -> tuple[np.ndarray, np.ndarray]:
+        count, out = np.zeros(len(which), "u4"), np.zeros(max(1, size), "u4")
+        nights_of = own[which] if own.size else np.zeros((1, 1), "u4")
+        _run("reach", len(which), [*_part(track[which], pts), placed, _params(len(which), len(placed), rule), offset.astype("u4"), count, out,
+                                   np.array([room], "u4"), nights, start, item, nights_of, want], {5, 6})
+        return count, out
+
+    step = max(1, int(VISITS // len(nights)))
     counts, found = [np.zeros(1, "u4")], [np.empty(0, "u4")]
     for lo in range(0, len(track), step):
-        part = track[lo:lo + step]
-        count, start, none = np.zeros(len(part), "u4"), np.zeros(len(part), "u4"), np.zeros(1, "u4")
-        fixed = [part, pts, dets, _params(len(part), len(dets), rule)]
-        _run("reach", len(part), [*fixed, start, count, none, np.array([0], "u4")], {5})
-        start[1:] = np.cumsum(count)[:-1]
-        out = np.zeros(max(1, int(count.sum())), "u4")
-        _run("reach", len(part), [*fixed, start, count, out, np.array([1], "u4")], {5, 6})
+        which = np.arange(lo, min(lo + step, len(track)))
+        count, out = run(which, np.arange(len(which)) * ROOM, ROOM, len(which) * ROOM)
+        fits, near = count <= ROOM, np.zeros(int(count.sum()), "u4")
+        inside = np.repeat(fits, count)
+        near[inside] = out.reshape(-1, ROOM)[fits][np.arange(ROOM) < count[fits, None]]
+        if not fits.all():
+            size = int(count[~fits].sum())
+            near[~inside] = run(which[~fits], np.r_[0, np.cumsum(count[~fits])[:-1]], 2 ** 32 - 1, size)[1][:size]
+        owner = np.repeat(np.arange(len(which), dtype="u8"), count) << np.uint64(32)
         counts.append(count)
-        found.append(out[:int(count.sum())])
+        found.append(np.sort(owner | near).astype("u4"))
     return np.cumsum(np.concatenate(counts), dtype="u4"), np.concatenate(found)
 
 
@@ -134,21 +182,26 @@ def settle(track: np.ndarray, pts: np.ndarray, rule: Rule = SEASONS) -> np.ndarr
     return fits
 
 
-def follow(track: np.ndarray, pts: np.ndarray, dets: np.ndarray, night: np.ndarray, further: int = 1, rule: Rule = SEASONS):
+def follow(track: np.ndarray, pts: np.ndarray, dets: np.ndarray, night: np.ndarray, further: int = 1, rule: Rule = SEASONS,
+           own: np.ndarray | None = None, index: list[np.ndarray] | None = None):
     """Fits through a track and one detection that hit at least `further` other nights: (track, detection, fit) arrays.
-    dets must be sorted by night."""
+    dets must be sorted by night. own: nights of each track (one row per track) in which it is not followed.
+    index: from by_night, to search the same detections again without sorting them again."""
     if np.any(np.diff(night.astype(np.int64)) < 0):
         raise ValueError("detections must be sorted by night")
     empty = np.empty(0, "u4"), np.empty(0, "u4"), np.empty(0, FIT)
     if not len(track) or not len(dets):
         return empty
-    offset, near = reach(track, pts, dets, rule)
-    owner = np.repeat(np.arange(len(track), dtype="u4"), np.diff(offset))
+    offset, near = reach(track, pts, index or by_night(dets, night), rule, own, further + 1)
+    owner, night = np.repeat(np.arange(len(track), dtype="u4"), np.diff(offset)), night.astype("u4")
     got = [empty]
     for lo in range(0, len(near), JOBS):
-        jobs = np.c_[owner[lo:lo + JOBS], np.arange(lo, min(lo + JOBS, len(near)), dtype="u4")].astype("u4")
+        jobs = np.arange(lo, min(lo + JOBS, len(near)))
+        a, b = owner[jobs[0]], owner[jobs[-1]] + 1      # tracks of these jobs, and the detections near them
+        n0, n1 = offset[a], offset[b]
         fits = np.zeros(len(jobs), FIT)
-        _run("extend", len(jobs), [track, pts, dets, _params(len(track), len(dets), rule), night.astype("u4"), offset, near, jobs, fits], {8})
+        _run("extend", len(jobs), [*_part(track[a:b], pts), dets, _params(b - a, len(dets), rule), night, offset[a:b + 1] - n0, near[n0:n1],
+                                   np.c_[owner[jobs] - a, jobs - n0].astype("u4"), fits], {8})
         ok = fits["nights"] >= further
-        got.append((jobs[ok, 0], near[jobs[ok, 1]], fits[ok]))
+        got.append((owner[jobs[ok]], near[jobs[ok]], fits[ok]))
     return tuple(np.concatenate(x) for x in zip(*got))

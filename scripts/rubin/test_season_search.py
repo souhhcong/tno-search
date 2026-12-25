@@ -2,6 +2,7 @@
 import json
 import math
 import unittest
+from unittest import mock
 
 import numpy as np
 
@@ -67,6 +68,32 @@ class TestSeasonSearch(unittest.TestCase):
             self.assertLess(O.SEASONS.sigma * math.sqrt(fit["match_chi"].max()), .25)
             # The fit counts from the barycentre, the injected distance from the telescope, 1 AU away.
             self.assertAlmostEqual(1 / fit["state"][0, 4], distance, delta=1.5 + .0001 * distance ** 2)
+
+    def test_cells_find_what_checking_every_detection_finds(self):
+        rng, year = np.random.default_rng(4), 365.25
+        t = np.sort(np.concatenate([d + rng.uniform(0, 0.3, 400) for d in np.sort(rng.uniform(0, 5 * year, 30))]))
+        night = np.floor(t).astype(int)
+        earth = lambda t: np.c_[np.cos(2 * np.pi * t / year), np.sin(2 * np.pi * t / year), 0 * t]
+        dets = O.points(rng.uniform(-3000, 3000, (len(t), 2)), t, earth(t))
+        when = np.sort(rng.uniform(0, 5 * year, (300, 1)) + rng.uniform(0, 150, (300, 3)))
+        g = 1 / rng.uniform(35, 150, 300)
+        place = rng.uniform(-3000, 3000, (300, 1, 2)) + rng.normal(0, 1, (300, 1, 2)) * when[:, :, None] * 0.3 - g[:, None, None] * earth(when.ravel())[:, :2].reshape(300, 3, 2) * O.AS
+        start = O.tracks(np.c_[place.mean(1), np.zeros((300, 2)), g], when.mean(1), np.full(300, 3))
+        pts = O.points(place.reshape(-1, 2), when.ravel(), earth(when.ravel()))
+        for rule in (O.SEASONS, O.Rule(sigma=0.07, floor=5.0)):
+            small = O.reach(start, pts, O.by_night(dets, night), rule)
+            with mock.patch.object(O, "CELL", 1e6):       # one cell a night, so every detection is checked
+                every = O.reach(start, pts, O.by_night(dets, night), rule)
+            self.assertGreater(len(every[1]), 100)
+            for a, b in zip(small, every):
+                np.testing.assert_array_equal(a, b)
+        offset, near = every
+        owner = np.repeat(np.arange(300), np.diff(offset))
+        own = np.full((300, 1), night[near[0]])
+        kept = night[near] != night[near[0]]
+        nights = np.array([len(np.unique(night[near[(owner == k) & kept]])) for k in range(300)])
+        got = O.reach(start, pts, O.by_night(dets, night), rule, own, 2)
+        np.testing.assert_array_equal(got[1], near[kept & (nights[owner] >= 2)])
 
     def test_joins_an_object_and_not_when_slid(self):
         for name, distance in (("near", 42), ("far", 150), ("far", 500)):

@@ -28,6 +28,9 @@ per Volume commit; the Mac pulls bundles 4 at a time while the workers continue,
 writes it. The Volume is deleted at the end. A file failing its MD5 or a DATASUM twice is reported as damaged;
 network errors are retried three times. The last stdout line is a JSON summary. Exit 0 when every job arrived,
 1 when some did not, 2 when no worker qualified. Only exposure checksums reach the archive.
+
+Another program can use the same workers to measure files instead of returning them: it gives `run` its own worker, one
+that calls `worker` with its own `fetch` (scripts/south/marks_modal.py).
 """
 import array
 import hashlib
@@ -316,7 +319,8 @@ def batch_folder(token, n):
     return f"{token[:8]}-b{n:05d}"
 
 
-def worker(index, q, volume, extractor_src, retry_bytes=None):
+def worker(index, q, volume, extractor_src, retry_bytes=None, fetch=fetch_one):
+    """`fetch` turns a job into (bundle, index, bytes read), as fetch_one does."""
     context = ssl.create_default_context()
     report = probe(index, context)
     token = secrets.token_hex(12)  # a replacement container never takes the original's assignment
@@ -334,10 +338,10 @@ def worker(index, q, volume, extractor_src, retry_bytes=None):
             raise ValueError("Unprobed archive address")
         ns = {"__name__": "fits_stream"}
         exec(extractor_src, ns)  # this project's own extractor, so the bytes match the direct route
-        return campaign(index, token, work, volume, ip, context, q, ns, retry_bytes)
+        return campaign(index, token, work, volume, ip, context, q, ns, retry_bytes, fetch)
 
 
-def campaign(index, token, work, volume, ip, context, q, ns, retry_bytes=None):
+def campaign(index, token, work, volume, ip, context, q, ns, retry_bytes=None, fetch=fetch_one):
     start = time.monotonic()
     lock = threading.Lock()
     state = dict(batch=0, items=[], total=0, done=0, failed=[], commit_s=0.0, modes={"whole": 0, "hdus": 0, "header": 0})
@@ -359,7 +363,7 @@ def campaign(index, token, work, volume, ip, context, q, ns, retry_bytes=None):
         state["items"] = []
 
     times = []
-    download = retrying(lambda j: fetch_one(j, ip, context, ns, times), retry_bytes=retry_bytes)
+    download = retrying(lambda j: fetch(j, ip, context, ns, times), retry_bytes=retry_bytes)
 
     def store(job):
         try:
@@ -605,31 +609,39 @@ def timing(times):
     return out
 
 
+def retry_budget(jobs, k):
+    """Bytes the environment allows for retries, or None without a cap."""
+    if "DECAM_WHOLE_BYTE_CAP" not in os.environ:
+        return None
+    if k != 1 or any(mode_of(j) != "whole" or not j[3] for j in jobs):
+        raise ValueError("the whole-file cap requires one worker and known file sizes")
+    left = int(os.environ["DECAM_WHOLE_BYTE_CAP"]) - sum(j[3] for j in jobs)
+    if left < 0:
+        raise ValueError("files exceed the archive byte cap")
+    return left
+
+
 def main(argv):
+    jobs = order(validate(json.loads(Path(argv[0]).read_text())))
+    k = workers_for(jobs)
+    return run(jobs, Path(argv[1]), k, retry_budget(jobs, k), worker, cpu=1, memory=1024, timeout=86400)
+
+
+def run(jobs, raw, k, retry_bytes, remote_worker, **resources):
+    """Do the jobs on k workers and write what they return under raw. `retry_bytes` is for each worker."""
     import modal
 
-    jobs = validate(json.loads(Path(argv[0]).read_text()))
-    jobs = order(jobs)
-    raw = Path(argv[1])
     raw.mkdir(parents=True, exist_ok=True)
     name = "decam-ccds-" + secrets.token_hex(8)
     start = time.monotonic()
-    k = workers_for(jobs)
-    retry_bytes = None
-    if "DECAM_WHOLE_BYTE_CAP" in os.environ:
-        if k != 1 or any(mode_of(j) != "whole" or not j[3] for j in jobs):
-            raise ValueError("the whole-file cap requires one worker and known file sizes")
-        retry_bytes = int(os.environ["DECAM_WHOLE_BYTE_CAP"]) - sum(j[3] for j in jobs)
-        if retry_bytes < 0:
-            raise ValueError("files exceed the archive byte cap")
     subprocess.run([sys.executable, "-m", "modal", "volume", "create", name], check=True, capture_output=True)
     retriever = None
     try:
         vol = modal.Volume.from_name(name)
         retriever = Retriever(name, jobs, raw)
         app = modal.App("decam-ccds")
-        remote = app.function(cpu=1, memory=1024, region="us-west", serialized=True, timeout=86400, retries=0,
-                              max_containers=8 + k, single_use_containers=True, volumes={str(VOLUME): vol})(worker)
+        remote = app.function(region="us-west", serialized=True, retries=0, max_containers=8 + k, single_use_containers=True,
+                              volumes={str(VOLUME): vol}, **resources)(remote_worker)
         with modal.Queue.ephemeral() as q, app.run():
             results = screen(remote, q, jobs, EXTRACTOR.read_text(), vol, retriever, k, retry_bytes=retry_bytes)
         if results is None:
