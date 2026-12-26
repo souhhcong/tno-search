@@ -601,6 +601,123 @@ Written 25 December, 06:10, before any detection of these tiles was looked at. 2
 
 It has 67 five-night links, somewhat more than the 40–60 of the scrambled skies. Six have orbits like those of real distant bodies. Three are links already ruled out above; the other three are absent from pictures of 6–8 other nights as well. The rest have orbits real distant bodies rarely have, and were not looked at in pictures.
 
+## The sparse southern fields
+
+Written 26 December 2026, before any detection of these tiles was looked at. Downloaded for a later search with the [multi-pass linker](../scripts/README.md#southern-catalogue-linking). Each patch gets its rule and test written down before it is linked. [Around RA 80°](#fields-around-ra-80-rule-and-test) is the first.
+
+**Sky:** 2,238 tiles of 1 square degree south of Dec −20° ([`sparse_south_tiles.csv`](../scripts/south/sparse_south_tiles.csv), [`sparse_south.py`](../scripts/south/sparse_south.py)). They were chosen from the exposure list alone:
+
+- outside the Dark Energy Survey and the searched areas, and more than 15° from E2,
+- a median exposure under 180,000 sources, as in the west and east,
+- at least five nights that show V 22, or six within 15° of the Galactic plane, spaced so that the linker can start at 60 AU.
+
+**Downloaded:** all 2,238 tiles on 26 December 2026, 33.7 million detections, 3.3 GB over the network and 1.7 GB on disk in `data/south_dwarf/sparse_south_tiles/`. Every file opens, with the same columns and no repeated rows. A tile is chosen by the catalogue's average position of an object, so single detections can lie just outside it. 77 lie more than 1″ outside, up to 0.4°, and 75 of those are next to RA 0°.
+
+**Not chosen:** about 2,200 square degrees that pass the night rule but are crowded. The nights are counted at tile centres, which gives a few points more sky than a finer map.
+
+**May overlap** the [10,902 deg² search](https://skydex.org/decam-nsc-highlat-tnos-mpc-2026-11-17) of the same catalogue, whose footprint is not published.
+
+### Fields around RA 80°: rule and test
+
+Written 26 December 2026, 19:55, before any simulated body, scrambled sky or real link of this patch was seen. Known by then: detection counts, and that one scrambled plane needs about 5 minutes and 11 GB.
+
+**Sky:** the 708 sparse tiles at RA 50–135°, Dec −64 to −20° (`ra80` in [`area.py`](../scripts/south/area.py)), on six tangent planes. 10.9 million detections, 2.7 million after cleaning, on 485 nights. Half of the tiles have 21 or more nights that show V 22, against 11 in the west, so chance links should be more frequent. The number of nights a lead needs is therefore measured, not assumed.
+
+**Linker:** the [multi-pass search](../scripts/README.md#southern-catalogue-linking) with its settings unchanged, from a frozen copy of the code in `work/south-dwarf/ra80_code/`. Star losses come from the joined test's star table, as in the west and east.
+
+**Order and limits:**
+
+1. **Simulated bodies** ([`run.py`](../scripts/south/run.py) `ra80 bodies`): at least 95% of those with enough nights are linked at each of 40, 60, 90 and 130 AU, and at most 2% of the links are mixed. If this fails, the real sky is not linked.
+2. **Five scrambled skies** (`ra80 chance`). They set the lead threshold: the smallest number of nights, from five up, at which the one-sided 95% upper limit on false links per search is below 1. With five skies that allows one false link in all.
+3. **The real sky** (`ra80 link`), once, after both.
+
+**What counts as a lead:** a link with at least that many nights that is not a known object. Within 15° of the Galactic plane (27 tiles) it needs at least six. Shorter links are counted but not followed up.
+
+**Real bodies as a check:** known distant objects with good orbits, V below 22 and enough nights should be linked. This is reported and has no limit, because the number of such bodies is unknown.
+
+**Amendment, 26 December 2026, 20:24: the local starts are left out.** The user decided this to save time. The limits and everything else stay as written, including the final choice between competing links, which belongs to the same step. The first run was stopped on its second plane of simulated bodies and starts again from the beginning. Seen by then: link counts only, 574 before and after the local starts on the first plane, where they took 471 of 746 seconds. The timing run, one scrambled plane outside the test, gave no links. No recovery rate, scrambled sky of the test or real link had been seen. The local starts find bodies with few nights spread over 1–4 years, so some of those may now be missed, and the simulated bodies will show how many.
+
+**Simulated bodies, 26 December 2026: passed.** 99.7 / 99.2 / 99.5 / 99.3% of those with enough nights are linked at 40 / 60 / 90 / 130 AU, which is 73.8 / 75.0 / 79.6 / 85.2% of all. 3 of 1,593 links are mixed.
+
+**Real sky, 26 December 2026: three links, no new body.** One scrambled sky was run and gave one false link, of five nights.
+
+| Link | Nights | Result |
+|---|---|---|
+| 1 | 22, over 3.0 years | The known object (768325) 2015 BP519: same orbit size, tilt and node |
+| 2 | 5, over 4.9 years | False. 16 nights have images on its path at least 0.5 mag deep enough, and 14 of them show no source there. Its orbit is also unlikely (inclination 103°, perihelion 2.4 AU) |
+| 3 | 5, over 2.7 years | False, from images. The r exposure of 19 February 2017 should show it clearly and shows nothing |
+
+2015 BP519 is the only MPC object beyond 30 AU and brighter than V 22.3 that has usable images here.
+
+**Link 3 on images, 26 December 2026.** Seven DECam detectors, 40 MB. The rule was written before the download (`data/south_dwarf/pictures/ra80_2/rule.json`).
+
+- **Main test, failed by the link:** at the predicted place in `c4d_170219_043511` there is no source. All 300 stars of the expected brightness planted on the same detector were found.
+- **Two of the five linked detections are fixed sources:** those of 17 and 22 February 2017 are also at the same sky place on other nights.
+- **The other three look like cosmic rays:** those of 12 May, 13 and 14 November 2019 are short, sharp streaks, not star-shaped (judged by eye, `seven.png` in the same folder).
+- **No verdict from the g exposure** of 22 February 2017: it is too shallow, and only 158 of 300 planted stars were found.
+
+### Fields around the West: rule and test
+
+Written 26 December 2026, 21:26, before any simulated body, test sky or real link of this patch was seen. Known by then: detection counts, and one scrambled plane outside the test, run for timing (38 seconds, 3.7 GB, one five-night link).
+
+**Sky:** the 937 sparse tiles at RA 135–250°, Dec −64 to −20° (`west_fields` in [`area.py`](../scripts/south/area.py)), on seven tangent planes. They surround the searched west and Milky Way blocks, whose detections are not loaded, so a body that crosses the border keeps only its nights inside the tiles. 13.8 million detections, 2.3 million after cleaning, on 410 nights. Half of the sky has 8 or more nights that show V 22, and 842 deg² have at least five.
+
+**Linker:** the [multi-pass search](../scripts/README.md#southern-catalogue-linking) with its settings unchanged and all passes on, from a frozen copy of the code in `work/south-dwarf/west_fields_code/`. Star losses come from the joined test's star table, as in the west and east.
+
+**Order and limits:**
+
+1. **Simulated bodies** (`run.py west_fields bodies`): at least 95% of those with enough nights are linked at each of 40, 60, 90 and 130 AU, and at most 2% of the links are mixed. If this fails, the real sky is not linked.
+2. **Ten scrambled skies** (`west_fields chance`). They set the lead threshold: the smallest number of nights, from five up, at which the one-sided 95% upper limit on false links per search is below 1. With ten skies that allows four false links in all.
+3. **The real sky** (`west_fields link`), once, after both.
+
+**What counts as a lead:** a link with at least that many nights that is not a known object. Within 15° of the Galactic plane (44 tiles) it needs at least six. Shorter links are counted and compared with known objects, but are not leads.
+
+**Real bodies as a check:** known distant objects with good orbits, V below 22 and enough nights should be linked. This is reported and has no limit.
+
+**Simulated bodies, 26 December 2026: failed on mixed links.** 98.2 / 98.0 / 99.3 / 98.5% of those with enough nights are linked at 40 / 60 / 90 / 130 AU, which passes and is 45.2 / 50.2 / 58.0 / 55.2% of all. But 24 of 1,057 links are mixed, 2.3% against the limit of 2%. The real sky has not been linked.
+
+- **What the 24 are:** each is one simulated body with one or two stray real detections (one in 20, two in 4). None joins two bodies.
+- **Where:** 23 have five to seven nights, out of 528 links that short. The other has 12, and 529 links have eight or more.
+
+**Decision, 26 December 2026, 21:48: the real sky is linked despite the failed limit.** The user decided this before any real link was seen. The limit is unchanged and the test stays failed. Every single detection of a link that is followed up is checked, because a short link can hold a wrong one.
+
+**Scrambled skies, 26 December 2026: a lead needs six nights.** Ten skies gave 55 false links of five nights (5.5 per search, at most 6.9 at 95%) and none of six or more (at most 0.3).
+
+**Real sky, 26 December 2026: no lead, and one unmatched body on three nights.** 22 links:
+
+| Links | Nights | What they are |
+|---|---|---|
+| 12 | 7–16 | All known: 2012 JH67, 2025 MX351, 2025 MD398, 2014 EZ51, Goibniu, 2015 KJ176, 2000 GP183, 2012 HG84, 2011 JF31, 2026 HM18, 2014 HF200 and 2012 HX87 |
+| 3 | 5 | Known bodies with one or two stray nights: 2026 GS23 (four nights), 2013 JU63 and 2002 GJ32 (three each) |
+| 1 | 5 | An unmatched body on three nights, [confirmed on images](#fields-around-the-west-rule-and-test), with two nights that are probably strays |
+| 6 | 5 | False: absent from deep exposures of other nights, and 13 of 16 other deep exposures of the linked nights show nothing |
+
+- **2025 MX351 and 2025 MD398** were settled by their positions on SkyDex: all 18 of each lie within 0.2″ of the link's orbit.
+- **Known bodies as a check:** all eight numbered objects beyond 35 AU, V below 22.3, with at least five usable nights are linked. The search starts at 35 AU.
+- **The unmatched body** has five VR exposures on each of 28 April, 29 April and 2 May 2014 (UTC), V 22.4, and moves as predicted within 0.25″. The three nights alone give 35–43 AU. The two later nights force an orbit with i = 70° and q = 8 AU, and four other exposures on one of them show nothing. No MPC orbit beyond 1.5 AU, unlinked MPC detection, SkyDex position or Giorgi detection moves with it. By the rule it is not a lead: three nights in five days do not fix an orbit. On other years' nights its place is uncertain by degrees. Its images were checked next.
+- **Not covered:** nights in the neighbouring west and Milky Way blocks were not loaded.
+
+**The unmatched body on images, 26 December 2026: a detection, not ready to report.** The [standard](detection-standard.md) grades it so: all three nights prove themselves, but there is no second season and the arc is four days.
+
+- **Seen in all 14 images** that could be used, as sharp as the stars. Each night's place was predicted from the other two nights. The same spots are empty on the other nights, and none of 2,000 displaced tracks shows a source in more than 5 of the 14. The archive's file of the 15th image (`c4d_140429_051956`) is damaged.
+- **The check as first coded failed, for reasons that have nothing to do with the body.** It skipped pixels flagged 128, the archive's mark for transients, and took the header's brightness scale, which is 0.70 mag fainter than the catalogue's. It recognised 1% of 206 other one-night sources in these images. With both fixed, after the pixels were seen, it recognises 86%.
+- **One written limit is still not met:** on a single night 0.4–2.4% of displaced places pass, against 0.1%, because fixed stars lie there. The empty places and the track over three nights rule fixed stars out.
+- **Distance:** 35–43 AU from Earth (95% of the orbits bound to the Sun that fit the three nights), H about 6–7. The orbit's size, shape and class are not known.
+- **No other image of it is known from February to August 2014:** none of 10,101 public DECam exposures in this part of the sky covers its path. Rule, measurements and pictures are local, in `data/south_dwarf/pictures/west_16/`.
+
+**The same body in other years, 26 December 2026: not found.** Every catalogue detection of 2013, 2015 and 2016 near a place it could have was fitted together with the three nights, and each orbit was extended to all other nights through 2019. This used the detections of these fields, the west and the Milky Way block, without downloads.
+
+| Nights outside 2014 on one orbit | The body | 200 copies moved to other places | 60 simulated bodies, all nights correct |
+|---|---|---|---|
+| 1 or more | yes | 199 | 48% |
+| 2 or more | no | 7 | 43% |
+| 3 or more | no | 0 | 18% |
+
+- **Bar:** three nights, the first score that at most 1% of the moved copies reach. The body reached one, like nearly every copy.
+- **The search works where there are nights:** all 25 simulated bodies with at least two usable nights in one of those years were found. The others had one or none.
+- **What it excludes:** roughly the 43% of possible orbits that would have shown two nights. The simulation gives a deep night an 80% chance to have the body in the catalogue, which is assumed, not measured.
+- **Status:** still a detection with a four-day arc, and not reportable by our standard.
+
 ## Checking a find
 
 Every link is a lead until all of these pass, in this order:

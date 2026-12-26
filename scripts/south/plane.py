@@ -26,7 +26,7 @@ NOISY = 60.0                # detections per CCD above which an exposure is left
 CENTRES = (232.0, -35.0), (246.0, -35.0), (258.0, -36.0), (270.0, -34.0)      # of the tangent planes
 MORE_CENTRES = (228.0, -47.0), (244.0, -49.0), (260.0, -46.0), (308.0, -35.0)     # with the second tiles
 BRIGHT = "(o.gmag<22.5 or o.rmag<21.9 or o.imag<21.6 or o.zmag<21.5 or o.vrmag<22.0)"     # V 22.1 with TNO colours
-MEASURED = "m.exposure,m.ccdnum,m.ra,m.dec,m.mag_auto,m.magerr_auto,m.fwhm,m.flags"
+MEASURED = "m.exposure,m.ccdnum,m.ra,m.dec,m.mag_auto,m.magerr_auto,m.fwhm,m.flags,m.class_star,m.asemi,m.bsemi,m.kron_radius"
 
 
 def tiles() -> pd.DataFrame:

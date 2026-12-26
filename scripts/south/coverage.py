@@ -12,7 +12,7 @@ import numpy as np
 import pandas as pd
 from scipy.spatial import cKDTree
 
-from scripts.common.rubin_orbit import site_position
+from scripts.common.rubin_orbit import site_positions
 from scripts.rubin.season_search import unit
 from scripts.south import catalogue as C
 from scripts.south.catalogue import OUT, Patch
@@ -26,8 +26,8 @@ CORNERS = range(1, 5)
 
 def telescope(tai) -> tuple[np.ndarray, np.ndarray]:
     """TDB and the barycentric place (AU) of Cerro Tololo at each time."""
-    at = [site_position("W84", t) for t in tai]
-    return np.array([float(t) for t, _ in at]), np.array([x for _, x in at])
+    tdb, xyz = site_positions("W84", np.asarray(tai))
+    return tdb, xyz.T
 
 
 def timed(e: pd.DataFrame) -> pd.DataFrame:
@@ -87,6 +87,10 @@ def on_layout(ccds: np.ndarray, ra0, dec0, ra, dec) -> np.ndarray:
 
 def inside_any(corners_x: np.ndarray, corners_y: np.ndarray, x: np.ndarray, y: np.ndarray) -> np.ndarray:
     """Which points lie inside one of the four-cornered outlines (outline, corner)."""
+    if x.size * len(corners_x) <= 32_768:
+        dx, dy = np.subtract.outer(corners_x, x), np.subtract.outer(corners_y, y)
+        turn = dx * np.roll(dy, -1, 1) - dy * np.roll(dx, -1, 1)
+        return ((turn > 0).all(1) | (turn < 0).all(1)).any(0)
     found = np.zeros(x.shape, bool)
     for cx, cy in zip(corners_x, corners_y):
         dx, dy = np.subtract.outer(cx, x), np.subtract.outer(cy, y)
@@ -95,14 +99,42 @@ def inside_any(corners_x: np.ndarray, corners_y: np.ndarray, x: np.ndarray, y: n
     return found
 
 
+def corners_of(chips: pd.DataFrame) -> np.ndarray:
+    return chips[[f"vertex_{x}{k}" for k in CORNERS for x in ("ra", "dec")]].values.reshape(-1, 4, 2)
+
+
 def on_chips(chips: pd.DataFrame, ra: np.ndarray, dec: np.ndarray) -> np.ndarray:
-    """Which points lie on any of the chips."""
+    return in_outlines(corners_of(chips), ra, dec)
+
+
+def in_outlines(corners: np.ndarray, ra: np.ndarray, dec: np.ndarray) -> np.ndarray:
+    """Only points between a CCD's extreme declinations can pass all four edge tests."""
     found = np.zeros(len(ra), bool)
-    for corners in chips[[f"vertex_{x}{k}" for k in CORNERS for x in ("ra", "dec")]].values.reshape(-1, 4, 2):
-        x = ((corners[:, 0, None] - ra + 180) % 360 - 180) * np.cos(np.radians(corners[:, 1].mean()))
-        y = corners[:, 1, None] - dec
-        turn = x * np.roll(y, -1, 0) - y * np.roll(x, -1, 0)
-        found |= (turn > 0).all(0) | (turn < 0).all(0)
+    if not len(ra) or not len(corners):
+        return found
+    latitude = corners[:, :, 1]
+    longitude = corners[:, :, 0]
+    if len(ra) > 256:
+        # Near the RA wrap or antipode let the original wrapped edge test decide.
+        lower, upper = longitude.min(), longitude.max()
+        keep = ((ra >= lower - 1e-9) & (ra <= upper + 1e-9)) | (ra <= upper - 180) | (ra >= lower + 180)
+        order = np.flatnonzero(keep & (dec >= latitude.min()) & (dec <= latitude.max()))
+        order = order[np.argsort(dec[order])]
+    else:
+        order = np.argsort(dec)
+    sorted_dec = dec[order]
+    lo = np.searchsorted(sorted_dec, latitude.min(axis=1))
+    hi = np.searchsorted(sorted_dec, latitude.max(axis=1), side="right")
+    size = hi - lo
+    chip = np.repeat(np.arange(len(size)), size)
+    if not len(chip):
+        return found
+    rows = order[np.arange(len(chip)) + (hi - np.cumsum(size))[chip]]
+    vertices = corners[chip]
+    x = ((vertices[:, :, 0] - ra[rows, None] + 180) % 360 - 180) * np.cos(np.radians(latitude.mean(axis=1)))[chip, None]
+    y = vertices[:, :, 1] - dec[rows, None]
+    turn = x * np.roll(y, -1, 1) - y * np.roll(x, -1, 1)
+    found[rows[(turn > 0).all(1) | (turn < 0).all(1)]] = True
     return found
 
 
@@ -130,19 +162,23 @@ def searched(ra: np.ndarray, dec: np.ndarray) -> np.ndarray:
 
 
 @lru_cache(None)
-def outlines(patch: Patch) -> dict[str, pd.DataFrame]:
+def outlines(patch: Patch) -> dict[str, np.ndarray]:
     """The catalogue's CCD outlines of each exposure inside the patch."""
-    return dict(list(pd.read_parquet(OUT / patch.name / "chips.parquet").groupby("exposure")))
+    chips = pd.read_parquet(OUT / patch.name / "chips.parquet")
+    corners = corners_of(chips)
+    return {name: corners[rows] for name, rows in chips.groupby("exposure").indices.items()}
 
 
 def covered(patch: Patch, which: np.ndarray, ra: np.ndarray, dec: np.ndarray) -> np.ndarray:
     """Whether exposure number `which` of all_exposures has a CCD at each place, inside the patch or in other sky to be searched."""
     e, inside, found = all_exposures(patch), patch.holds(ra, dec), np.zeros(len(ra), bool)
     chips = outlines(patch)
-    for i, rows in pd.Series(np.flatnonzero(inside)).groupby(which[inside]):
+    indices = np.flatnonzero(inside)
+    for i, group in pd.Series(indices).groupby(which[inside]).indices.items():
         own = chips.get(e.exposure.values[i])
         if own is not None:
-            found[rows] = on_chips(own, ra[rows], dec[rows])
+            rows = indices[group]
+            found[rows] = in_outlines(own, ra[rows], dec[rows])
     if not patch.goes_on:
         return found
     out = np.flatnonzero(~inside)

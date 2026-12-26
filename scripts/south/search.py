@@ -1,7 +1,7 @@
 """Links one-night detections of the southern catalogue into slow distant bodies (docs/south-dwarf-plan.md).
 
-A link starts either from three nights within WINDOW days (triples.c) or from a pair of short within-season
-doublets in two separate observing seasons (doublets.c). The GPU step of the Rubin season search then fits one
+A link starts from three nights (triples.c) or a pair of short within-season doublets in separate observing
+seasons (doublets.c). recovery.search coordinates the passes on each watched plane. The GPU step of the Rubin season search then fits one
 bound orbit through them and detections of other nights in any year (season_gpu.follow).
 """
 from __future__ import annotations
@@ -26,11 +26,14 @@ from scripts.rubin.season_search import unit
 from scripts.south.catalogue import Patch
 from scripts.south.detections import COLOUR
 from scripts.south import doublets as D2
+from scripts.south import triples_gpu as T_GPU
 from scripts.south.visibility import Watch
 
 NEAR, FAR = 35.0, 150.0     # AU
 WINDOW = 200.0              # days between the first and last night of a start
 SHORTEST = 5.0              # days
+WIDE = (SHORTEST, WINDOW)
+LONGER = (2., 330.)
 FURTHER = 2                 # more nights a link needs
 FEWEST = 3 + FURTHER        # nights of the shortest link; `believable` keeps the chance ones out
 MIDDLE_LAST_CELLS = 60.0, 300.0     # arcsec, cells in which the middle and the last night are looked up
@@ -38,14 +41,15 @@ BINS = 8                    # steps in inverse distance
 START_ERROR = 0.4           # arcsec, what a bound orbit may leave of the middle night: 4 sigma of 0.065, times 1.5 for the outer two
 RULE = O.Rule(sigma=0.07, floor=5.0, match=3.5, reach=4.0, per_dof=3.0)   # chosen in the pilot; floor: "A narrower strip" (docs/south-dwarf-plan.md)
 CHANCE_P = 1e-3
+MAG_CHI = chi2.isf(CHANCE_P, 1)
 AHEAD = 1000                # full links grown at once
 SEEN_P = 0.01               # a link seen this much less often than a real body would be is dropped
 DOUBT = 0.1                 # least joint probability of fit, brightness and visibility for a link of FEWEST nights
 BRIGHTNESS_SPREAD = 0.2     # mag, colour and rotation
 SLIDE = 60.0, 300.0         # arcsec
 MOST = 20_000_000           # starts on two nights and those between
-BATCH = 3_000_000           # starts sent to the GPU together
-AHEAD_PAIRS = 64            # pairs of nights searched ahead of the GPU
+BATCH = 850_000             # starts sent to the GPU together
+AHEAD_PAIRS = 36            # pairs of nights searched ahead of the GPU
 O_HITS = O.FIT["hits"].shape[0]     # further nights one fit reports
 FULL = 4 + O_HITS                    # most nights in one link: the start, one more and the hits
 NONE = np.iinfo(np.int64).max
@@ -58,6 +62,8 @@ def _library():
         subprocess.run(["cc", "-O3", "-ffast-math", "-dynamiclib", str(Path(__file__).with_name("triples.c")), "-o", f"{tmp}/t.dylib"], check=True)
         lib = ct.CDLL(f"{tmp}/t.dylib")
     lib.triples.restype, lib.grid_new.restype = ct.c_long, ct.c_void_p
+    lib.as_tracks_c.argtypes = [ct.c_void_p, ct.POINTER(ct.c_double), ct.POINTER(ct.c_double), ct.c_long, ct.c_void_p]
+    lib.as_tracks_c.restype = None
     return lib
 
 
@@ -84,8 +90,16 @@ class Sky:
         self.pts = O.points(project(unit(d.ra.values, d.dec.values) @ frame.T), d.tdb.values - self.t0, d[["ox", "oy", "oz"]].values @ frame.T)
 
     @cached_property
-    def index(self) -> list[np.ndarray]:
-        return O.by_night(self.pts, self.night - self.night.min())
+    def night_id(self) -> np.ndarray:
+        return (self.night - self.night.min()).astype("u4")
+
+    @cached_property
+    def index(self) -> O.FieldIndex:
+        return O.FieldIndex(self.pts, self.night_id)
+
+    def __getstate__(self):
+        # Metal handles belong to this process, not a serialized sky.
+        return {k: v for k, v in vars(self).items() if k not in ("index", "night_id")}
 
     def slid(self, rng: np.random.Generator) -> "Sky":
         """Every night moved by its own random offset, so no body continues from night to night."""
@@ -111,50 +125,78 @@ def packed(p: np.ndarray, mag=0.0, var=0.0) -> np.ndarray:
 class Night:
     """One night's detections (from `packed`) with the grids that `starts` looks them up in."""
 
-    def __init__(self, points: np.ndarray):
+    def __init__(self, points: np.ndarray, cells: tuple[float, float] | None = None):
+        self.middle = self.last = None
         self.points = np.ascontiguousarray(points)
-        self.middle, self.last = (ct.c_void_p(_library().grid_new(*self.passed(), ct.c_double(size))) for size in MIDDLE_LAST_CELLS)
+        self.address = self.points.ctypes.data_as(ct.c_void_p)
+        self.middle = self._grid((cells or MIDDLE_LAST_CELLS)[0])
+        self.last = self._grid((cells or MIDDLE_LAST_CELLS)[1])
+
+    def _grid(self, size: float) -> ct.c_void_p:
+        grid = _library().grid_new(*self.passed(), ct.c_double(size))
+        if not grid:
+            raise MemoryError("could not allocate night grid")
+        return ct.c_void_p(grid)
 
     def passed(self) -> tuple[ct.c_void_p, int]:
-        return self.points.ctypes.data_as(ct.c_void_p), len(self.points)
+        return self.address, len(self.points)
 
     def __del__(self):
         for grid in (self.middle, self.last):
-            _library().grid_free(grid)
+            if grid:
+                _library().grid_free(grid)
 
 
-def starts(a: Night, between: list[Night], c: Night, most: int = MOST) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+def starts(a: Night, between: list[Night], c: Night, most: int = MOST, *,
+           prograde: tuple[float, float] | None = None, bins: int = BINS, mag_limit: float = 0.,
+           near: float = NEAR, error: float = START_ERROR) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Starts on a, one of the nights `between` and c that fit one body: (row of a, which night between, its row, row of c),
-    their inverse distances and radial speeds over distance."""
+    their inverse distances and radial speeds over distance. For wide gaps, prograde gives ecliptic east on the plane."""
     who, g, w, m = np.empty((most, 4), "i4"), np.empty(most), np.empty(most), len(between)
-    n = _library().triples(*a.passed(), *c.passed(), c.last, (ct.c_void_p * m)(*(b.passed()[0] for b in between)), (ct.c_int * m)(*(len(b.points) for b in between)),
-                           (ct.c_void_p * m)(*(b.middle for b in between)), m, ct.c_double(1 / FAR), ct.c_double(1 / NEAR), BINS,
-                           ct.c_double(AS * math.sqrt(2 * MU)), ct.c_double(START_ERROR), ct.c_double(chi2.isf(CHANCE_P, 1)), ct.c_long(most),
-                           who.ctypes.data_as(ct.c_void_p), g.ctypes.data_as(ct.c_void_p), w.ctypes.data_as(ct.c_void_p))
+    n = _library().triples(*a.passed(), *c.passed(), c.last, (ct.c_void_p * m)(*(b.address for b in between)), (ct.c_int * m)(*(len(b.points) for b in between)),
+                           (ct.c_void_p * m)(*(b.middle for b in between)), m, ct.c_double(1 / FAR), ct.c_double(1 / near), bins,
+                           ct.c_double(AS * math.sqrt(2 * MU)), ct.c_double(error), ct.c_double(MAG_CHI), ct.c_long(most),
+                           who.ctypes.data_as(ct.c_void_p), g.ctypes.data_as(ct.c_void_p), w.ctypes.data_as(ct.c_void_p),
+                           *map(ct.c_double, prograde or (0., 0.)), ct.c_double(mag_limit))
     if n > most:
-        raise MemoryError(f"{n} starts on two nights and those between")
+        del who, g, w
+        return starts(a, between, c, n, prograde=prograde, bins=bins, mag_limit=mag_limit, near=near, error=error)
     return who[:n].copy(), g[:n].copy(), w[:n].copy()
 
 
-def all_starts(sky: Sky, most: int = BATCH) -> Iterator[tuple[np.ndarray, np.ndarray, np.ndarray]]:
+def all_starts(sky: Sky, most: int = BATCH, *, window: tuple = WIDE, skip: tuple | None = None,
+               error: float = START_ERROR, use_gpu: bool | None = None) -> Iterator[tuple[np.ndarray, np.ndarray, np.ndarray]]:
     """Starts of every three nights: rows of the sky, inverse distances and radial speeds over distance. In batches of a
     little over `most`; the CPU goes on with the next ones while one is used."""
+    on_gpu = use_gpu is True or (use_gpu is None and T_GPU.available())
+    if use_gpu is True and not T_GPU.available():
+        raise RuntimeError("Metal GPU unavailable for triples_gpu")
+    if on_gpu:
+        yield from T_GPU.all_starts(
+            sky, most, window=window, skip=skip, error=error,
+            packed_fn=packed, brightness_fn=brightness,
+            near=NEAR, far=FAR, bins=BINS, mag_chi=MAG_CHI, cells=MIDDLE_LAST_CELLS,
+        )
+        return
     points = packed(sky.pts, *brightness(sky.d))
-    ids = np.unique(sky.night)
-    rows = [np.flatnonzero(sky.night == n) for n in ids]
+    ids, offset = np.unique(sky.night, return_index=True)
+    if len(ids) < 3:
+        return
+    rows = np.split(np.arange(len(sky.night)), offset[1:])
     begin = [r[sky.first[r]] for r in rows]
     nights, first = ([Night(points[r]) for r in x] for x in (rows, begin))
-    offset = np.array([r[0] for r in rows])
 
     def one(pair):
         i, k = pair
-        who, g, w = starts(first[i], nights[i + 1:k], nights[k])
+        who, g, w = starts(first[i], nights[i + 1:k], nights[k], most=1_000_000, error=error)
         return np.column_stack([begin[i][who[:, 0]], offset[i + 1 + who[:, 1]] + who[:, 2], offset[k] + who[:, 3]]), g, w
 
-    pairs = [(i, k) for i, k in combinations(range(len(ids)), 2) if k > i + 1 and len(begin[i]) and SHORTEST <= ids[k] - ids[i] <= WINDOW]
+    pairs = [(i, k) for i, k in combinations(range(len(ids)), 2) if k > i + 1 and len(begin[i])
+             and window[0] <= ids[k] - ids[i] <= window[1] and not (skip and skip[0] <= ids[k] - ids[i] <= skip[1])]
     ready, size = [], 0
-    with ThreadPoolExecutor() as pool:
-        for got in pool.map(one, pairs, buffersize=AHEAD_PAIRS):
+    workers, ahead = (6, 16) if len(points) > 700_000 else (9, AHEAD_PAIRS)
+    with ThreadPoolExecutor(workers) as pool:
+        for got in pool.map(one, pairs, buffersize=ahead):
             ready.append(got)
             size += len(got[1])
             if size > most:
@@ -166,19 +208,19 @@ def all_starts(sky: Sky, most: int = BATCH) -> Iterator[tuple[np.ndarray, np.nda
 
 def as_tracks(three: np.ndarray, g: np.ndarray, w: np.ndarray) -> np.ndarray:
     """Tracks for season_gpu from triples (n x 3 points)."""
-    first, last = packed(three[:, 0]), packed(three[:, 2])
-    epoch = three["t"].mean(1)
-    state = np.zeros((len(g), 5))
-    grown = 1 + w * (epoch - first["t"])      # distance at the epoch over the distance on the first night
-    for k, (x, p) in enumerate((("x", "px"), ("y", "py"))):
-        span = last["t"] - first["t"]
-        q0, q1 = first[x] + g * first[p], last[x] * (1 + w * span) + g * last[p]
-        state[:, 2 + k] = (q1 - q0) / span
-        state[:, k] = (q0 + state[:, 2 + k] * (epoch - first["t"])) / grown
-        state[:, 2 + k] /= grown
-    state[:, 4] = g / grown
-    out = O.tracks(state, epoch, np.full(len(g), 3))
-    out["state"][:, 5] = w / grown
+    n = len(g)
+    out = np.empty(n, O.TRACK)
+    if n:
+        three_c = np.ascontiguousarray(three, dtype=O.POINT)
+        g_c = np.ascontiguousarray(g, dtype=np.float64)
+        w_c = np.ascontiguousarray(w, dtype=np.float64)
+        _library().as_tracks_c(
+            three_c.ctypes.data,
+            g_c.ctypes.data_as(ct.POINTER(ct.c_double)),
+            w_c.ctypes.data_as(ct.POINTER(ct.c_double)),
+            n,
+            out.ctypes.data,
+        )
     return out
 
 
@@ -195,26 +237,31 @@ def steady(d: pd.DataFrame, rows) -> float:
 
 
 def linkable(nights: np.ndarray, distance_au: float, fewest: int = FEWEST) -> bool:
-    """Whether `nights` has at least `fewest` nights and a valid triplet or cross-season doublet start."""
+    """Time-only eligibility for the two main passes. Supplemental starts also depend on local density."""
     u = np.sort(np.unique(nights))
     if len(u) < fewest:
         return False
-    triplet = any(len(w := u[(u >= n) & (u <= n + WINDOW)]) >= 3 and w[-1] - w[0] >= SHORTEST for n in u)
+    triplet = any(len(w := u[(u >= n) & (u <= n + LONGER[1])]) >= 3 and w[-1] - w[0] >= LONGER[0] for n in u)
     return triplet or D2.has_cross_season_doublets(u, distance_au)
 
 
-def links_of(sky: Sky, use_doublets: bool = True) -> tuple[int, dict]:
+def links_of(sky: Sky, use_doublets: bool = True, *, longer: bool = False, delta: bool = False) -> tuple[int, dict]:
     """How many starts the sky has, and {rows: (chi, distance, state, epoch)} of those that continue. The GPU is fast only
     with many thousands of starts at a time."""
     count, found = 0, {}
-    for rows, g, w in all_starts(sky):
+    if delta and not longer:
+        raise ValueError("delta requires the longer pass")
+    for rows, g, w in all_starts(sky, window=LONGER if longer else WIDE, skip=WIDE if delta else None):
         count += len(rows)
-        found.update(continued(sky, rows, g, w))
+        for start in range(0, len(rows), BATCH):
+            block = slice(start, start + BATCH)
+            found.update(continued(sky, rows[block], g[block], w[block]))
     if use_doublets:
         n_q, found_d = D2.links_of(
             sky, settled, first_of_each, RULE,
             further=max(0, FURTHER - 2), near=NEAR, far=FAR, chance_p=CHANCE_P,
             mag_fn=brightness, o_hits=O_HITS, none_val=NONE,
+            limits=D2.LONGER if longer else D2.WIDE, previous=D2.WIDE if delta else None,
         )
         count += n_q
         for key, val in found_d.items():
@@ -223,16 +270,16 @@ def links_of(sky: Sky, use_doublets: bool = True) -> tuple[int, dict]:
     return count, found
 
 
-def continued(sky: Sky, rows: np.ndarray, g: np.ndarray, w: np.ndarray) -> dict:
+def continued(sky: Sky, rows: np.ndarray, g: np.ndarray, w: np.ndarray, rule: O.Rule = RULE) -> dict:
     three = sky.pts[rows]
     track = as_tracks(three, g, w)
-    fit = O.settle(track, three.ravel(), RULE)
-    ok = fit["chi"] < RULE.per_dof * 3
+    fit = O.settle(track, three.ravel(), rule)
+    ok = fit["chi"] < rule.per_dof * 3
     rows, three, track = rows[ok], three[ok], track[ok]
     track["state"] = fit["state"][ok]
     track["first"] = np.arange(len(track)) * 3
-    night = sky.night - sky.night.min()
-    k, j, fits = O.follow(track, three.ravel(), sky.pts, night, FURTHER - 1, RULE, own=night[rows], index=sky.index)
+    night = sky.night_id
+    k, j, fits = O.follow(track, three.ravel(), sky.pts, night, FURTHER - 1, rule, own=night[rows], index=sky.index)
     if not len(k):
         return {}
     hits = np.where(np.arange(O_HITS) < fits["nights"][:, None], fits["hits"].astype("i8"), NONE)
@@ -277,7 +324,7 @@ def believable(sky: Sky, r: tuple, chi: float, state: np.ndarray, epoch: float, 
 def on_orbits(sky: Sky, links: list[tuple[tuple, np.ndarray, float]]) -> list[set[int]]:
     """Each body's detections beyond those of its full link (rows, state, epoch). Each round refits the orbits through
     detections spread over all nights so far, and adds the best-fitting group of two or more further nights."""
-    mine, state, night = [list(x[0]) for x in links], [x[1] for x in links], sky.night - sky.night.min()
+    mine, state, night = [list(x[0]) for x in links], [x[1] for x in links], sky.night_id
     growing = np.arange(len(links))
     while len(growing):
         base = []

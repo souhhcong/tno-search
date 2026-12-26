@@ -9,12 +9,14 @@ Finished files are kept, so a stopped download continues where it left off.
 from __future__ import annotations
 
 import json
+import shutil
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pandas as pd
+import pyarrow.parquet as pq
 
 from scripts.south import catalogue as C
 from scripts.south import plane as P
@@ -27,6 +29,7 @@ FAINTEST = 99.0                      # full west depth (V < 22.7 from C.BRIGHT)
 NOISY = 60.0                         # detections per CCD above which an exposure is left out
 CENTRES = (284.0, -40.0), (296.0, -36.0), (312.0, -35.0), (328.0, -35.0), (344.0, -35.0)
 BRIGHT = C.BRIGHT
+LEAST_FREE = 20e9                    # bytes, the project's minimum (docs/data.md)
 MEASURED = P.MEASURED
 
 
@@ -43,15 +46,17 @@ def detections(box: tuple[float, float, float, float]) -> pd.DataFrame:
     )
 
 
-def fetch() -> None:
-    t = tiles().sort_values("n_exp", ascending=False)
-    spent, start = [sum(p.stat().st_size for p in t.path if p.is_file()) * 2.5], time.monotonic()
+def fetch_tiles(t: pd.DataFrame, most_bytes: float, streams: int = C.STREAMS) -> dict:
+    """Downloads the tiles in the order given, `streams` at once. Stops asking at the byte limit or when the disk is nearly full."""
+    spent, start = [sum(pq.read_metadata(p).num_rows for p in t.path if p.is_file()) * ROW_BYTES], time.monotonic()
 
     def one(tile) -> str:
         if tile.path.is_file():
             return "kept"
-        if spent[0] > MOST_BYTES - C.STREAMS * 40e6:
+        if spent[0] > most_bytes - streams * 40e6:
             return "over budget"
+        if shutil.disk_usage(C.OUT).free < LEAST_FREE:
+            return "disk nearly full"
         try:
             C.keep(tile.path, lambda: detections((tile.ra0, tile.ra1, tile.dec0, tile.dec1)))
         except Exception as error:
@@ -62,10 +67,15 @@ def fetch() -> None:
         print(f"{tile.path.name} {rows} rows, {spent[0] / 1e6:.0f} MB in all, {time.monotonic() - start:.0f} s", flush=True)
         return "fetched"
 
-    with ThreadPoolExecutor(C.STREAMS) as pool:
+    with ThreadPoolExecutor(streams) as pool:
         ends = list(pool.map(one, t.itertuples()))
+    return {k: ends.count(k) for k in sorted(set(ends))} | dict(files=len(t), est_mb=round(spent[0] / 1e6))
+
+
+def fetch() -> None:
+    ends = fetch_tiles(tiles().sort_values("n_exp", ascending=False), MOST_BYTES)
     print(C.keep(C.OUT / "east" / "stars.parquet", lambda: C.stars(C.Patch("east", 320.0, -35.0))), flush=True)
-    print(json.dumps({k: ends.count(k) for k in sorted(set(ends))} | dict(files=len(t), est_mb=round(spent[0] / 1e6))))
+    print(json.dumps(ends))
 
 
 if __name__ == "__main__":

@@ -275,7 +275,7 @@ The MPC lists [38 archives with their observatory codes](https://docs.minorplane
 | Archive | MPC codes | TNOs found | Notes |
 |---|---|---:|---|
 | Hubble | 250 | 7 | Deep, tiny field |
-| JWST | 274 | 0 | Deep, tiny field |
+| JWST | 274 | 0 | Deep, tiny field. A [dedicated search](https://arxiv.org/abs/2609.09044) found 27 TNOs in 0.05 deg², to about r 29.8; the MPC count here does not show them |
 | Gemini North, Gemini South | T15, I11 | 0 | Small fields. The archive asks us for a login |
 | SOAR | I33 | 0 | Small field |
 | ZTF | I41 | 1 | Bright objects only, about 20.5, [ZTF section](#ztf-12-m-california) |
@@ -286,7 +286,7 @@ The MPC lists [38 archives with their observatory codes](https://docs.minorplane
 | Archive | MPC codes | Notes |
 |---|---|---|
 | Euclid | 273 | Deep and wide. Release 1 covers COSMOS and C3 but not the centres of E1, S2 or X3, [Euclid section](#euclid-12-m-space) |
-| Roman | 289 | Still being commissioned |
+| Roman | 289 | Still being commissioned. Recheck when the first Galactic bulge images are public: the [bulge survey](https://arxiv.org/abs/2505.10574) images six fields about every 12 minutes, about 6° from the ecliptic. The star fields are very crowded and the area is small. No date found for the first bulge season |
 | NEO Surveyor | C58 | Launch [no earlier than September 2027](https://www.ipac.caltech.edu/project/neo-surveyor). Built for near-Earth objects |
 
 ### Not useful for TNOs

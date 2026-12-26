@@ -1,5 +1,9 @@
 """Bodies on exact orbits must come back from the search; .venv/bin/python -B -m unittest scripts.south.test_south"""
+import pickle
+import tempfile
+from pathlib import Path
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
@@ -10,9 +14,11 @@ from scripts.rubin.season_search import unit
 from scripts.south import coverage as V
 from scripts.south import detections as D
 from scripts.south import night_test as N
+from scripts.south import recovery as R
 from scripts.south import search as L
 from scripts.south import simulation as M
 from scripts.south.catalogue import PILOT
+from scripts.south.test_doublets import separated_sky
 
 PATCH = PILOT[0]
 DAYS = np.array([0.10, 0.35, 9.2, 26.3, 380.1, 401.2, 744.2]) + 57500     # the first night has two exposures
@@ -43,6 +49,70 @@ def links(s: L.Sky) -> list[dict]:
 
 
 class South(unittest.TestCase):
+    def test_replaying_candidate_orbits_rechecks_visibility(self):
+        s = separated_sky()
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            original = R.search(s, fit_dir=folder)
+            self.assertEqual(len(original), 4)
+            with patch.object(L, "links_of", side_effect=AssertionError("refit")):
+                self.assertEqual(R.search(s, fit_dir=folder), original)
+                s.watch.chance = lambda *args: 0.
+                self.assertFalse(R.search(s, fit_dir=folder))
+
+    def test_grouped_extensions_keep_job_order_ties_and_hits(self):
+        s = sky()
+        rows, g, w = next(L.all_starts(s))
+        three = s.pts[rows]
+        track = L.as_tracks(three, g, w)
+        # Repeated times and positions create exact distance ties. Split a track
+        # across dispatches so offsets and the earliest original row both matter.
+        dets = np.repeat(s.pts, 70)
+        night = np.repeat(s.night_id, 70)
+        args = (track, three.ravel(), dets, night, 1, L.RULE)
+        own = s.night_id[rows]
+        reference = L.O.follow(*args, own=own)
+        self.assertGreater(len(reference[0]), 0)
+        with patch.object(L.O, "DENSE_STRIP", 1), patch.object(L.O, "JOBS", 123):
+            result = L.O.follow(*args, own=own, index=L.O.FieldIndex(dets, night))
+        for actual, expected in zip(result, reference):
+            np.testing.assert_array_equal(actual, expected)
+
+
+    def test_metal_catalogue_matches_fresh_uploads_including_overflow(self):
+        s = sky()
+        rows, g, w = next(L.all_starts(s))
+        three = s.pts[rows]
+        track = L.as_tracks(three, g, w)
+        night = s.night_id
+        args = (track, three.ravel(), s.pts, night, 1, L.RULE)
+        reference = L.O.follow(*args, own=night[rows])
+        self.assertGreater(len(reference[0]), 0)
+        with patch.object(L.O, "ROOM", 1), patch.object(L.O, "JOBS", 3):
+            for _ in range(2):
+                result = L.O.follow(*args, own=night[rows], index=s.index)
+                for a, b in zip(reference, result):
+                    np.testing.assert_array_equal(a, b)
+        shifted = s.slid(np.random.default_rng(4))
+        with self.assertRaises(ValueError):
+            L.O.follow(track, three.ravel(), shifted.pts, shifted.night_id, 1, index=s.index)
+        with self.assertRaises(TypeError):
+            pickle.dumps(s.index)
+        restored = pickle.loads(pickle.dumps(s))
+        self.assertNotIn("index", vars(restored))
+        self.assertIsNot(restored.index, s.index)
+        self.assertEqual(links(restored), links(s))
+
+
+    def test_long_starts_recover_five_separate_seasons(self):
+        s = separated_sky()
+        _, fits = L.links_of(s)
+        self.assertFalse(fits)
+        result = R.recover(s, L.distinct(s, fits), fits)
+        self.assertEqual(sorted(x["bodies"] for x in result), [[0], [1], [2], [3]])
+        self.assertTrue(all(x["nights"] == 5 for x in result))
+        self.assertEqual(R.recover(s, result, fits), result)
+
     def test_every_body_is_linked_whole_at_its_distance(self):
         got = {x["bodies"][0]: x for x in links(sky()) if len(x["bodies"]) == 1}
         self.assertEqual(set(got), {0, 1, 2, 3})

@@ -1,3 +1,4 @@
+import hashlib
 import json
 import sys
 import tarfile
@@ -109,6 +110,69 @@ class Destinations(unittest.TestCase):
         for folder in (*d.PRIVATE, "data/rubin/leads", "data", "scripts"):
             with mock.patch.object(d, "rclone", side_effect=AssertionError), self.assertRaisesRegex(RuntimeError, "stays local"):
                 d.copy([folder])
+
+
+
+class Offload(unittest.TestCase):
+    """A stand-in for Drive holds the files as bytes by path."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root, self.drive = Path(tmp.name).resolve(), {}
+        self.folder = self.root / "data/sky/raw"
+        self.folder.mkdir(parents=True)
+        for name in ("a.fits", "b.fits.fz", "notes.json"):
+            (self.folder / name).write_bytes(name.encode())
+
+        def send(source, names, drive):
+            self.drive |= {n: (source / n).read_bytes() for n in names}
+
+        def rclone(action, source, target):
+            Path(target).write_bytes(self.drive[source.removeprefix(d.READ_REMOTE + "/")])
+
+        def on_drive():
+            return {n: dict(IsDir=False, Hashes=dict(md5=hashlib.md5(b).hexdigest())) for n, b in self.drive.items()}
+
+        for name, value in dict(ROOT=self.root, MANIFESTS=self.root / "lists", send=send, rclone=rclone, on_drive=on_drive).items():
+            patch = mock.patch.object(d, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def here(self):
+        return sorted(p.name for p in self.folder.iterdir())
+
+    def test_images_leave_and_come_back(self):
+        d.offload(["data/sky/raw"])
+        self.assertEqual(self.here(), ["notes.json"])
+        d.restore(["data/sky/raw/"])
+        self.assertEqual(self.here(), ["a.fits", "b.fits.fz", "notes.json"])
+        self.assertEqual((self.folder / "a.fits").read_bytes(), b"a.fits")
+
+    def test_nothing_is_deleted_when_drive_differs(self):
+        self.drive["sky/raw/a.fits"] = b"other pixels"
+        with self.assertRaises(RuntimeError):
+            d.offload(["data/sky/raw"])
+        self.assertEqual(self.here(), ["a.fits", "b.fits.fz", "notes.json"])
+
+    def test_a_second_offload_keeps_the_first_list(self):
+        d.offload(["data/sky/raw"])
+        (self.folder / "c.fits").write_bytes(b"c")
+        d.offload(["data/sky/raw"])
+        d.restore(["data/sky/raw"])
+        self.assertEqual(self.here(), ["a.fits", "b.fits.fz", "c.fits", "notes.json"])
+
+    def test_a_damaged_drive_copy_is_not_restored(self):
+        d.offload(["data/sky/raw"])
+        self.drive["sky/raw/a.fits"] = b"broken"
+        with self.assertRaises(RuntimeError):
+            d.restore(["data/sky/raw"])
+        self.assertNotIn("a.fits", self.here())
+
+    def test_upload_can_be_limited_to_folders(self):
+        bundles = {"a/raw/S1.tar": ["data/a/raw/x"], "ab/raw/S1.tar": ["data/ab/raw/x"]}
+        self.assertEqual(list(d.chosen(bundles, ["data/a"])), ["a/raw/S1.tar"])
+        self.assertEqual(d.chosen(bundles, []), bundles)
 
 
 if __name__ == "__main__":

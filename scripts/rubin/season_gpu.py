@@ -12,6 +12,7 @@ from __future__ import annotations
 import ctypes as ct
 import subprocess
 import tempfile
+import weakref
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -23,9 +24,9 @@ from scripts.common.rubin_orbit import AS, MASSES
 HERE = Path(__file__).resolve().parent
 MOST = 15           # nights of a track used in the fit
 WORK = 1.5e9        # pairs of detections in one GPU call of `asteroids`, about 0.1 s
-VISITS = 2e7        # nights looked at in one GPU call of `reach`, all tracks together
+VISITS = 4e7        # nights looked at in one GPU call of `reach`, all tracks together
 CELL = 240.0        # arcsec, smallest side of a night's cells
-ROOM = 32           # detections in a track's strip kept in the first pass; 99% of the southern tracks have under 20
+ROOM = 64           # detections in a track's strip kept in the first pass; avoids overflow retry launches
 JOBS = 400_000      # fits in one GPU call
 SPEEDS = (10.0, 200.0)  # arcsec per hour of an asteroid; an object at 25 AU stays below 6
 HOURS = 1.0         # longest time between two detections of an asteroid's track
@@ -60,15 +61,43 @@ def _library():
         lib = ct.CDLL(f"{tmp}/so.dylib")
     if lib.so_setup((HERE / "season_gpu.metal").read_bytes()):
         raise RuntimeError("no Metal GPU, or season_gpu.metal does not compile")
+    lib.so_upload.argtypes = [ct.c_void_p, ct.c_uint64]
+    lib.so_upload.restype = ct.c_void_p
+    lib.so_release.argtypes = [ct.c_void_p]
+    lib.so_release.restype = None
     return lib
 
 
-def _run(kernel: str, threads: int, buffers: list[np.ndarray], write: set[int]) -> None:
-    if any(not b.flags.c_contiguous for b in buffers):
+class _Resident:
+    """Immutable Metal input with the lifetime of its Python owner."""
+
+    def __init__(self, data: np.ndarray):
+        if not data.flags.c_contiguous or not data.nbytes:
+            raise ValueError("resident inputs must be nonempty and contiguous")
+        lib = _library()
+        self.handle = lib.so_upload(data.ctypes.data, data.nbytes)
+        if not self.handle:
+            raise MemoryError(f"Metal could not allocate {data.nbytes} bytes")
+        weakref.finalize(self, lib.so_release, self.handle)
+        self.size = len(data)
+        self.nbytes = data.nbytes
+
+    def __len__(self):
+        return self.size
+
+    def __getstate__(self):
+        raise TypeError("cannot serialize a Metal buffer handle")
+
+
+def _run(kernel: str, threads: int, buffers: list[np.ndarray | _Resident], write: set[int]) -> None:
+    resident = [isinstance(b, _Resident) for b in buffers]
+    if any(not cached and not b.flags.c_contiguous for b, cached in zip(buffers, resident)):
         raise ValueError("GPU buffers must be contiguous")
     n = len(buffers)
-    status = _library().so_run(kernel.encode(), ct.c_uint32(threads), n, (ct.c_void_p * n)(*(b.ctypes.data for b in buffers)),
-                               (ct.c_uint64 * n)(*(b.nbytes for b in buffers)), (ct.c_int * n)(*(i in write for i in range(n))))
+    data = (ct.c_void_p * n)(*(b.handle if cached else b.ctypes.data for b, cached in zip(buffers, resident)))
+    status = _library().so_run(kernel.encode(), ct.c_uint32(threads), n, data,
+                               (ct.c_uint64 * n)(*(b.nbytes for b in buffers)), (ct.c_int * n)(*(i in write for i in range(n))),
+                               (ct.c_int * n)(*resident))
     if status:
         raise RuntimeError(f"GPU kernel {kernel} failed ({status})")
 
@@ -142,12 +171,24 @@ def by_night(dets: np.ndarray, night: np.ndarray) -> list[np.ndarray]:
     return [dets[item], out, start, item]
 
 
-def reach(track: np.ndarray, pts: np.ndarray, index: list[np.ndarray], rule: Rule = SEASONS, own: np.ndarray | None = None,
+class FieldIndex:
+    """A fixed catalogue for repeated calls to follow. Rebuild after any shift or row removal."""
+
+    def __init__(self, dets: np.ndarray, night: np.ndarray):
+        if len(dets) != len(night) or np.any(night[1:] < night[:-1]):
+            raise ValueError("need one sorted night per detection")
+        self.dets, self.night = dets, night
+        self.grid = [_Resident(a) for a in by_night(dets, night)]
+        self.points = _Resident(dets)
+        self.ids = _Resident(night.astype("u4", copy=False))
+
+
+def reach(track: np.ndarray, pts: np.ndarray, index: list[np.ndarray] | list[_Resident], rule: Rule = SEASONS, own: np.ndarray | None = None,
           least: int = 0) -> tuple[np.ndarray, np.ndarray]:
     """Detections in each track's strip outside its `own` nights: offsets (one more than tracks) and indices, ascending within
     a track. None for a track with detections on fewer than `least` nights. index: from by_night."""
     placed, nights, start, item = index
-    own = np.zeros((len(track), 0), "u4") if own is None else own.astype("u4")
+    own = np.zeros((len(track), 0), "u4") if own is None else own.astype("u4", copy=False)
     want = np.array([len(nights), own.shape[1], least], "u4")
 
     def run(which: np.ndarray, offset: np.ndarray, room: int, size: int) -> tuple[np.ndarray, np.ndarray]:
@@ -158,18 +199,40 @@ def reach(track: np.ndarray, pts: np.ndarray, index: list[np.ndarray], rule: Rul
         return count, out
 
     step = max(1, int(VISITS // len(nights)))
-    counts, found = [np.zeros(1, "u4")], [np.empty(0, "u4")]
+    counts = [np.zeros(1, "u4")]
+    chunks = []
+    over_ids = []
+    over_cnts = []
     for lo in range(0, len(track), step):
         which = np.arange(lo, min(lo + step, len(track)))
         count, out = run(which, np.arange(len(which)) * ROOM, ROOM, len(which) * ROOM)
-        fits, near = count <= ROOM, np.zeros(int(count.sum()), "u4")
-        inside = np.repeat(fits, count)
-        near[inside] = out.reshape(-1, ROOM)[fits][np.arange(ROOM) < count[fits, None]]
-        if not fits.all():
-            size = int(count[~fits].sum())
-            near[~inside] = run(which[~fits], np.r_[0, np.cumsum(count[~fits])[:-1]], 2 ** 32 - 1, size)[1][:size]
-        owner = np.repeat(np.arange(len(which), dtype="u8"), count) << np.uint64(32)
         counts.append(count)
+        if not count.any():
+            continue
+        fits = count <= ROOM
+        over = ~fits
+        if over.any():
+            over_ids.append(which[over])
+            over_cnts.append(count[over])
+        chunks.append((which, count, out, fits))
+    retry_data = None
+    retry_off = 0
+    if over_ids:
+        all_over = np.concatenate(over_ids)
+        all_cnts = np.concatenate(over_cnts)
+        total_size = int(all_cnts.sum())
+        retry_data = run(all_over, np.r_[0, np.cumsum(all_cnts)[:-1]], 2 ** 32 - 1, total_size)[1][:total_size]
+    found = [np.empty(0, "u4")]
+    for which, count, out, fits in chunks:
+        near = np.zeros(int(count.sum()), "u4")
+        some = fits & (count > 0)
+        inside = np.repeat(fits, count)
+        near[inside] = out.reshape(-1, ROOM)[some][np.arange(ROOM) < count[some, None]]
+        if (~fits).any():
+            size = int(count[~fits].sum())
+            near[~inside] = retry_data[retry_off:retry_off + size]
+            retry_off += size
+        owner = np.repeat(np.arange(len(which), dtype="u8"), count) << np.uint64(32)
         found.append(np.sort(owner | near).astype("u4"))
     return np.cumsum(np.concatenate(counts), dtype="u4"), np.concatenate(found)
 
@@ -182,26 +245,66 @@ def settle(track: np.ndarray, pts: np.ndarray, rule: Rule = SEASONS) -> np.ndarr
     return fits
 
 
+DENSE_STRIP = 4096
+
+
+def _exposures(dets, night, near, owner):
+    """One group per track, night and exact observation geometry."""
+    d = dets[near]
+    keys = (owner, night[near], d["t"], d["ex"], d["ey"], d["ez"])
+    order = np.lexsort((d["x"], *reversed(keys)))
+    change = np.zeros(len(order) - 1, bool)
+    for key in keys:
+        col = key[order]
+        change |= col[1:] != col[:-1]
+    first = np.r_[0, np.flatnonzero(change) + 1, len(order)].astype("u4")
+    samples = np.empty(len(order), [("x", "f4"), ("y", "f4"), ("row", "u4")])
+    samples["x"], samples["y"], samples["row"] = d["x"][order], d["y"][order], near[order]
+    return first, samples
+
+
 def follow(track: np.ndarray, pts: np.ndarray, dets: np.ndarray, night: np.ndarray, further: int = 1, rule: Rule = SEASONS,
-           own: np.ndarray | None = None, index: list[np.ndarray] | None = None):
+           own: np.ndarray | None = None, index: list[np.ndarray] | FieldIndex | None = None):
     """Fits through a track and one detection that hit at least `further` other nights: (track, detection, fit) arrays.
     dets must be sorted by night. own: nights of each track (one row per track) in which it is not followed.
-    index: from by_night, to search the same detections again without sorting them again."""
-    if np.any(np.diff(night.astype(np.int64)) < 0):
-        raise ValueError("detections must be sorted by night")
+    index: use by_night for a CPU index or FieldIndex to keep the fixed catalogue on Metal."""
+    if isinstance(index, FieldIndex):
+        if dets is not index.dets or night is not index.night:
+            raise ValueError("field index belongs to a different catalogue")
+        catalogue, dates = dets, night
+        dets, night, index = index.points, index.ids, index.grid
+    else:
+        if np.any(night[1:] < night[:-1]):
+            raise ValueError("detections must be sorted by night")
+        night = night.astype("u4", copy=False)
+        catalogue, dates = dets, night
     empty = np.empty(0, "u4"), np.empty(0, "u4"), np.empty(0, FIT)
     if not len(track) or not len(dets):
         return empty
     offset, near = reach(track, pts, index or by_night(dets, night), rule, own, further + 1)
-    owner, night = np.repeat(np.arange(len(track), dtype="u4"), np.diff(offset)), night.astype("u4")
+    if not len(near):
+        return empty
+    owner = np.repeat(np.arange(len(track), dtype="u4"), np.diff(offset))
     got = [empty]
+    groups = None
     for lo in range(0, len(near), JOBS):
         jobs = np.arange(lo, min(lo + JOBS, len(near)))
         a, b = owner[jobs[0]], owner[jobs[-1]] + 1      # tracks of these jobs, and the detections near them
         n0, n1 = offset[a], offset[b]
         fits = np.zeros(len(jobs), FIT)
-        _run("extend", len(jobs), [*_part(track[a:b], pts), dets, _params(b - a, len(dets), rule), night, offset[a:b + 1] - n0, near[n0:n1],
-                                   np.c_[owner[jobs] - a, jobs - n0].astype("u4"), fits], {8})
+        kernel, extra = "extend", []
+        starts = offset[a:b + 1] - n0
+        if np.diff(starts).max() >= DENSE_STRIP:
+            if groups is None:
+                groups = _exposures(catalogue, dates, near, owner)
+            first, samples = groups
+            starts = np.searchsorted(first, offset[a:b + 1]).astype("u4")
+            lo_g, hi_g = starts[0], starts[-1]
+            starts = starts - lo_g
+            extra = [first[lo_g:hi_g + 1] - n0, samples[n0:n1]]
+            kernel = "extend_exposures"
+        _run(kernel, len(jobs), [*_part(track[a:b], pts), dets, _params(b - a, len(dets), rule), night, starts, near[n0:n1],
+                                 np.c_[owner[jobs] - a, jobs - n0].astype("u4"), fits, *extra], {8})
         ok = fits["nights"] >= further
         got.append((owner[jobs[ok]], near[jobs[ok]], fits[ok]))
     return tuple(np.concatenate(x) for x in zip(*got))

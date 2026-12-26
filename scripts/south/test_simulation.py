@@ -18,6 +18,22 @@ SQUARES = np.array([[[x, y], [x + .3, y], [x + .3, y + .15], [x, y + .15]] for x
 
 
 class Simulation(unittest.TestCase):
+    def test_chip_index_agrees_with_all_edge_tests_across_ra_zero(self):
+        # Reversed windings, overlapping outlines, edges, the seam and the antipode.
+        boxes = np.concatenate([SQUARES, SQUARES[:1, ::-1] + [.1, 0.]])
+        boxes[:, :, 0] %= 360.
+        rng = np.random.default_rng(10)
+        ra = np.r_[rng.uniform(-1., 1., 400) % 360, boxes[:, :, 0].ravel(), 180.]
+        dec = np.r_[rng.uniform(-.1, .8, 400), boxes[:, :, 1].ravel(), .1]
+        expected = np.zeros(len(ra), bool)
+        for c in boxes:
+            x = ((c[:, 0, None] - ra + 180) % 360 - 180) * np.cos(np.radians(c[:, 1].mean()))
+            y = c[:, 1, None] - dec
+            turn = x * np.roll(y, -1, 0) - y * np.roll(x, -1, 0)
+            expected |= (turn > 0).all(0) | (turn < 0).all(0)
+        np.testing.assert_array_equal(V.in_outlines(boxes, ra, dec), expected)
+        np.testing.assert_array_equal(V.in_outlines(boxes, ra[:12], dec[:12]), expected[:12])
+
     def test_dwarf_planets_are_large_enough_and_bright_enough(self):
         rng = np.random.default_rng(1)
         for distance, faintest_h in ((40, 5.0), (60, 4.8), (90, 3.0), (130, 1.4)):

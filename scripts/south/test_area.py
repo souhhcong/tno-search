@@ -1,5 +1,6 @@
 """The western area as one sky; .venv/bin/python -B -m unittest scripts.south.test_area"""
 import unittest
+from unittest import mock
 
 import numpy as np
 import pandas as pd
@@ -8,6 +9,7 @@ from scripts.common.rubin_orbit import basis
 from scripts.rubin.season_search import unit
 from scripts.south import area as A
 from scripts.south import coverage as V
+from scripts.south.test_doublets import separated_sky
 from scripts.south.test_south import PATCH, sky
 from scripts.south.visibility import Watch
 
@@ -24,6 +26,33 @@ def whole(turn: float) -> pd.DataFrame:
 
 
 class Area(unittest.TestCase):
+    def test_tile_union_keeps_lower_edges_and_excludes_upper_edges(self):
+        boxes = ((1., 3., 0., 2.), (2., 4., 1., 3.), (5., 6., 0., 1.))
+        area = A.Area("fixture", 2., 1., 0., boxes=boxes)
+        ra, dec = np.meshgrid(np.arange(0., 7., .5), np.arange(-1., 4., .5))
+        expected = np.logical_or.reduce([(ra >= a) & (ra < b) & (dec >= c) & (dec < d)
+                                         for a, b, c, d in boxes])
+        np.testing.assert_array_equal(area.holds(ra, dec), expected)
+
+    def test_long_starts_are_optional_and_overlap_is_merged(self):
+        s = separated_sky()
+        s.d["row"] = np.arange(len(s.d))
+        self.assertEqual(A.links([s], recover=False), [])
+        got = A.links([s, s])
+        self.assertEqual(sorted(x["bodies"] for x in got), [[0], [1], [2], [3]])
+        self.assertEqual(len({row for link in got for row in link["rows"]}), 20)
+
+    def test_only_the_local_starts_are_left_out(self):
+        s = separated_sky()
+        s.d["row"] = np.arange(len(s.d))
+        with mock.patch.object(A.recovery, "additional_fits", wraps=A.recovery.additional_fits) as fits, \
+             mock.patch.object(A.recovery, "combine", wraps=A.recovery.combine) as combine:
+            A.links([s], local=False)
+            self.assertEqual([c.kwargs.get("mode") for c in fits.call_args_list], ["cross", "sparse"])
+            A.links([s])
+            self.assertEqual(fits.call_count, 5)
+            self.assertEqual(combine.call_count, 2)
+
     def test_every_detection_may_start_links_on_one_map_only(self):
         rng = np.random.default_rng(2)
         d = whole(0).iloc[np.zeros(5000, int)].assign(ra=rng.uniform(181, 240, 5000), dec=rng.uniform(-49, -31, 5000))

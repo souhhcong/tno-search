@@ -1,12 +1,15 @@
 """Copy raw public DECam images to Google Drive as one uncompressed tar per CCD.
 
     python scripts/common/drive_bundles.py plan      # list bundles, touch nothing
-    python scripts/common/drive_bundles.py upload    # bundle, upload, check; resumable
+    python scripts/common/drive_bundles.py upload [data/a/raw ...]   # bundle, upload, check; resumable; all folders if none is given
     python scripts/common/drive_bundles.py verify    # compare every bundle with Drive
     python scripts/common/drive_bundles.py copy data/planet_x2/hsc/corr ...   # other public images, file by file
+    python scripts/common/drive_bundles.py offload data/planet_x2/hsc/corr ...   # copy, then delete the images here
+    python scripts/common/drive_bundles.py restore data/planet_x2/hsc/corr ...   # bring offloaded images back
 
-Local images are only read, never changed or deleted. Candidate folders are
-never uploaded. Each bundle's manifest (SHA-256 of every file, MD5 of the tar)
+Only `offload` deletes local images, each after Drive reports its MD5. DECam bundles are
+freed by image_cache.py instead. A plain `upload` takes every folder, also
+data/decam_multi_season/season_match, which stays on this Mac. Candidate folders are never uploaded. Each bundle's manifest (SHA-256 of every file, MD5 of the tar)
 stays in data/common/drive_manifest and is written only after Drive reports the same
 MD5, so a manifest means "safely uploaded". New files of a CCD already on Drive are
 added to its bundle; the files already in it are kept.
@@ -39,6 +42,7 @@ READ_REMOTE = "tnodrive_ro:tno-search"
 PRIVATE = ("data/decam_single_season/candidate_a", "data/rubin")  # never uploaded; Rubin data stays local (AGENTS.md)
 MIN_FREE = 22_000_000_000
 BATCH = 3_000_000_000
+IMAGES = (".fits", ".fits.fz")       # what `offload` deletes; notes and lists beside them stay
 NAME = re.compile(r"^c4d_\d{6}_\d{6}(?:_([NS]\d+))?_(?:img|dqm)\.fits$")
 LAYOUT = Path(__file__).resolve().parent / "data_layout.json"  # written by refactor.py when data/ folders move
 
@@ -197,8 +201,14 @@ def stage(key: str, new: list[str]) -> dict:
     return add_to_bundle(ROOT, new, old, tar_path)
 
 
-def upload() -> None:
-    new = new_files(find_bundles())
+def chosen(bundles: dict[str, list[str]], folders: list[str]) -> dict[str, list[str]]:
+    """The bundles with a file in or below one of the folders, or all of them if none is given."""
+    below = tuple(f.rstrip("/") + "/" for f in folders) or ("",)
+    return {k: files for k, files in bundles.items() if any(f.startswith(below) for f in files)}
+
+
+def upload(folders: list[str]) -> None:
+    new = new_files(chosen(find_bundles(), folders))
     todo = list(new)
     total = sum((ROOT / f).stat().st_size for files in new.values() for f in files)
     print(f"{len(todo)} bundles to upload, {total / 1e9:.1f} GB of new files", flush=True)
@@ -230,7 +240,7 @@ def upload() -> None:
               f"{(total - done) / rate / 3600:.1f} h left  last {key}", flush=True)
 
 
-def copy(folders: list[str]) -> None:
+def copy(folders: list[str]) -> dict[str, str]:
     """Upload every file directly inside these data/ folders as it is, for public images that are not DECam CCDs."""
     local = {}
     for folder in folders:
@@ -247,7 +257,43 @@ def copy(folders: list[str]) -> None:
     have = md5s(on_drive())
     if bad := [n for n, md5 in local.items() if have.get(n) != md5]:
         raise RuntimeError(f"Drive copy differs: {bad[:3]}")
-    print(f"{len(local)} files match Drive")
+    print(f"{len(local)} files match Drive", flush=True)
+    return local
+
+
+def offloaded(folder: str) -> Path:
+    """The list of a folder's offloaded images: MD5 by path below data/."""
+    return MANIFESTS / folder.rstrip("/").removeprefix("data/") / "offloaded.json"
+
+
+def offload(folders: list[str]) -> None:
+    """Upload these folders file by file, then delete the images here that Drive holds with the same MD5."""
+    images = {n: md5 for n, md5 in copy(folders).items() if n.endswith(IMAGES)}
+    freed = 0
+    for folder in sorted({n.rpartition("/")[0] for n in images}):
+        here = {n: md5 for n, md5 in images.items() if n.rpartition("/")[0] == folder}
+        path = offloaded(folder)
+        before = json.loads(path.read_text()) if path.is_file() else {}
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(before | here, indent=1))
+        for name in here:
+            freed += (ROOT / "data" / name).stat().st_size
+            (ROOT / "data" / name).unlink()
+    print(f"deleted {len(images)} images that are safe on Drive, {freed / 1e9:.1f} GB")
+
+
+def restore(folders: list[str]) -> None:
+    """Bring back the offloaded images of these folders and check them."""
+    for folder in folders:
+        listed = json.loads(offloaded(folder).read_text())
+        missing = [n for n in listed if not (ROOT / "data" / n).is_file()]
+        for name in missing:
+            part = ROOT / "data" / f"{name}.part"
+            rclone("copyto", f"{READ_REMOTE}/{name}", str(part))
+            if digest(part, "md5") != listed[name]:
+                raise RuntimeError(f"Drive copy differs from its list: {name}")
+            part.rename(ROOT / "data" / name)
+        print(f"{folder}: {len(missing)} of {len(listed)} images restored")
 
 
 def verify() -> bool:
@@ -262,12 +308,12 @@ def verify() -> bool:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("plan", "upload", "verify", "copy"))
-    parser.add_argument("folders", nargs="*", help="for copy: folders below data/")
+    parser.add_argument("action", choices=("plan", "upload", "verify", "copy", "offload", "restore"))
+    parser.add_argument("folders", nargs="*", help="folders below data/; for upload they are optional")
     args = parser.parse_args()
     action = args.action
-    if bool(args.folders) != (action == "copy"):
-        parser.error("copy needs folders; the other actions take none")
+    if action != "upload" and bool(args.folders) != (action in ("copy", "offload", "restore")):
+        parser.error("copy, offload and restore need folders; plan and verify take none")
     if action == "plan":
         found = find_bundles()
         size = sum((ROOT / f).stat().st_size for v in found.values() for f in v)
@@ -275,8 +321,8 @@ if __name__ == "__main__":
         for folder in sorted({k.rpartition('/')[0] for k in found}):
             print("  ", folder)
     elif action == "upload":
-        upload()
-    elif action == "copy":
-        copy(args.folders)
+        upload(args.folders)
+    elif action in ("copy", "offload", "restore"):
+        dict(copy=copy, offload=offload, restore=restore)[action](args.folders)
     else:
         sys.exit(0 if verify() else 1)

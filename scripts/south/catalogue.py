@@ -37,7 +37,7 @@ ONE_NIGHT = "o.deltamjd<0.6"
 BRIGHT = "(o.gmag<23.1 or o.rmag<22.5 or o.imag<22.2 or o.zmag<22.1 or o.vrmag<22.6)"  # V 22.7 with TNO colours
 GOOD = "exptime>=30 and instrument='c4d' and filter in ('g','r','i','z','VR')"
 WEST = 178.0, 272.0, -52.0, -28.0      # deg, with a margin around RA 180-270, Dec -50 to -30
-MEASURED = "m.measid,m.objectid,m.exposure,m.ccdnum,m.mjd,m.ra,m.dec,m.raerr,m.decerr,m.mag_auto,m.magerr_auto,m.fwhm,m.class_star,m.flags"
+MEASURED = "m.measid,m.objectid,m.exposure,m.ccdnum,m.mjd,m.ra,m.dec,m.raerr,m.decerr,m.mag_auto,m.magerr_auto,m.fwhm,m.class_star,m.flags,m.asemi,m.bsemi,m.kron_radius"
 
 
 @dataclass(frozen=True)

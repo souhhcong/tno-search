@@ -123,7 +123,7 @@ For the [proposed Planet X2 fields](hsc-deep-plan.md#next-decam-fields-to-search
 
 ## Separate backup work
 
-An approved raw-image backup uses the rclone remote `tnodrive:tno-search` and `scripts/common/drive_bundles.py` actions `plan`, `upload` and `verify`. Avoid `data/drive_staging` during uploads. The first verified upload on 13 December covered 765 bundles, 40,607 files and 111.8 GB. New files of a CCD already on Drive are added to its bundle. Public images that are not DECam CCDs go up as they are with `copy FOLDER ...`; they have no manifest, so the cache neither restores nor evicts them.
+An approved raw-image backup uses the rclone remote `tnodrive:tno-search` and `scripts/common/drive_bundles.py` actions `plan`, `upload` and `verify`. Give `upload` the folders to send. Without any it takes everything, also `season_match`, which stays on this Mac. For public images that are not DECam CCDs, `offload FOLDER` uploads them, checks each MD5 and deletes them here, and `restore FOLDER` brings them back. Avoid `data/drive_staging` during uploads. The first verified upload on 13 December covered 765 bundles, 40,607 files and 111.8 GB. New files of a CCD already on Drive are added to its bundle. Public images that are not DECam CCDs go up as they are with `copy FOLDER ...`; they have no manifest, so the cache neither restores nor evicts them.
 
 Drive retains the old bundle names. Restore through the cache, which uses [the path mapping](../scripts/common/data_layout.json). For example, `field_runs/x3/raw/S12.tar` maps to CCD S12 under `data/common/field_runs/x3/raw`.
 

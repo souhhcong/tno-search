@@ -17,13 +17,14 @@ import json
 import subprocess
 import time
 import urllib.parse
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import pyarrow as pa
 from scipy.stats import chi2
 
+from scripts.common import memory_guard
 from scripts.south import area as A
 from scripts.south import coverage as V
 from scripts.south import detections as D
@@ -34,9 +35,10 @@ from scripts.south.catalogue import OUT
 from scripts.south.visibility import Watch
 
 STREAM = 30                 # random stream of the bodies and scrambles
-SKIES = dict(west=20, east=20, milky_way=10, milky_way_both=10)     # scrambled copies of the whole area
-FEWEST = dict(west=5, east=5, milky_way=6, milky_way_both=6)      # nights of a lead
-AREAS = dict(west=A.west_area, east=A.east_area, milky_way=A.plane_area, milky_way_both=lambda: A.plane_area("both"))
+SKIES = dict(west=10, east=10, milky_way=10, milky_way_both=10, ra80=5, west_fields=10)     # scrambled copies of the whole area
+FEWEST = dict(west=5, east=5, milky_way=6, milky_way_both=6, ra80=5, west_fields=5)      # nights of a lead
+AREAS = dict(west=A.west_area, east=A.east_area, milky_way=A.plane_area, milky_way_both=lambda: A.plane_area("both"),
+             ra80=lambda: A.sparse_area("ra80"), west_fields=lambda: A.sparse_area("west_fields"))
 SAME = 2.0                  # arcsec, a known body's place and a detection
 BLIND_LINKED = 0.8          # share of the blind bodies with enough nights that must be linked
 
@@ -65,9 +67,17 @@ def bodies(name: str) -> None:
     area, start, fewest = AREAS[name](), time.monotonic(), FEWEST[name]
     rows, drawn = M.simulate(area, STREAM)
     d = D.load(area, rows)
+    del rows
     nights = d[d.body >= 0].groupby("body").night.unique()
-    links = [x for x in A.links(A.skies(d, Watch(area), area.centres)) if x["bodies"] != [-1]]
-    whose = d.body.values
+    whose = d.body.values.copy()
+    parts = A.skies(d, Watch(area), area.centres)
+    del d
+    D.listed.cache_clear()
+    pa.default_memory_pool().release_unused()
+    gc.collect()
+    links = [x for x in A.links(parts, report=reporter(), local=area.local) if x["bodies"] != [-1]]
+    del parts
+    gc.collect()
     found = {b for x in links for b in x["bodies"] if b >= 0 and (whose[x["rows"]] == b).sum() >= 5}
     drawn["enough"] = [
         b in nights.index and L.linkable(np.sort(nights[b]), float(d_au), fewest)
@@ -82,29 +92,80 @@ def bodies(name: str) -> None:
     print(share.round(3).to_string(), f"\n{result['mixed']} of {len(links)} links mixed, {time.monotonic() - start:.0f} s")
 
 
-def chance(name: str) -> None:
+def write_json(path: Path, value) -> None:
+    temporary = path.with_suffix(".json.tmp")
+    temporary.write_text(json.dumps(value))
+    temporary.replace(path)
+
+
+def reporter():
+    start = time.monotonic()
+
+    def report(stage, n):
+        print(f"{time.monotonic() - start:.1f}s {stage} {n}", flush=True)
+
+    return report
+
+
+def chance(name: str, resume: bool = False, stop_after: int | None = None, reuse_fits: bool = False) -> None:
+    """Checkpoint complete skies and the planes of the next sky independently."""
+    goal = SKIES[name] if stop_after is None else stop_after
+    if not 1 <= goal <= SKIES[name]:
+        raise ValueError(f"stop_after must be between 1 and {SKIES[name]}")
     area, fewest = AREAS[name](), FEWEST[name]
     watch = Watch(area)
     D.listed.cache_clear()
     gc.collect()
-    parts, start, found = A.skies(cleaned(area), watch, area.centres), time.monotonic(), []
-    with ThreadPoolExecutor(2) as pool:
-        for x in pool.map(lambda k: A.links(parts, [D.SEED, STREAM, k]), range(SKIES[name])):
-            found.append([y["nights"] for y in x])
-            print(f"scrambled sky {len(found)}: {found[-1]}, {(time.monotonic() - start) / len(found):.0f} s each", flush=True)
+    parts = A.skies(cleaned(area), watch, area.centres)
+    pa.default_memory_pool().release_unused()
+    checkpoint = folder(area) / "chance.partial.json"
+    found = json.loads(checkpoint.read_text()) if resume else []
+    planes = folder(area) / "chance.planes.json"
+    if not resume:
+        planes.unlink(missing_ok=True)
+        write_json(checkpoint, found)
+    report = reporter()
+    densities = {} if goal - len(found) >= 3 else None
+    for k in range(len(found), goal):
+        seed = [D.SEED, STREAM, k]
+        completed = []
+        if planes.exists():
+            saved = json.loads(planes.read_text())
+            if saved["seed"] == seed:
+                completed = saved["completed"]
+            elif saved["seed"] != [D.SEED, STREAM, k - 1]:
+                raise ValueError("plane checkpoint has a different scramble seed")
+
+        def save(current):
+            completed.append(current)
+            write_json(planes, dict(seed=seed, completed=completed))
+
+        fit_dir = folder(area) / "fits" / f"chance-{k}" if reuse_fits else None
+        result = A.links(parts, seed, report=report, completed=completed, save=save, densities=densities, fit_dir=fit_dir, local=area.local)
+        found.append([x["nights"] for x in result])
+        write_json(checkpoint, found)
+        planes.unlink(missing_ok=True)
+        print(f"scrambled sky {k + 1}: {found[-1]}", flush=True)
+    if len(found) < SKIES[name]:
+        return
     count = sum(n >= fewest for x in found for n in x)
     result = dict(chance=found, per_search=count / len(found), per_search_95=round(float(chi2.ppf(.95, 2 * count + 2) / 2 / len(found)), 2))
-    (folder(area) / "chance.json").write_text(json.dumps(result))
-    print({k: result[k] for k in ("per_search", "per_search_95")}, f"for {fewest} nights or more")
+    write_json(folder(area) / "chance.json", result)
+    planes.unlink(missing_ok=True)
+    checkpoint.unlink(missing_ok=True)
+    print({k: result[k] for k in ("per_search", "per_search_95")}, flush=True)
 
 
-def link(name: str) -> None:
+def link(name: str, reuse_fits: bool = False) -> None:
     area = AREAS[name]()
     watch = Watch(area)
     D.listed.cache_clear()
     gc.collect()
-    found = A.links(A.skies(cleaned(area), watch, area.centres))
-    (folder(area) / "links.json").write_text(json.dumps([{k: v for k, v in x.items() if k != "bodies"} for x in found]))
+    fit_dir = folder(area) / "fits" / "link" if reuse_fits else None
+    parts = A.skies(cleaned(area), watch, area.centres)
+    pa.default_memory_pool().release_unused()
+    found = A.links(parts, report=reporter(), fit_dir=fit_dir, local=area.local)
+    write_json(folder(area) / "links.json", [{k: v for k, v in x.items() if k != "bodies"} for x in found])
     print("done")
 
 
@@ -162,8 +223,23 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("area", choices=tuple(AREAS))
     ap.add_argument("step", choices=tuple(steps))
+    ap.add_argument("--resume", action="store_true", help="resume chance.partial.json with the same inputs and code")
+    ap.add_argument("--stop-after", type=int, help="pause chance after this many total skies, leaving resumable checkpoints")
+    ap.add_argument("--reuse-fits", action="store_true", help="save candidate fits and reuse compatible stages on subsequent runs")
     a = ap.parse_args()
-    steps[a.step](a.area)
+    if a.reuse_fits and a.step not in ("chance", "link"):
+        ap.error("--reuse-fits applies only to chance and link")
+    if (a.resume or a.stop_after is not None) and a.step != "chance":
+        ap.error("--resume and --stop-after apply only to chance")
+    if a.stop_after is not None and not 1 <= a.stop_after <= SKIES[a.area]:
+        ap.error(f"--stop-after must be between 1 and {SKIES[a.area]}")
+    memory_guard.start()
+    if a.step == "chance":
+        chance(a.area, resume=a.resume, stop_after=a.stop_after, reuse_fits=a.reuse_fits)
+    elif a.step == "link":
+        link(a.area, reuse_fits=a.reuse_fits)
+    else:
+        steps[a.step](a.area)
 
 
 if __name__ == "__main__":

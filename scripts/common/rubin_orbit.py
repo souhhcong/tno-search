@@ -39,6 +39,11 @@ def planets():
 
 @lru_cache(maxsize=1024)
 def site_position(site, mjd_tai):
+    return site_positions(site, mjd_tai)
+
+
+def site_positions(site, mjd_tai):
+    """TDB and barycentric xyz (AU) at one or many TAI times, with xyz on the first axis."""
     t = Time(mjd_tai,format='mjd',scale='tai')
     if site in ('F51','F52'):
         # MPC station parallax constants, equatorial radius in metres.
