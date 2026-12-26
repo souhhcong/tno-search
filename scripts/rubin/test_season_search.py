@@ -1,5 +1,4 @@
 """Tests of season_search and its Metal steps (season_gpu)."""
-import json
 import math
 import unittest
 from unittest import mock
@@ -7,10 +6,9 @@ from unittest import mock
 import numpy as np
 
 from scripts.common.orbits import integrate_gravity
-from scripts.common.rubin_orbit import AS, MASSES, basis, project
+from scripts.common.rubin_orbit import AS, MASSES, basis, project, site_position
 from scripts.rubin import season_gpu as O
 from scripts.rubin import season_search as Q
-from scripts.rubin import survey_link as S
 from scripts.rubin.night_merge import groups
 
 FIRST, SECOND = (61050, 61053, 61057, 61061, 61066), (61370, 61376, 61381, 61390)
@@ -18,9 +16,12 @@ PATCH = dict(index=0, ra=150.3, dec=2.75)
 
 
 def visits(days):
-    v = sorted(json.loads((S.OUT / "visit_stats.json").read_text()).values(), key=lambda v: v["mjd"])
-    mjd = np.array([x["mjd"] for x in v])
-    return [v[int(np.argmin(abs(mjd - d)))] for d in days]
+    out = []
+    for d in days:
+        mjd = float(d) + 0.15
+        tdb, xyz = site_position("X05", mjd)
+        out.append(dict(mjd=mjd, tdb=float(tdb), xyz=[float(x) for x in xyz]))
+    return out
 
 
 def path(distance, rng, seen):
