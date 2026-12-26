@@ -185,16 +185,19 @@ Tried and not kept:
 - **Parallelizing the linker's top-k merge**: removing it did not change per-call GPU time.
 - **Faster `np.savez`**: saving the largest layer takes 0.45 s, the CRC 0.05 s; not worth changing.
 
-Reproduce after [image preflight](data.md):
+To reproduce, use commit `b122ca0`: these scripts were deleted from the live code on 21 December 2026. Restore the images with [image preflight](data.md) in this checkout first, then:
 
 ```sh
+git worktree add ../tno-search-old b122ca0
+ln -s "$PWD/data" "$PWD/.venv" ../tno-search-old/
+cd ../tno-search-old
 V10_DEVICE=metal .venv/bin/python -B scripts/decam_multi_season/v17_profile.py e1_t-04+02            # one profiled tile, end to end
 V10_DEVICE=metal .venv/bin/python -B scripts/decam_multi_season/v17_paired.py BASELINE e1_t-04+02 --maps build
 V10_DEVICE=metal .venv/bin/python -B scripts/decam_multi_season/v17_paired.py BASELINE e1_t+03-02 --seasons 3 --fixture-seed 20261216
 V10_DEVICE=metal .venv/bin/python -B scripts/decam_multi_season/v17_map_parity.py e1_t-04+02
 ```
 
-`BASELINE` is a copy of `scripts/` holding the earlier code, with `data` linked. `v17_profile.py --maps keep` builds maps once into `bench/v17_profile/maps` (about 4 GB per tile) to time the search alone.
+`BASELINE` is a copy of `scripts/` holding the earlier code, with `data` linked. `v17_profile.py --maps keep` builds maps once into `bench/v17_profile/maps` (about 4 GB per tile) to time the search alone. The 11 kept maps (12.4 GB) were deleted on 25 December 2026; the reports and logs beside them stay. The source images are on Drive.
 
 ## Speed-parity set
 

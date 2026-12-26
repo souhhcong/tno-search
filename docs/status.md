@@ -13,7 +13,10 @@ We combine nights of public images along possible orbits to look for objects 180
 | Design a test or quote depth | [Fakes](fakes.md), [validation](validation.md), [evaluation](evaluation.md) |
 | Select tiles or manage images | [Seasons](seasons.md), [image cache](data.md) |
 | Follow up a detection | [Night searches](night-search.md) |
-| Explore other data | [Survey comparisons](surveys.md), [Rubin feasibility](rubin.md), [HSC work stopped](hsc-deep-plan.md), [next DECam fields for Planet X2](hsc-deep-plan.md#next-decam-fields-to-search-for-planet-x2-16-december-2026) |
+| Decide if something counts as a detection, or is ready to report | [Detection standard](detection-standard.md) |
+| Check a link before sending it to the MPC | [MPC acceptance criteria](mpc-criteria.md) |
+| Explore other data | [Observatories and archives](observatories.md), [survey comparisons](surveys.md), [Rubin feasibility](rubin.md), [HSC work stopped](hsc-deep-plan.md), [next DECam fields for Planet X2](hsc-deep-plan.md#next-decam-fields-to-search-for-planet-x2-16-december-2026) |
+| Look for a dwarf planet in the far south | [Plan and results](south-dwarf-plan.md): west and 578 square degrees around the Milky Way searched on 25 December, no new body. The sparse fields [around RA 80°](south-dwarf-plan.md#fields-around-ra-80-rule-and-test) and [around the West](south-dwarf-plan.md#fields-around-the-west-rule-and-test) were searched on 26 December: no lead, and one unmatched body on three nights of 2014, confirmed on images but not found in other years. The NOIRLab catalogue [leaves out many moving bodies](south-dwarf-plan.md#the-catalogue-leaves-moving-bodies-out), which halves the reach near the Milky Way; the archive's masks mark many of them. A [pilot](south-dwarf-plan.md#pilot-measuring-the-masked-marks) that measured those marks on Modal found 70% of bright known asteroids instead of 41% in pictures since August 2014. [Linking them](south-dwarf-plan.md#linking-with-the-marks) would raise the share of simulated bodies found there from 14% to 23% without more false links; a full run on Modal has not started. Cross-season doublet seeding (`doublets.c`/`doublets.py`, complementary to `triples.c`) and 5+-night `pictures.py followup` are now live in `scripts/south/`: on `develop_a` (with marks) reach rose from 8.8% (catalogue alone, 200d) to 22.6% (6+) and 27.4% (5+), with 99.3% doublet-eligible recall, 0/20 six-night false links, and 0.61 s/sky; on scrambled 282 deg² `milky_way` it ran in ~125–130 s/sky with 0/2 six-night and 15–17 five-night false links. Live production runs (25 December): `west` gave 0 new leads (2 known links; 0/20 six-night and 1.00/sky five-night on scrambled skies); `milky_way_both` gave 93 five-night links (0 at 6+, 2 unbound, 91 unknown bound — 65 `triples` + 26 new `doublets.c`; 0/2 six-night and 65–72 five-night on scrambled skies), and all 91 unknown bound leads were checked on independent DECam chips with **0 confirmed** (80 had 0 matching nights, 10 had 1, and 1 lead — `:70` — had 2/7 nights, independently refuted as stationary background stars); sparse non-DES `east` (305.4 deg², 309 tiles, 764,002 cleaned detections) passed controls (`linked_of_enough` 98.4/98.2/100.0/98.3% at 40/60/90/130 AU, reach 24.4/33.0/36.2/35.6%, 1.1% mixed, 0/20 six-night and 0.85/sky five-night false links) and produced 1 uncatalogued classical-KBO **`READY TO REPORT`** discovery (`east:0`, `41.78 AU`, `e=0.012`, `q=41.28 AU`, `i=22.71°`, `V=22.06`, `H_V=5.85`, ~201–402 km; star-calibrated `g=22.43, r=21.82, i=21.41, z=21.33`, `g−r=+0.62`, `r−i=+0.40`, `i−z=+0.08`; **20/21** clean DECam exposures across **14 nights** `2015-06-06` to `2022-09-18`, 2,661 d arc, `χ²=49.59/34`, `p=0.041`, residuals `0.013″–0.329″`, only `c4d_170414_100451` z was a `1.6σ` non-detection; 0 matches in updated `skydex_1225` `14eec435`, live MPC `Distant.txt`, SkyBoT, and `itf.txt.gz`; `detection_standard.py` graded **`READY TO REPORT`** — 2 detection nights, 4 counting seasons `Jun 2015 / Apr 2017 / Aug 2021 / Aug 2022`, `0/2000` random places on all 3 hidden seasons, 6/6 MPC tracklet checks pass; sent to the MPC on 25 December as `EAST0001`, 16 positions on 12 nights, submission `2026-12-25T21:52:59.503_0000CS6g`, received but not reviewed; on [SkyDex](https://skydex.org/decam-archival-kbo-east0001) since the same day. Repeating the checks from the images gave the same grade; the 2015 test needs the glow of a star 5.4″ away removed, and H_V is 5.5–5.8 because the r magnitudes sit in that glow) |
 | Reconstruct earlier work | [History](../PROGRESS.md), [archives](archive/), [rules audit](rules-audit.md) |
 
 ## Brightness calibration · 23 December 2026
@@ -31,6 +34,123 @@ We combine nights of public images along possible orbits to look for objects 180
 **Effect, on one strip of real maps:** E1 is 0.2 mag less deep per night than its headers claim, and the same artificial objects drop from S/N 51 to 37. C1 hardly changes (S/N 32 to 33). One f209-01 strip is 0.45–0.58 mag less deep per night than its headers claim, and its artificial objects drop from S/N 93 to 65.
 
 **Earlier E1 and f209-01 depths and recovery rates are too optimistic**, including those of E1 at 130–180 AU, and need a rerun. Other Planet X2 fields may have the same problem. Maps, results and cutouts saved before this change keep the old calibration and are still reused if present, so build these fields into a new folder.
+
+## Southern link recovery
+
+26 December 2026. Watched planes now use [`recovery.py`](../scripts/south/recovery.py) by default. The wide window uses 5–200 day triples and 20/45/80 day doublets. The residual pass expands to 2–330 and 25/80/80 days and skips previously searched windows when the night grid and time bounds are unchanged. Ecliptic-aligned cross-season and sparse starts, short-arc extension, ranking and local-density recovery follow. Use `area.links(parts, recover=False)` for the wide window alone. The timing eligibility estimate uses the longer windows.
+
+The native doublet search streams seasons and counts all accepted quads even when its initial 1.5 million slots fill. Python retries with the required capacity. Against the previous kernel, quad rows and counters matched and states agreed within numerical tolerance on both windows of one `develop_a` sky and four slices of `mwsky0`. Skipping repeated windows retained the same 62 additional links on that development sky and three on `mwsky0`. Replaying the merged third stage from saved passes reproduced the benchmark's selected rows on all four planes.
+
+On the 282 deg² `milky_way` catalogue with shifted nights and simulated bodies (stream 629508), the four planes together gave the following results after resolving overlaps. Clean counts are unique simulated bodies by available nights. A body with six available nights can count if a clean link uses five.
+
+| Pass | Exactly five of 202 | Six or more of 378 | Mixed links | Background links at 5 / 6+ nights |
+|---|---:|---:|---:|---:|
+| Saved stage 3 | 150 | 351 | 44 | 42 / 0 |
+| Reconsider competing fits only | 160 | 356 | 29 | 42 / 0 |
+| Add long starts only | 163 | 361 | 45 | 42 / 0 |
+| Both | 173 | 366 | 30 | 42 / 0 |
+
+The extra pass took about 395 seconds including 45.18 million starts. It gained 39 clean bodies and lost one when an overlapping plane supplied a mixed five-night link with a lower fit residual. Reconsidering fits accounts for local crowding, the range of allowed orbits, brightness and orbital motion. New triplets start on locally sparse rows and may extend to any night. Both paths retain the final orbit, brightness and visibility checks. An additional trial refitting four-night subsets gained one body over reconsideration alone but reduced clean links of six or more nights from 351 to 347. It stays out.
+
+These settings were developed on the same Milky Way simulation. On three fresh `develop_a` streams with marks (731904–731906), recovery rose from 1963 to 1969 of 1999 eligible simulated bodies, with eight gains and two losses. Exact-five recovery rose from 484 to 487 of 511. Mixed links fell from 93 to 88. Across three corresponding background-only shifts, both methods gave one five-night link and zero longer ones. The independent east and west background checks use 20 scrambled skies per field. The counts above are from injected simulations and their controls.
+
+### Full-field controls and catalogue reruns
+
+On 26 December the multi-pass search finished 20 scrambled skies in each field. The comparison uses the same scrambles as the earlier search. Rates count false links per whole field. Upper limits are one-sided 95% Poisson limits.
+
+| Field | Earlier five-night links | Multi-pass five-night links | Five-night links per sky | Upper limit per sky | Six or more nights |
+|---|---:|---:|---:|---:|---:|
+| East | 17 | 20 | 1.00 | 1.45 | 0 |
+| West | 20 | 29 | 1.45 | 1.98 | 0 |
+
+For six or more nights the upper limit is 0.15 per search in each field. The five-night false-link rate increased in both fields. East took 4 h 21 min and west took 8 h 46 min, with other jobs sharing the Mac.
+
+The same code then searched the real catalogues. East retained its one five-night link and west retained its six- and seven-night links. The 282 deg² Milky Way run returned 59 five-night links. Sixteen matched earlier row sets, 43 differed and one earlier row set was absent. Of the 59, 58 had bound fits. None reached the six-night threshold for this field. These counts describe unverified links. No new object was confirmed by these runs.
+
+### Linker speed and parity
+
+The speed changes were tested against the multi-pass search used for the full-field controls above. The seven paired cases covered two `develop_a` injections with marks and their blanks, Milky Way injection plane 0, west plane 0 from scramble 0, and east plane 2 from scramble 1. All 1,441 ordered link records and stage counts matched. Across the cases there were 1,364 clean recoveries, 71 mixed links and six five-night background links. None of the background links had six nights. The two field planes were chosen because they contained false links. The 40 whole-field controls preceded these speed changes.
+
+| Search time in seconds | Multi-pass baseline | First speed trial | Final build |
+|---|---:|---:|---:|
+| West control plane | 471.8 | 341.9 | 295.4 |
+| East control plane | 313.6 | 296.8 | 237.3 |
+| Milky Way injection plane | 137.7 | 132.9 | 112.9 |
+| Four development cases | 142.2 | 145.1 | 126.7 |
+| Total | 1,065.3 | 916.7 | 772.2 |
+
+These times exclude input construction and compilation. The baseline and first trial ran alongside the controls. The final build ran after the controls ended, so some of the change may reflect lighter load. Two of the four development cases took longer than baseline. In a separate CPU comparison, 1,223 endpoint pairs yielded the same 10,166,697 ordered starts with inverse distances and radial rates equal within numerical tolerance. Calling-thread time fell from 295.1 to 236.0 seconds. Sixteen doublet comparisons matched the rows, states and counters exactly, including a forced retry. On a five-million-quad fixture, duplicate removal alone went from 1.66–1.80 to 0.11–0.12 CPU seconds and from 1.42–1.43 to 0.68–0.69 GB peak process footprint.
+
+The linker retains separate searches for long starts. On one blank development sky, five of 8,874 overlapping triplets had different starting orbit parameters. Suppressing them by row alone would lose those alternatives.
+
+### Faster fresh searches and repeated selection
+
+The same seven planes took 462.13 seconds with an empty fit cache, down from 772.24 seconds in the preceding build (1.67×). In separate processes, repeating the search with saved fits took 7.27 seconds (63.6× faster than a fresh search). The 10× target was reached only on repeats. Times include fit cache I/O and selection on already projected skies. They exclude catalogue preparation, compilation and merging across planes. Background load varied.
+
+| Plane or group | Previous seconds | Fresh seconds | Reusing fits, seconds |
+|---|---:|---:|---:|
+| West control | 295.36 | 172.07 | 1.02 |
+| East control | 237.33 | 160.31 | 0.84 |
+| Milky Way injection | 112.90 | 52.24 | 1.35 |
+| Four development cases | 126.65 | 77.52 | 4.05 |
+
+All 1,441 ordered records, metadata and stage counts matched across the three builds or modes. The six five-night background links were unchanged. These comparisons reuse two selected field control planes. The full 40-sky false-link estimate still comes from the earlier run. West's peak sampled process footprint rose from 8.28 to 9.96 GB. The doublet search limits concurrency to four workers on planes with more than 700,000 rows.
+
+The triple search bounds each coordinate using the observed telescope motion and skips empty blocks. On 599 endpoint pairs, 2,023,021 ordered starts agreed within the existing numerical tolerances and CPU time fell from 50.35 to 28.95 seconds. For dense short arcs, Metal predicts once per observation geometry and checks likely hits with the original distance calculation. All 1,007,082 accepted extensions matched exactly in the Milky Way comparison (33.92 to 4.70 seconds).
+
+Use [`--reuse-fits`](../scripts/README.md#reusing-candidate-fits) from the first run onward to repeat selection, visibility and ranking. The seven cases used 15.3 MB for 42 checkpoints. New skies or generator changes require fresh fits. A change in claimed rows can trigger recomputation of later passes. Local timings, output digests and test logs are in `data/south_dwarf/overnight-20261226/fit-replay/`.
+
+### Longer pass on Metal, 26 December 2026
+
+Two full `milky_way_both bodies` runs compared the GPU multi-pass search immediately before and after tuning. Both used stream 30 and all eight planes. The longer pass took 515.3 → 412.0 seconds (20.0% less), including 226.3 → 176.8 seconds on plane 3. Wall time fell from 1,062.50 to 960.85 seconds and peak footprint from 11.25 to 10.08 GB. Each version ran once. The pre-change logs and controls are in `data/south_dwarf/longer-pass-20261226/`.
+
+The residual search uses wider position cells, finer velocity bins and one Metal thread per triple endpoint pair. Doublets reserve room for growing output across distance slices and sort radial-speed slices in parallel. Matching limits are unchanged. Every stage count matched. The two control tables and JSON summaries were byte-identical, with 931 of 2,000 simulated bodies recovered and 40 of 968 links mixed. A separate comparison on cleaned plane 3 without injections reproduced all 2,674 candidate fits and 49 selected links exactly in 168.5 seconds versus 224.3.
+
+### Follow-up trials outside the field runs
+
+Two further ranking trials remain outside the field runs. On three fresh `develop_a` skies split across overlapping planes (832701–832703), using the within-plane score to break isolated ties gained two clean bodies and lost one. Mixed links fell from 93 to 92. The three matched background skies gave one five-night link with either method. Carrying short-arc alternatives into the final competition gained one clean body and lost one, and ten fewer clean links retained at least six nights.
+
+An experimental supplement keeps existing links and tries long starts in denser regions. Two nights must each have repeated observations and at most 12 comparable sources nearby. The third allows up to 24. At least one night must exceed the ordinary local limit of five. On the saved four-plane Milky Way simulation, it gained 11 clean bodies with no losses, reaching 180/202 exact-five and 370/378 six-eligible (550/580 overall). It added one mixed link and no background links. None of the new rows overlapped the extra nights claimed by full orbits. The 111.6 million extra starts took 1,223 seconds with two low-priority workers while west ran. On three fresh `develop_a` streams with marks (832711–832713), the gain was one exact-five body (519 to 520 of 545), bringing clean recovery to 2011/2041. Mixed links stayed at 93. The three paired background skies yielded one five-night link and none longer with either method. This supplement remains separate from the field runs.
+
+Three fresh simulations on Milky Way plane 0 (832721–832723) measured a smaller gain. Among bodies with at least five nights whose first row belonged to this plane, clean recovery rose from 294 to 295 of 320. Both methods recovered 53 of 65 exact-five bodies. The supplement added 166 seconds to the 332 seconds for the three injected skies and left nine mixed links unchanged. Neither method found any link on the three matched background skies. These counts cover one plane only. A separate trial allowing correlated magnitude errors within a filter gave no clean gain on the saved four-plane simulation or the three split `develop_a` skies.
+
+On the denser Milky Way plane 2 (stream 832724), the same first-row rule gave 246 to 250 clean recoveries of 267. Exact-five rose from 76 to 79 of 93 and six-eligible from 170 to 171 of 174. The matched background sky yielded 19 five-night links and none longer with either method. Mixed links stayed at 24 on the injected sky. The supplement took another 615 seconds after the 961-second search. The complete test peaked at 9.29 GB while west ran. These single-plane checks do not establish the full-area false-link rate.
+
+Tightening the supplement’s color-corrected magnitude range from 0.64 to 0.46 at the triplet stage kept the same 11 additional clean links on the four-plane replay and removed the one extra mixed link. That gave **550/580 clean**, 30 mixed and 42 five-night background links with none longer. The supplement fell from 111.6 to 61.0 million starts and from 1,223 to 802 seconds. On plane 2, both settings selected identical additional rows on the fresh injection and its matched blank. Supplement time fell from 615 to 399 seconds on the injection and from 591 to 363 seconds on the blank. The narrower range also kept identical additional rows on the paired `develop_a` and plane 0 trials (832726 and 832725). The east and west runs use the fixed multi-pass search without either experimental supplement.
+
+## Precovery of the IRAS–AKARI Planet Nine candidate · 23 December 2026
+
+**Nothing found.** We stacked 53 public DECam exposures (2013–2018) along every orbit through the two far-infrared positions of [Phan et al. 2025](https://arxiv.org/abs/2504.17288), 300–900 AU. The strongest peak scored 6.98 against a cutoff of 7.91. In 20 control searches the strongest peaks ran from 6.93 to 7.61. The [rules](precovery-iras-akari-plan.md) were written before the search, which was run once.
+
+**Depth:** 50% at r = 24.65 and 95% at r = 24.32, from 600 artificial objects. The published [catalogue search](https://github.com/papexlabs/iras-akari-candidate-search) reaches 23.34 (50%). A body of 2.9 Earth radii at 700 AU would have been found (95%) down to an albedo of 0.05, and one of 1.4 Earth radii down to 0.21.
+
+**Methane colours:** a second search assuming Neptune's colours also found nothing. Its strongest peak scored 7.27 against a cutoff of 8.14. Depth in r is 24.61 (50%) and 24.06 (95%).
+
+**Limits:** solar and Neptune colours only, the December 2006 AKARI date only, and artificial objects were added to the filtered maps rather than to raw pixels. It says nothing about orbits that miss either position. Code: `scripts/precovery/`. Results stay local in `data/precovery/iras_akari/`.
+
+## Two vanished AKARI sources as Planet Nine · 23 December 2026
+
+[Chen et al. 2025](https://arxiv.org/abs/2506.12854) list two far-infrared sources, each seen twice within a day and gone six months later. For each we stack public DECam images to the end of 2018 along every bound orbit at 400–900 AU through its one position.
+
+**J0250 (July 2007): nothing found.** Over 124 exposures the strongest peak scored 8.17 against a cutoff of 8.73, and the number of weaker peaks matches the controls. In 10 control searches the strongest peaks ran from 7.71 to 8.59. Depth is r = 24.58 (50%) and 24.23 (95%), from 600 artificial objects with solar colours. A body of 2.9 Earth radii at 700 AU would have been found (95%) down to an albedo of 0.05, and one of 1.4 Earth radii down to 0.23.
+
+**J0301 (July 2006): not searched yet.** Its 109 exposures are mapped and its code is frozen, but no control has finished and no real search has run. What is left takes about 1 hour 40 minutes on the GPU, with `one_point_stack.py`: `controls j0301 10`, `cutoff j0301`, `fakes j0301 600`, then `real j0301` once.
+
+**Two false starts, both caught before any real result was seen.** The [first plan](precovery-akari-single-plan.md) let one patch of leftover star light on one night make up to 78 peaks. The [second](precovery-akari-ten-exposures-plan.md) lost about 4% of bright artificial objects because refinement drifted onto unbound orbits. The [plan used](precovery-akari-bound-orbits-plan.md) fixes both and has fresh controls. After it was frozen, one crash fix was added for J0301: drift squares seen by fewer than 10 maps are skipped.
+
+**Limits:** solar colours, artificial objects added to the filtered maps and not to raw pixels, and planets only between 400 and 900 AU. The AKARI sources may themselves be noise or transients.
+
+## Subaru check of 2020 MK53 · 22 December 2026
+
+**No convincing recovery on the predicted June 22, 2020 track.** We fit the stationary star's 2.291-hour variation on June 20 and 25 and removed the prediction before stacking the 91 June 22 visits. The centered template score fell from +11.80 to +3.82 and the PCA score from +0.99 to −2.63. In an exploratory subset of 39 visits with more than one seeing width of separation, corrected scores were +0.26 and −0.12. Adding an artificial r = 25.6 object on that track gave +11.40 and +9.26 in the subset. Scores use local scatter. This checks one track in archival data and cannot rule out MK53. Local scripts, measurements and reproduction instructions are in `work/mk53-stars/recovery/`.
+
+**June 25 remains inconclusive.** A sinusoid fitted on June 20 and 22 worsened the June 25 star's scatter (0.64% to 0.70%). The original template and PCA scores of +1.69 and +2.71 changed to +1.75 and +2.57 after fitting both sources in each exposure. The 40 visits separated by more than one seeing width gave +2.14 and +0.57. Injecting an r = 26.3 source before fitting raised the 84-visit scores to +5.49 and +5.83. These are totals including the existing scene. Local HSCLA warps end at 13:32 UTC, with 36 later 90-second exposures in the catalog outside this test. See `work/mk53-stars/june25/`.
+
+**June 25 archive follow-up.** HSCLA2020 returned 103 chips each for control visits 222230 and 222232 and zero records for the next 36 requested visits across all chips. The calibrated files also end at 222232. [NAOJ reports that SMOKA is suspended](https://www.adc.nao.ac.jp/E/index-e.htm). No late pixels were recovered. Adding the earlier 30-second exposure 222064 gave per-exposure star-subtracted scores of +1.74 and +2.58, essentially unchanged. See `work/mk53-stars/late/` for the visit list and checks.
+
+## 2020 MK53 in June 2018 DECam S13 · 22 December 2026
+
+**No convincing recovery.** All 30 VR visits, masks and weights are local. Relative stellar registration corrected large header errors, including 1,213 pixels in 753836. At the JPL W84 positions 26 visits passed the pixel cuts, scoring −0.29 overall. The strongest of 2,017 adequately covered exploratory tracks crossed bright stationary sources, and 14 of 40 displaced searches had maxima at least as high. At 108 usable offset positions, 23 artificial sources passed at approximate VR 25.6 and one at 26.3. The passband differs from Subaru r and the short arc leaves many possible paths untested. See `work/mk53-stars/decam/search/MK53-S13.md` for the methods, caveats and local rerun steps.
 
 ## Backlog · 21 December 2026
 

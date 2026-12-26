@@ -1,6 +1,6 @@
 # Other surveys and archives
 
-What other teams searched, and which public images (HSC, Euclid and others) cover our fields. Moved here from `data.md` on 16 December 2026, unchanged. For the HSC-SSP search itself see [hsc-deep-plan.md](hsc-deep-plan.md).
+What other teams searched, and which public images (HSC, Euclid and others) cover our fields. Moved here from `data.md` on 16 December 2026, unchanged. For the HSC-SSP search itself see [hsc-deep-plan.md](hsc-deep-plan.md). For each archive's current status and access see [observatories.md](observatories.md); it is newer than the status notes below.
 
 ## Huang et al. archive search, checked 14 December 2026
 

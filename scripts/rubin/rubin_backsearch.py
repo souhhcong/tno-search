@@ -39,15 +39,23 @@ def fit(dets: list[Detection], device: str, scaled: bool = True):
     a 200 AU start had left the prior ~11x too tight for 40 AU known TNOs (docs/rubin.md, known_decam).
     scaled=False reproduces the fits searched before then.
     """
-    from scripts.rubin.rubin_link import AS, basis
-    from scripts.common.rubin_orbit import Dynamics, Observation, correct
+    from scripts.rubin.rubin_link import basis
+    from scripts.common.rubin_orbit import Observation
 
     frame = basis(dets[0].ra, dets[0].dec)
     obs = [Observation.make(frame, "X05", d.mjd_tai, d.ra, d.dec, max(d.sigma, 0.02), d.night) for d in dets]
+    return fit_observations(frame, obs, device, scaled)
+
+
+def fit_observations(frame, obs, device: str, scaled: bool = True, starts: tuple = STARTS):
+    """fit() for observations from any station, already projected into frame."""
+    from scripts.rubin.rubin_link import AS
+    from scripts.common.rubin_orbit import Dynamics, correct
+
     model = Dynamics(frame, max(o.t for o in obs), device=device)
     last = max(obs, key=lambda o: o.t)
     best = None
-    for d in STARTS:
+    for d in starts:
         g = 1.0 / d
         start = np.zeros(6)
         start[:2] = last.xy * (1 - g * last.station[2]) + AS * g * last.station[:2]

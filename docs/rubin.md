@@ -2,6 +2,361 @@
 
 A feasibility study, still open: can Rubin's public alerts find distant objects that DECam images then confirm? Moved here from `data.md` on 16 December 2026, unchanged. Code: `scripts/rubin_*.py`, `scripts/bench/rubin_*.py`, `fink_fields.py`, `decam_recent.py` (see [scripts/README.md](../scripts/README.md)).
 
+## Precovery of 2026 EB130, 24 December 2026
+
+**Found, on nine nights from May 2013 to May 2025 (last bullets below). The 2013, 2016 and 2021 nights were predicted before their images were downloaded.** Not submitted anywhere. The first searches, on fewer images, had not found it. 2026 EB130 is a public Rubin object at about 41 AU with 28 positions,
+all from 12–25 March 2026. Code, rule and results are local in `data/rubin/eb130/`.
+
+- **Records:** our alert export has nothing in this part of the sky. None of the MPC's unlinked detections was tied to it.
+- **VST images:** 15 public r exposures of 300 s from 10 May, 4 June and 2 July 2024 each cover 49–75% of the possible places. A place on one night
+  fixes the others to about 1″ × 0.2″. The best link scores 6.3 against a limit of 17.7, and 326 of 1,000 shifted searches do as well.
+- **What it could see:** the search finds 46% of planted objects at r 23.4, 19% at 23.7 and 1% at 24.0, over the whole strip. Rubin measured i 23.4, so
+  r is probably near 23.7. Objects were planted in the nightly maps, not in the raw images.
+- **The rule changed four times before the test**, each time after seeing only depths, planted objects and shifted controls. All versions are kept.
+- **With DECam added: still not found.** Seven CCDs of three 40 s r exposures from 20 May 2025 (36 MB) reach r 23.5 and leave 90% of the strip on
+  clean sky. The joint search finds 56% of planted objects at r 23.4, 36% at 23.7 and 9% at 24.0. The best real link scores 10.8 against a limit of
+  45.7 for seeds of its night, and 251 of 1,000 shifted searches do as well. Its joint rule changed once, after a design run and before the test.
+- **Not used:** shallower DECam exposures of 2023 and January 2024, and the VST g exposures of the same nights. The archive query for 2014, 2017 and 2019 failed.
+- **No other telescope helps** (archive listings, 24 December 2026). Subaru HSC has 236 public exposures near the path since 2015 and CFHT MegaCam 317 since late 2018;
+  none covers more than 6% of the strip. ESO's smaller cameras, Hubble and Webb miss it (8,656 exposures). Gemini's archive refused the query.
+- **GPU search of all eight images, January 2023 to May 2025: no lead** (24 December 2026). 30 more DECam detectors (182 MB: two 90 s i exposures of 5 January 2023, one z of 22 December 2023, one r of 8 January 2024)
+  joined the VST and May 2025 maps. `gpu_search.py` (local, Metal) adds the light along each of 94 million bound orbits (a grid of 272 million, less those that miss the March 2026 arc or are unbound) in 0.05-0.1 s, with no need for a clear spot on any one night. Rule, code and images were frozen first
+  (`rule_gpu.md`, `rule_gpu.sha256`); the one departure is 1,800 slid searches as controls, not the 2,000 written down.
+  - Best alignment: rank 6.7 against a limit of 7.9; 96 of 1,800 slid searches were as good. **It was wrongly called chance here at first:** the January 2023 light had been measured at a catalogued source 0.6-0.9 arcsec to one side, not at the object's own place. It is the orbit found below.
+  - Planted objects found: 92% at r 23.4, 79% at 23.7, 47% at 24.0, 14% at 24.3 (joint search before: 56%, 36%, 9%, 1%). They were planted in the processed maps, with assumed colours r-i 0.31 and r-z 0.45, and assume the March 2026 arc has 0.1 arcsec errors.
+- **Unbound orbits searched too: no lead** (24 December 2026; `unbound/`, rule frozen first in `unbound/rule_unbound.md`, one run). Same images and scoring, for the unbound orbits the March 2026 arc allows (98 million tested).
+  Best rank 6.0 against a limit of 7.5; 111 of 1,000 slid searches were as good. Planted objects found: 71% at r 23.4, 47% at 23.7, 26% at 24.0, 9% at 24.3, lower than for bound orbits because these places have usable sky on a median of 3 nights, not 5.
+- **Unused public VST images of the same field exist** (listings of all years and bands, 24 December 2026; `wide_match.py`, `vst_more.py`). The first VST list held only the r images of 2024. Not downloaded:
+  g and r on 15 February and 15 March 2023 (20 exposures of 5 minutes, 4.6 GB; about 49% and 26% of likely bound orbits), and g on the three 2024 nights already used (15 exposures, 3.3 GB).
+  CFHT since 2012 covers at most 13% of the path in one night, public Subaru HSC 6%, and VST before 2020 mostly under 20%.
+- **Fifteen images: a lead above the limit fixed beforehand** (24 December 2026; `all/`, rule frozen first in `all/rule_all.md`, one run). 35 more VST exposures (7.8 GB, trimmed to 2.5 GB). Bound and unbound orbits together.
+  Rank 11.0 against a limit of 10.6; 4 of 500 slid searches were as good. Planted objects found, bound orbits: 95% at r 23.4, 87% at 23.7, 71% at 24.0, 45% at 24.3.
+- **Checks of the lead, all after the frozen run:**
+  - The three nights of the earlier search (January 2024, June 2024, May 2025) predict 16 March 2023, which they had not used, to 0.5 x 0.2 arcsec. The strongest light near it, S/N 6.4 in r, is 0.8 arcsec away (1.8 sigma); about 1 chance in 2,000.
+  - It is there in all five r exposures of that night (S/N 1.4-3.7 each) and best when followed at the predicted motion. Nothing is at that place on other nights. g shows it at S/N 3-4.
+  - 5 January 2023, masked in the search: S/N 4.4 at the predicted place, 4.6 expected. The source beside it may add some light.
+  - 4 June 2024: S/N 2.0-2.9 in each usable exposure, nothing there on other nights.
+  - One bound orbit fits all five nights and March 2026: chi2 33.3 for 66 numbers. Each night is predicted by the others to 0.1-1.2 arcsec, within 2.3 sigma. No distant object in the local MPC catalogue follows it.
+  - Orbit: a 46.7 AU, e 0.20, inclination 9.1 degrees, q 37.4 AU, an ordinary one, unlike the published a near 2,350 AU. Brightness about r 24.1, g 25.2: redder and fainter in r than assumed.
+  - Still open: the light on each night but one is under S/N 5, and the January 2024 light is about 0.9 mag brighter than the rest (2.5 sigma).
+- **Blind test on 4 March 2021: FOUND** (24 December 2026; `y21/`). Rule and prediction were hashed before the download, the program before the one look. Two DECam i exposures of 90 s, 29 minutes apart, 10.8 MB.
+  - T (combined S/N) 5.65, 1.24 arcsec from the predicted place (chi2 5.3, limit 9), i 23.22 against 23.39 expected. S/N 4.4 and 3.6 in the single exposures.
+  - 1 of 2,000 control places was as high; the rule passes 0.4% of controls and 90% of planted objects.
+  - Checked afterwards: it moves 1.52 arcsec between the exposures, 1.46 predicted. Added as a fixed source it falls to S/N 2.7. No Legacy Survey source within 6 arcsec of either predicted place.
+  - One bound orbit fits all six nights and March 2026: chi2 38.0 for 68 numbers. a 46.729 +- 0.005 AU, e 0.20, q 37.4 AU; formal error in January 2027 0.12 arcsec.
+  - `fit_observations` failed to converge from its usual start with this night added; starting from the five-night orbit works.
+  - A third exposure, 30 April 2021, has the object between detectors.
+- **Older images, 2013-2020: listed** (24 December 2026; the first line below was then downloaded, the rest not; `old/table.csv`, from headers and archive listings; none on this Mac or Drive). The six-night orbit predicts them to 3 arcsec (2013) - 0.9 arcsec (2018).
+  - Best: DECam VR 28 March 2016 (5 x 40 s, one detector, 27 MB, expected S/N 10) and DECam r 7 and 9 May 2013 (3 exposures, 16 MB, expected 8.6 on the first night, a catalogued r 23.2 source 2-3 arcsec away).
+  - Good but whole files only: CFHT r 25 February 2015 (912 MB, about 8), VST i 5 May 2015 (1.37 GB, about 7) and 20 June 2016 (1.30 GB, about 8). Their depths are assumed, not measured.
+  - DECam depths come from sky level and sharpness in the headers; the same formula matches the two 2021 detectors to 0.02 mag.
+- **Blind tests on May 2013 and March 2016: FOUND in both** (24 December 2026; `y13/`). Rule and predictions were hashed before the download, the program before the looks. Eight DECam detectors, 43 MB.
+  - 7 and 9 May 2013, r: combined S/N 14.3 (6.4, 7.4, 10.4 in the three exposures), 1.7 arcsec from the predicted place (chi2 3.7, limit 9), r 23.66 against 23.90 expected. 1 of 1,899 control places as high.
+  - The light moves 33 arcsec between the two nights as predicted. Each night's place is empty on the other night (S/N 0.1 and 0.2, where the object would give 8).
+  - 28 March 2016, VR: S/N 6.9 (1.9-3.7 in each of five exposures), 1.1 arcsec away (chi2 6.1), 4 of 1,979 controls as high. Motion within that night is too small to test.
+  - The rule would find 57% (2013) and 68% (2016) of planted objects; it passes 0.1% and 0.5% of controls.
+  - With 2016 added, 7 May 2013 is predicted to 0.27 x 0.13 arcsec and found 0.19 away.
+  - One bound orbit fits nine older nights and March 2026: chi2 45.8 for 74 numbers. a 46.727 +- 0.004 AU, e 0.2004, q 37.36 AU; formal error in January 2027 0.09 arcsec.
+  - The header depths were off for these images: 0.2 mag too deep in 2016, 0.9 mag too shallow for 9 May 2013.
+- **The local Rubin alerts cannot confirm or refute it.** They hold nothing between 9 March and 4 April 2026, so none of the 28 March positions is in them, and on every other night the nearest alert is at least 15.9 degrees from its path (`alerts_cover.py`).
+  The MPC file of unlinked detections (to 22 December 2026) has 15 Rubin entries in its part of the sky since January 2026, none on its path (`itf_rubin.py`).
+- **When to try again:** once Rubin reports positions from another season. A longer arc shrinks the strip, and the saved maps can be searched again.
+
+## Search at 130–180 AU, 23 December 2026
+
+**No objects found.** [`inner_search.py`](../scripts/rubin/inner_search.py) searched all 1,173.6 deg² of historical
+sky under an [exploratory plan](../scripts/rubin/plans/inner_1.md) written before the run. It gave no four-night link
+at 130–180 AU. The three-night links look like chance. Results are local in `data/rubin/survey_link/inner_dev/`.
+
+The frozen survey_3 linker ran unmodified on rescaled nights: lengths × 180/130 and times × (180/130)^1.5, which
+keeps orbits bound and makes an object at 130 AU look like one at 180 AU.
+
+| Fakes with four nights in 20 days | 130 AU | 150 AU | 180 AU |
+|---|---:|---:|---:|
+| Recovered | 134 of 135 | 161 of 162 | 141 of 141 |
+
+3 of 439 fake links were mixed. **Most fakes never became eligible:** only 438 of 1,800 (24%), at r 22.5–24.5, had
+four nights in 20 days. So the empty result covers only objects this cadence and depth could show.
+None of the 438 is lost if Rubin ties detections within 1″ on different nights into one object.
+
+| Kept links under 200 AU, overlaps counted twice | Real | Slid nights, mean (range) | Shuffled nights, mean (range) |
+|---|---:|---:|---:|
+| Four nights | 0 | 0.8 (0–2) | 0.2 (0–1) |
+| Three nights, all | 1,361 | 1,290 (1,250–1,335) | 673 (412–1,208) |
+| Three nights, COSMOS area | 995 | 962 (917–1,006) | 486 |
+| Three nights, elsewhere | 366 | 328 (306–345) | 187 |
+
+The negative alerts gave no four-night link and 190 three-night links.
+
+**Shuffled nights undercount chance links.** Shuffling deals crowded nights out to other dates, but in deep fields they
+come in runs. The slid control keeps every date and moves each night's positions by its own random 1–5′. It was added
+after the first results, when 25 three-night links in COSMOS patch 1768 had a later fourth night against 2.3 per
+shuffle. Sliding gives 34 (25–44), so they are chance. Two consequences:
+- **The four-night chance rate is 0.17 per 1,000 deg² shuffled but 0.68 slid,** above survey_3's limit of 0.5.
+  6 of the 8 slid links are in COSMOS.
+- **Earlier comparisons with shuffles are doubtful,** such as the three-night excess in the retired sky below.
+  survey_3 is frozen with shuffles, so its chance criterion is easier to pass than intended.
+
+**Three-night links outside COSMOS.** The small excess (366 against 328) is mostly near RA 187°/Dec +10° and in the
+deep fields. Of the 277 distinct links, 12 also have steady brightness across bands, reliability ≥ 0.5, χ² ≤ 8 and no
+u band. The same cuts leave 21.4 (12–35) per slid sky, so none is a lead. These cuts were chosen after seeing the links.
+
+## Search at 25–130 AU in the other 183 patches, 23 December 2026
+
+**The search finds real objects, but none is ours.** [`near_search.py`](../scripts/rubin/near_search.py) linked the 183
+patches that the known-TNO check had left out, with the settings that found the 41 AU object
+([plan](../scripts/rubin/plans/near_1.md), written before the run). Alerts end on 17 December 2026. Results are local in
+`data/rubin/survey_link/near_dev/`.
+
+| 84 kept links of four nights or more | Count |
+|---|---:|
+| In the MPC catalogue | 53 |
+| Not there, but the same alerts are in a Skydex entry | 8 |
+| Left over, look like chance | 23 |
+
+- **Fakes:** 174 of 177 eligible ones recovered (48 of 48 at 40 AU, 67 of 69 at 60, 59 of 60 at 100). 9 of 236 fake links were
+  mixed (3.8%), above the plan's limit of 2%.
+- **The eight in Skydex** are XMM35B, XMM38A, XMM40D, XMM41C, ELS25A, AQR40A and VRG52A (all from 9–10 December) and NVST1081.
+  Rubin has also sent VRG52A's detections to the MPC, where they are unlinked.
+- **One catalogue match is likely, not proven:** 2015 TQ454 stays 28″ from its link, steady to 0.8″, but no joint orbit was fitted.
+- **The leftovers match chance.** 23 real ones against 17.4 per slid sky (11–25), nearly all in the same crowded patches.
+- **One leftover is real, and already on Skydex as NVST7803** (Nikhil Vinay Sharma, 20 December 2026, from December 2026 alerts).
+  Ours is the same body a season earlier: seven alerts on five nights in January 2026. One bound orbit fits both seasons.
+  None of 140 copies moved 1–60′ away fits. Ten more alerts, on 15 and 19 December 2025, lie within 0.8″ of that orbit,
+  against 0.01 on average for displaced paths. The 2025–26 alerts alone predict December 2026 within their errors.
+  The Skydex entry did not have the earlier season; our [follow-up](https://github.com/macrogrants/skydex/pull/3238) adds it, with the
+  images of the ten December 2025 alerts still unchecked. The first check missed the match because it compared positions, not orbits.
+- **Lesson:** others search the same alerts within days. Compare alert positions with the position files in Skydex before any
+  other check.
+
+## Duplicates on Skydex, 24 December 2026
+
+**No unnoticed duplicate among the distant objects that can be compared.** Skydex's own check compares names and one sky position per
+entry (within 2° for moving objects, whatever the dates), so it cannot match an object across years.
+[`skydex_duplicates.py`](../scripts/rubin/skydex_duplicates.py) uses the orbits instead, on a local copy (commit `0432e3c9`).
+
+| Step | Pairs found | In each of 3 shifted skies |
+|---|---:|---:|
+| One orbit through both sets of positions | 16 | 0 |
+| Same orbit plane, ellipse and size, for entries that publish orbits only | 22 more | 0 |
+
+- **All 38 are already known on Skydex:** 23 are named in the entries or their follow-ups, 13 are two names inside one entry, 2 are the same name.
+- **Known pairs:** 16 of the 18 cross-identifications in the GCT catalogue that can be tested are found. The other two have arcs too
+  short for an orbit. Close starting distances for the fit were added after five of the 16 were missed, so this is not a blind test.
+- **Not covered:** 152 of the 348 moving-object entries have no position file. Objects seen only on one or two nights are found
+  only if another object's orbit reaches them.
+
+## Links across two seasons, 23 December 2026
+
+**Nothing new.** All 141 patches with alerts in both seasons are searched, and every link that stands out from chance is a
+known object: 39 in the MPC catalogue, plus NVST7803, SHCG001 and 2025 NK497, which are on Skydex. The search makes tracks
+of three nights or more in one season, then follows each into the other season with one bound orbit. [Rules](../scripts/rubin/plans/seasons_1.md), code
+[`season_search.py`](../scripts/rubin/season_search.py), all heavy steps on the GPU.
+
+- **Strong links** (three nights or more in each season): 13, against 0.1 per slid sky. Eleven are MPC objects, one is
+  NVST7803 and one is the poor fit described below.
+- **Links with two nights in one season:** outside the deep fields these are nearly all real too. 28 match an MPC object
+  by one orbit through the link and the object's own arc. The 21 unmatched 3+2 links outside the central COSMOS patch all
+  lie in crowded deep fields, where the slid skies give about 30.
+- **Depth is the limit, not the linking.** Of injected objects at r 23.75–24.0, 25% are seen on enough nights, and 4% at
+  24.25–24.5 (81% and 22% in the deep fields). Rubin alerts need 5σ in one visit, about r 23.8 (24.0 in deep fields).
+- **COSMOS gives back six known objects:** 2026 AB27, 2026 DS78, 2026 DP64 and 2026 BD15, which were not used to build the
+  search, and NVST7803 and SHCG001, which were. BD15 needed only three nights in one season and four in the other; one
+  orbit through the link and its MPC arc gives χ² 7.0.
+- **One link is left over**, 3+3 nights at 51 AU. The full orbit fits it badly (χ² 20.8 for 6), so it is most likely chance.
+- **Injected objects:** 418 of 419 found at 35–90 AU in nine patches. With three nights in each season, 339 of 340.
+- **Known objects:** 17 of 18 distant objects that Rubin recognised are found from their real alerts. All 18 have only
+  two nights in one of the seasons.
+- **Chance:** links with three nights or more in each season appear 0.1 times per slid sky in COSMOS. Links of 4+2 nights
+  appear 1.3 times, and SHCG001 is one of those. A 3+2 link means nothing: 60 real against 60 slid.
+- **Asteroids:** COSMOS has up to 19,000 alerts per square degree and night, mostly asteroids. Removing those that move
+  within the night cuts them by 60%, and none of the 25 alerts of SHCG001 and NVST7803 are lost. Asking for repeats
+  instead had lost both objects, since each is often seen once in dozens of visits.
+- **Time:** COSMOS takes 48 s and is the slowest patch measured. Most take 1–2 s.
+- **Limits:** the crowding limit was raised after seeing where the two known objects were lost, so COSMOS is not an
+  independent test. The injected objects have Rubin's quoted position errors.
+
+## Links across two seasons at 130–2,000 AU, 23 December 2026
+
+**No link at all**, not even one of 3+2 nights, in the same 141 patches. [Rules](../scripts/rubin/plans/seasons_far_1.md),
+`season_search.py --band far`.
+
+- **It was a real test:** 119,000 tracks were followed. The 127 COSMOS tracks beyond 130 AU had about 36 possible partners
+  each, and no orbit fitted. The slid skies give no link either, so even five nights would have stood out.
+- **Injected objects:** all 243 with three nights in each season are found, at 140, 200, 400 and 1,000 AU.
+- **What it covers:** the 409 deg² seen on three nights or more in both seasons. There, 82–88% of injected objects at r 22.5–23.5 are
+  seen on enough nights, 47% at 23.5–24 and 10% at 24–24.5. Searching one season for four nights in 20 days covers about
+  49% overall, this search 57%, and the two together 62%.
+- **Size:** r 23.5 means a body about 600–1,400 km across at 130 AU, and 1,400–3,400 km at 200 AU (albedo 0.6 to 0.1).
+- **Limit:** no real object this far is in the alerts to test on. Rubin ties detections within 1″ on different nights into
+  one source, which costs 1.7% of detections at 1,000 AU and fewer nearer, and no injected object.
+
+## Links at 40–80 AU against the MPC catalogue, 23 December 2026
+
+**The linker finds real TNOs that Rubin's alerts do not name.** The known-TNO check of 17 December linked every alert at
+25–180 AU in 72 patches. Links of unnamed alerts were never followed up. Of those with four or more nights and steady
+brightness, 36 lie at 40–80 AU and none at 80–130 AU. That is not a search: it covered 72 of 255 patches, without fakes.
+
+[`known_catalogue.py`](../scripts/rubin/known_catalogue.py) compares them with the MPC orbit catalogue of 23 December
+(MPCORB, 9,566 objects with a ≥ 20 AU). The comparison runs locally. All 15 links that Rubin does name matched the right
+object within 0.6″.
+
+| Unnamed links | Count | Already in the catalogue | Not in it, look real | Probably chance |
+|---|---:|---:|---:|---:|
+| Outside COSMOS patch 1768 | 28 | 28 | 0 | 0 |
+| COSMOS patch 1768 | 8 | 3 (two objects) | 2 | 3 |
+
+- **The 28 are nearly all 2025 discoveries** seen in one season. For each, one orbit fits both the link and the object's
+  own arc (χ² 0.1–5.6). 22 wrong pairings gave over 70,000 and one gave no fit. One needed this test, because an 18-day arc left
+  the catalogue position 30′ off.
+- **The two unmatched COSMOS links** have 13 and 28 detections on five and four nights along one path. Parallel paths have
+  none. They move at the predicted rate within a night. No catalogue object within 4° shares an orbit with either.
+  Details are local in `data/rubin/survey_link/inner_dev/unmatched_cosmos.txt`.
+- **The 46 AU object was already reported.** It is NVST6004 in the
+  [Skydex entry](https://skydex.org/three-live-rubin-cosmos-tnos-dec-2026) of 19 December by Nikhil Vinay Sharma, which
+  lists the same four alerts. The entry adds the night of 19 December, after our data ends. Our orbit predicted those ten
+  detections to 0.18″ (median; worst 0.43″). So the object is real, but not our discovery. Only the published
+  detections of this one object were read from that night, which is reserved for survey_3.
+- **The 41 AU object is confirmed in DECam images** (below). Nothing in Skydex matches it
+  (commit `d02e355`: 344 orbits beyond 20 AU, 3,908 dated positions near COSMOS). Skydex positions that are only in
+  images or unusual table layouts were not compared.
+- **No other report found, 23 December.** None of the 1.6 million MPC orbits fits, nor any orbit or listed position in the
+  Huang et al. release. The MPC's file of unlinked detections (`data/rubin/mpc/itf.txt.gz`, 23 December) has nothing on
+  either path. One group lay near the 46 AU path but moves eight times too fast. Of 47,982 Rubin rows it has near COSMOS,
+  97% are also in our alerts. It holds few or none from the two objects' nights, so Rubin may still have unlisted reports.
+- **Rubin's own linking could not have found them from these alerts.** It needs
+  [tracklets on three nights within 14 days](https://prompt-products.lsst.io/processing/moving/ss_linking.html).
+  Neither has that. Both known COSMOS objects do.
+- **DECam images:** the 41 AU lead has 114 public archive exposures. The 46 AU object has only images still private.
+  Lists are local in `inner_dev/images_*.csv`.
+
+**First check of the 41 AU lead, 28 DECam images, 23 December 2026: inconclusive.** An earlier version of
+[`lead_images.py`](../scripts/rubin/lead_images.py) measured the predicted places on 21 December, 5, 11 and 14 January (155 MB, local in `data/rubin/cosmos_41au/`).
+
+- **First rule, fixed before any pixel was read: not passed.** Its best score was 8.9, but 31 of 400 shifted searches did as
+  well, mostly on galaxies. Its check for fixed sources never ran, because the maps were too small.
+- **Second rule, written after that result: not passed.** Other nights are subtracted. The best score is 6.0, and 4 of 400
+  shifted searches do as well. The stack shows a point at the predicted place and none there on other nights. The best
+  of 1,500 orbits was chosen, so some peak at the centre is expected.
+- **The test was too weak to reject it.** Fakes pass the rule in 68% of cases at r 24.1, 6.5% at 24.4 and under 1% at 24.7.
+  Rubin found it in 10 of 34 r visits, so its true brightness is probably below the 24.1 mean of those detections.
+- The i-band signal on 14 January was weak.
+- No known TNO lies on these detectors, so there was no control on a real object.
+
+**Second check, 48 new DECam images, 23 December 2026: confirmed.** The [rule](../scripts/rubin/plans/lead_images_1.md)
+was frozen before the lead was measured, using shifted sky and fakes. 37 exposures on 15 nights had other nights to subtract.
+
+| | Lead | Best of the shifted searches | Fakes at r 24.4 that pass |
+|---|---:|---:|---:|
+| New images, best of 1,501 orbits | 7.0 | 5.2 of 2,000 | 96% |
+| Same without its strongest night | 6.1 | none as high | |
+| First 28 images, at the orbit the new ones chose | 7.2 | 4.1 of 3,000 | |
+
+- **The last row had nothing left to tune.** It was added after the test passed. Those images were used only for
+  subtraction when the orbit was chosen.
+- **Brightness** from both sets: r 24.45, g 25.0, i 24.7 (errors 0.13–0.25 mag). At that brightness Rubin should
+  find it in about 10 of 30 r visits (it did in 16) and in no i visit, so the missing i detections are no evidence against it.
+
+**Refit and recheck, 23 December 2026: still no known match.** The Rubin fit served as prior and all DECam images as
+likelihood. The orbit is local in `data/rubin/cosmos_41au/orbit.md`.
+
+- **Six more Rubin alerts.** They lie within 0.2″ of the refitted path on 18 December 2025, a night outside the link. None of
+  20,000 displaced points has six, and 22 have any. That makes 19 alerts on six nights, over 66 days with DECam.
+- **Two possible alerts in December 2026,** in r and i. None of 1,500 shifted paths has such a pair. But no i detection
+  is expected at this brightness, so they are not used.
+- **Nights of 18–22 December 2026: not seen, which is inconclusive.** All 96,149 COSMOS r and g alerts from those nights
+  (14 MB, topic `ftransfer_lsst_2026-12-23_71691`, in `fink_transfer/cosmos_2026-12/`) were downloaded on 23 December.
+  The check was fixed first and run once (`cosmos_41au/new_nights.py`, local). No alert fits the path, with or without
+  the December pair, and none lies within 15″ of it. About one detection was expected in 50 r visits, and the chance of
+  none is about 49%. The December pair stays unconfirmed and the orbit is unchanged. These nights are reserved for
+  survey_3: only this object's path was searched in them, no links were formed, and survey_3 still takes its own export.
+
+**Older DECam images, 23 December 2026: seen in November 2025, 2020 not searched.** 25 public exposures, 66 CCDs, 353 MB
+plus headers, approved with a 400 MB cap. Scripts, rule and results are local in `cosmos_41au/` (`nov_direct.py`, `deep.py`, `refit3.py`, `older/`).
+
+- **November 2025: seen.** The rule was fixed on shifted sky and fakes, then run once on 17 exposures: score 6.5, and none
+  of 2,000 shifted searches does as well (highest 5.2). In the design, 45% of fakes at the measured brightness were seen.
+  Nearly all the signal comes from the six exposures of 26 November. Cloud spoiled 2 November and dimmed 17 November.
+- **Measured without subtraction.** Subtracting too few comparison nights halved the expected signal. Skipping places
+  where other nights show a fixed source kept it.
+- **The orbit's farthest point** is now known to a range of 36 AU instead of 81 AU (95%).
+- **January to March 2020: too weak to search alone.** The 600 s VR image of 25 January has 6% of the normal light. With the rest,
+  only 7% of fakes at the measured brightness were found, so the object's own strip was not looked at. The archive list
+  shows no sign of the cloud. Check `MAGZERO` and the flux of stars before counting on an exposure.
+- **Early 2020 and spring 2022 searched together: not found, inconclusive.** 13 exposures of 2022 (27 CCDs, 144 MB plus headers,
+  approved with a 300 MB cap) joined seven of 2020. Three numbers fix the object's place in all 20 to 0.2″ (`joint.py`, `back1/`).
+  On side strips the rule found 67% of fakes at the measured brightness, and 60% once the limit came from 4,000 null
+  searches instead of 42. Run once on the object's own strip, 10 of 400
+  null searches rank as high (2.5%, limit 0.5%). The orbit is unchanged.
+- **The best trial orbit is a lead only.** It fits the 2020 images but not most of those of 2022. The 2020/21 season
+  then tested it (below).
+- **On the GPU** (`joint_gpu.py`, Metal, local): the same ranks as the CPU to 0.0004, about 45 times faster. 4,000 null searches take
+  20 s. Repeating the locked run gives the same result, 10 of 400.
+- **2020/21 added: a lead, not a detection.** 12 exposures (47 CCDs, 251 MB, through Modal) joined the other 20 in one GPU
+  search (`back2/`, rule fixed first, run once). All three seasons together: 6 of 4,000 null searches rank as high (0.15%,
+  limit 0.25%), at the same place as before. But 2020/21 alone at that place gives 433 of 4,000 (11%, limit 1%). The rule asked
+  for both, so the orbit is unchanged. Fakes at the measured brightness: 76% found by all seasons, 66% by the check at one place,
+  and 21% by a blind search of 2020/21 alone.
+- **The lead is not confirmed in 2014–2018.** Its predicted places (1σ of 0.7″ in December 2018, 6″ in December 2014) fall on a
+  CCD in 11 exposures. With three more for comparison that is 18 CCDs (97 MB stored, 173 MB read, through Modal). The rule was
+  fixed first and run once (`lead_test.py`, `back3/`): 228 of 4,000 wrong places score as high (5.7%, limit 1%). 68% of fakes at
+  the measured brightness pass, so this weakens the lead without excluding it. The orbit is unchanged.
+- **Subaru HSC survey (PDR3) exposures of January and February 2016.** The exposure lists already on this Mac
+  (`data/planet_x2/hsc/ssp/bright/inv/`) were matched to the path locally (`hsc_match.py`, `hsc_cover.py`). 14 long exposures
+  cover part of it: five g on 11 January, six z on 15 January, two i on 6 February and one r on 8 February. The object should
+  reach S/N 8–11 in one g, r or i exposure (estimated from published depths). 75% of the possible orbits fall in at least two of
+  the g exposures and 65% also in the other nights. In the 0.9 hours between the first and last g exposure it moves 2.4″. The
+  archive's source lists for the 45 CCDs (91 MB) are the first search.
+- **HSC source lists: a strong lead.** `hsc_search.py`, rule fixed first, run once: score 24.6, matched by 17
+  of 3,000 wrong places (0.6%; "found" needed 3, "lead" 30). 46% of fakes would pass as found. Two g sources of 11 January, S/N 12
+  and 9, are 41 minutes and 1.9″ apart as predicted, and each place is empty in the other exposure. One z source of 15 January and
+  one i source of 6 February also match.
+- **Checks made after the look:** the January sources and the 2025–26 orbit predict the February source to 0.05″ (1σ allowed
+  0.4″ along the path). None of 106 side strips has a moving g pair and a match on a second night. Against it: one g exposure
+  lists nothing there (a flagged source lies 3″ away), three z exposures list nothing (expected S/N 3–5), and the two g positions miss
+  the orbit by 0.10″ and 0.17″, more than their errors. A provisional refit gives a much narrower orbit (local only).
+- **Confirmed on the HSC images of 2016** (12 images, 0.7 GB, `hsc_cutouts.py`). All seven usable exposures show a source at the
+  place predicted without that night's own data. Against the noise measured around each place: S/N 6.8 and 5.1 in g, 3.2, 2.0, 4.5
+  and 5.6 in z, 11.8 in i (the catalogue noise, used on the picture, gives up to 1.6 times more). The g exposure that listed nothing
+  has no data there. At the g places a bright galaxy is 3–4″ away, and it affects the first one. Images of April 2019 show nothing at
+  the z and i places, nor at the second g place.
+- **Independent support from DECam, 2014–2022** (`forced.py`), images not used for the 2016 orbit. At the exact places the light adds
+  to 4.6σ, and 28 of 4,000 wrong places do as well. That was the test fixed first. The orbit is only good to 1″ there, so a second
+  test, added afterwards, let it move within its errors: 0 of 2,000 wrong places do as well. The signal is 6.7σ of an expected 11.5.
+- **The 2020–2022 lead was right.** Its place, found before any HSC data, is 0.4–0.6″ from the new orbit. The earlier test in
+  2014–2018 failed to confirm it.
+- **Orbit** (`refit5.py`, local only): the arc is now ten years, and leaving out any one HSC night gives the same answer.
+- **The two December 2026 Rubin alerts fit.** They lie 0.3″ and 0.4″ from the path of this orbit, which did not use them and is good
+  to 1.4″ (95%). 0.06% of shifted paths have two alerts that close. The i alert (8 December) is still about 1 mag too bright, so
+  neither is submitted.
+- **Submitted to the MPC on 23 December 2026:** 18 Rubin, two DECam and three HSC positions. The Helpdesk note was sent the
+  same day (MPCHLP-7685); the email to Rubin is drafted. IDs and files are local in `cosmos_41au/mpc/` (`submitted.txt`, `draft/`). `fix_layout.py` puts the files into the MPC's
+  layout. Rerunning `write_draft.py` or `write_subaru.py` overwrites them.
+- **False-link rate of the Rubin link:** the same search on 40 skies with every night shifted by its own random 1–5′ gave no chance link of five
+  or more nights at 40–80 AU with steady brightness, so below 0.075 per search of this field (95%). Four more turned up at other distances
+  within 25–180 AU. The Rubin link alone does not reach Rubin's 1/1,000; the DECam and HSC images carry the claim. Script and counts:
+  `cosmos_41au/slid_near.py` (local).
+- **Posted to Skydex on 23 December 2026** at the user's request: [entry](https://skydex.org/shcg001-rubin-decam-subaru-tno), [pull request 3209](https://github.com/macrogrants/skydex/pull/3209). Entry
+  script: `cosmos_41au/write_skydex.py` (local).
+- **Also found in VST images (23 December 2026):** the orbit predicted the place in 20 public r exposures from five nights in 2020–22. With the rule fixed first, 0 of 2,000 displaced searches scored as high, and planted objects of the same brightness passed 96% of the time. It is clear on two nights (S/N 5.8 and 6.1), weaker on a third (4.8), and hidden by a bright star on the other two. The orbit's errors shrank three to four times. [Skydex update](https://github.com/macrogrants/skydex/pull/3220); these positions are not sent to the MPC.
+- **Seen again in December 2026:** two Rubin alerts, on 8 and 17 December, lie 0.11″ and 0.23″ from the orbit fitted without them. None of 20,000 displaced paths had alerts within 0.3″ on two nights, and both pass the picture test. In DECam images of 2014–2022 it gives 6.8σ at the improved place, below the 9.5σ or so expected. [Skydex update](https://github.com/macrogrants/skydex/pull/3239); not sent to the MPC.
+- **No result from Subaru in January 2019 (23 December 2026):** the one HSC Legacy Archive exposure that covers the predicted place, out of 988 listed, has a flagged streak beside it. Under the rule fixed first, that makes the place unusable. The clean pixels hint at S/N 4.2, which is not counted as a detection.
+- **The MPC's test page does not show layout errors.** Check files against its
+  [`submit.xsd`](https://github.com/IAU-ADES/ADES-Master/tree/master/xsd) first.
+- **Not reported so far, 23 December:** nothing in the MPC's unlinked detections lies within 60″ of the path since April 2010, and no
+  MPC orbit has a similar inclination and nearest point.
+- **Reporting rules, read 23 December 2026.** The [MPC](https://docs.minorplanetcenter.net/mpc-ops-docs/archival-submissions/how-to-submit-archival-observations/)
+  processes archive measurements only from submitters it has verified, and says to submit there first. [Rubin](https://lsst-ssp.github.io/sarc-guidance/)
+  asks people to hold back non-urgent links from its alerts. Its minimum for distant objects is 8 detections on 6 nights within
+  30 nights. This object has 19 on six nights over 60 days, at most four nights within 30.
+- **2024/25 was not downloaded:** its four exposures are too shallow, two of them taken in twilight.
+- **MPC orbits:** 9,015 distant orbits were placed where they were last seen and compared with this orbit traced back to
+  that date. None fits (best χ² 277). Two known COSMOS objects tested the same way give 0.8 and 0.1. Another 551 were
+  last seen before 2009 and were not compared.
+- **MPC unlinked detections:** none moves along the path, among 294,054 detections where the path is known to 10′.
+- **Skydex and Huang et al.:** no match (Skydex commit `8f66ed0`).
+- An unpublished report, or one made after 23 December, would not show up in these checks.
+
 ## Survey_3 frozen on 18 December 2026
 
 The [protocol](../scripts/rubin/plans/survey_3.md) and [plan](../scripts/rubin/plans/survey_3.json)

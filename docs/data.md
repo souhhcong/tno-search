@@ -123,9 +123,21 @@ For the [proposed Planet X2 fields](hsc-deep-plan.md#next-decam-fields-to-search
 
 ## Separate backup work
 
-An approved raw-image backup uses the rclone remote `tnodrive:tno-search` and `scripts/common/drive_bundles.py` actions `plan`, `upload` and `verify`. Avoid `data/drive_staging` during uploads. The first verified upload on 13 December covered 765 bundles, 40,607 files and 111.8 GB. New files of a CCD already on Drive are added to its bundle. Public images that are not DECam CCDs go up as they are with `copy FOLDER ...`; they have no manifest, so the cache neither restores nor evicts them.
+An approved raw-image backup uses the rclone remote `tnodrive:tno-search` and `scripts/common/drive_bundles.py` actions `plan`, `upload` and `verify`. Give `upload` the folders to send. Without any it takes everything, also `season_match`, which stays on this Mac. For public images that are not DECam CCDs, `offload FOLDER` uploads them, checks each MD5 and deletes them here, and `restore FOLDER` brings them back. Avoid `data/drive_staging` during uploads. The first verified upload on 13 December covered 765 bundles, 40,607 files and 111.8 GB. New files of a CCD already on Drive are added to its bundle. Public images that are not DECam CCDs go up as they are with `copy FOLDER ...`; they have no manifest, so the cache neither restores nor evicts them.
 
 Drive retains the old bundle names. Restore through the cache, which uses [the path mapping](../scripts/common/data_layout.json). For example, `field_runs/x3/raw/S12.tar` maps to CCD S12 under `data/common/field_runs/x3/raw`.
+
+## Season-match maps of E1 and C1 on Drive (24 December 2026)
+
+The four `maps_*` folders of `work/season-match/e1` and of `work/season-match/c1` (22.6 GB each) are moved to the project's Drive as `season-match-maps/<e1 or c1>/<folder>/<name>.npy.zst`. `maps_on_drive.json` in each local folder lists the files moved, with sizes and checksums. The links in `work/season-match/e1_fine` lead to the E1 maps, so they work again only after a restore.
+
+The image cache does not know these files, so restore them by hand. One field needs 23 GB, plus about 10 GB while unpacking. For E1:
+
+```bash
+rclone copy tnodrive_ro:tno-search/season-match-maps/e1 work/season-match/e1 --transfers 4 && zstd -d --rm work/season-match/e1/maps_*/*.zst
+```
+
+Check the unpacked files against `sha256` in that list. The peak lists, leads and logs stayed on this Mac.
 
 ## Layout
 
