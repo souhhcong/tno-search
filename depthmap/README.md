@@ -24,8 +24,15 @@ Reports are kept in `depthmap-store.json`, or in Firestore when `FIRESTORE_PROJE
 | `app/curves.py` | Efficiency against magnitude and distance |
 | `app/blindtest.py` | Makes and grades the synthetic data |
 | `app/store.py` | Firestore or a file |
-| `build/skydex.py` | The unverified surveys, from SkyDex posts |
+| `build/skydex.py` | The original eight unverified searches from SkyDex, and posts added later |
+| `build/find_skydex.py` | Lists SkyDex posts that searched some sky, for a person to review and add |
+| `build/fields.py` | Additional published and community fields, discovery curves, footprint metadata and the SkyDex searches added after review |
+| `build/spacewatch.py`, `build/coverage.py` | Convert the Spacewatch table and survey figures to field rectangles and approximate sky masks |
 | `build/build_surveys.py` | Makes `data/` from the survey papers; see [`build/SOURCES.md`](build/SOURCES.md) |
+
+## Search depth and previous coverage
+
+The Searches panel can highlight a survey even if its completeness is unknown. The API and MCP return these outlines in `coverage_only`. They affect neither numeric estimate. Entries marked `depth_only` in `surveys` can set r95 and r50, but stay out of Already found. This lets a single-night search and a multi-year analysis of the same images appear together. See [the build notes](build/SOURCES.md#updating-the-additional-fields) for sources and rebuild steps.
 
 ## How reports are weighed
 

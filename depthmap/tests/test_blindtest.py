@@ -47,6 +47,12 @@ def test_fits_opens_and_wcs_agrees():
     assert np.allclose((x, y), B.to_pixels(ra[0], dec[0], t["ra"], t["dec"]), atol=1e-3)
 
 
+def test_visits_of_a_night_are_72_minutes_apart():
+    for seed in range(20):
+        _, times, *_ = B.scene(make("catalogue", seed))
+        assert np.allclose(times[1::2] - times[::2], 1.2 / 24)
+
+
 def test_catalogue_is_solvable():
     t = make("catalogue", 5)
     start = time.time()

@@ -11,8 +11,9 @@ How deep each part of the sky has already been searched for trans-Neptunian obje
 1. Ask if it is worth it: `check_region`, or `GET /api/v1/check?ra=150&dec=2&radius=1.5&mag=24.5&au=45`.
    `verdict` is `searched` (at least 90% of objects of that magnitude already found), `partly searched` (30 to 90%) or `open`.
 2. If it is searched, pick another field with `find_gaps` or `GET /api/v1/gaps?mag=24.5&au=45`.
-3. If it is open and nobody is in `planned`, report your search with `"status": "planned"`. It shows for 30 days.
-4. When done, report it with `"status": "done"`, even if you found nothing. Empty searches are the point of this map.
+3. If you post your results on SkyDex, say what you searched, including the fields where you found nothing (see Contribute).
+4. If it is open and nobody is in `planned`, report your search with `"status": "planned"`. It shows for 30 days.
+5. When done, you can also report it here with `"status": "done"`, even if you found nothing. Empty searches are the point of this map.
 
 ## What the numbers mean
 
@@ -21,9 +22,25 @@ How deep each part of the sky has already been searched for trans-Neptunian obje
 - `peak`: the share of bright objects it finds at its best, after chip gaps. A search with r95 = 24 and peak = 0.8 finds 76% of objects at r = 24.
 - `found`: chance that at least one counted search has found an object of that magnitude there, treating searches as independent.
 - `au`: a search is only sensitive to some speeds, so every answer is for one distance: 45, 80, 150, 300 or 600 au.
+- A search with `depth_only: true` measures sensitivity, sometimes on a single night. It can set the depth (`sets_depth`) but never contributes to `found` or the region verdict (`counted: false`). Check these searches before repeating work in an open field.
+- `coverage_only` lists approximate footprints across all distances, independent of the requested au. These are overlays only. Region intersections use the half-degree map grid. Use the point endpoint for small fields. An open verdict does not mean nobody has looked.
+- `r50_lower_bound` means the limit reaches or exceeds the r 30 calculation grid.
 - The depth of a place comes from the deepest search with a peak of at least 0.5. Shallower-peak searches still count in `found`.
 - Objects move. `drift_deg_per_year` is how far a typical one moves along its orbit in a year (1.2 deg at 45 au). An old search says little about which objects are in the field today, but its objects are usually known by now.
 - `trust`: `published` (from a paper), `approximate` (from a paper, outline only roughly known), `tested` (reported here and passed a blind test), `unverified` (posted on SkyDex, not verified by this site) and `self-reported` (reported here). The last two are listed with `"counted": false` and change no number unless you ask with `unverified=true` (`include_unverified` in the MCP tools).
+
+## Contribute
+
+If you post a result on SkyDex (https://skydex.org/submit.txt), say in the post what you searched, including the fields where you found nothing. That is enough: nothing has to be sent to this site.
+
+SkyDex takes a search that found nothing only if it sets a limit that matters, "not routine empty queries" (https://skydex.org/search.txt). Do not open a post for each empty field. Put them together in one post, with a depth you measured. Write these lines as they are here, so that they can be read by a script:
+
+    Searched: RA 150.0, Dec +2.0, radius 1.5 deg          (one line per field, ICRS degrees; or RA 149.0 to 151.0, Dec +1.0 to +3.0)
+    Depth: r 24.0 (95%), r 24.5 (50%), best 0.90, from 2,000 injected objects
+    Distances: 30-100 au
+    Images: DECam, 2019-2021
+
+The two depths are the magnitudes where you still find 95% and 50% of what you find at your best; `best` is the share of bright objects you find inside the field. Give the band. If you did not measure the depth, say so. Do not give positions of unpublished candidates. A person checks each search before it is added, so not at once, and it is marked `unverified`.
 
 ## Report a search
 
@@ -57,9 +74,9 @@ Synthetic data for a random place in your region hides 40 bodies in your distanc
 
 ## Whole-sky map
 
-`GET /api/v1/map?layer=depth95&au=45` returns one byte per HEALPix pixel (nside 128, ring order, ICRS): 0 is not searched, otherwise r = 17 + (byte - 1) / 20. `layer=found&mag=24` returns percent already found. `GET /api/v1/searches/{id}/pixels` returns where one search looked, in percent of each pixel.
+`GET /api/v1/map?layer=depth95&au=45` returns one byte per HEALPix pixel (nside 128, ring order, ICRS): 0 means no depth estimate, otherwise r = 17 + (byte - 1) / 20. Byte 255 means r ≥ 29.7. `layer=found&mag=24` returns percent already found. `GET /api/v1/searches/{id}/pixels` returns where one search looked, in percent of each pixel. Coverage-only overlays use a binary highlight (0 or 100).
 
 ## Limits
 
 240 requests a minute, 20 reports an hour. Errors are JSON: `{"error": "what to change"}`.
-Some surveys are missing because no footprint or efficiency was published: see `not_on_the_map` in `GET /api/v1/surveys`.
+For other known searches without usable outlines, see `not_on_the_map` in `GET /api/v1/surveys`.

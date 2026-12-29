@@ -1,0 +1,23 @@
+{
+ "added": [],
+ "skipped": {
+  "sfjc-roman-cosmos-tnos": "No measured depth for its fields",
+  "high-inclination-centaur-sdo-decam-2018": "No measured depth for its fields",
+  "roman-1086-tno-candidates-cross-visit": "No measured depth for its fields",
+  "euclid-dr1-beta0-13-distant-tnos": "No measured depth for its fields",
+  "decam-nsc-highlat-tnos-mpc-2026-11-17": "No measured depth for its fields",
+  "2026-ew129-decam-2017": "No measured depth for its fields",
+  "decam-archival-kbo-east0001": "No measured depth for its fields",
+  "decam-deep-kbo0001": "Depth tested on one chip at one magnitude only",
+  "decam-deep-kbo0002": "Depth tested on one chip at one magnitude only",
+  "decam-deep-kbo0003": "Depth tested on one chip at one magnitude only",
+  "five-archival-cfht-megacam-kbos-scl2241-ecliptic-core": "Part of sd-scl2241",
+  "roman-1083-kbos": "Same field as sd-roman, no depth",
+  "roman-1083-13-ultrafaint-tnos": "Same field as sd-roman; planted objects have no magnitudes",
+  "sfjc-roman-xmm-lss-tnos": "Same field as sd-xmmlss, no depth of its own",
+  "two-new-archival-cfht-megacam-tnos-wbl360-shift-and-stack": "Part of sd-wbl360",
+  "euclid-dr1-faint-t-dwarf-candidates": "Not a TNO search",
+  "decam-deep-s29-mba-batch": "Asteroid search",
+  "roman-ecliptic-stare-asteroids": "Asteroid search; slow movers removed"
+ }
+}

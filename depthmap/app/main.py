@@ -24,9 +24,9 @@ def agent_guide():
     """The guide for agents, without the parts on reporting while reports are closed."""
     text = (STATIC / "llms.txt").read_text()
     if not REPORTS_OPEN:
-        for start, end in [("3. If it is open", "## What the numbers"), ("## Report a search", "## Whole-sky map")]:
-            text = text[:text.index(start)] + "\n" * start.startswith("3") + text[text.index(end):]
-        text = text.replace("Reporting needs a free key.", "Reports are closed for now: this site is read-only.").replace(", 20 reports an hour", "")
+        for start, end in [("4. If it is open", "## What the numbers"), ("## Report a search", "## Whole-sky map")]:
+            text = text[:text.index(start)] + "\n" * start.startswith("4") + text[text.index(end):]
+        text = text.replace("Reporting needs a free key.", "To contribute, say what you searched in your SkyDex post.").replace(", 20 reports an hour", "")
     return text
 
 
@@ -34,7 +34,7 @@ RA = Annotated[float, Field(ge=0, le=360, allow_inf_nan=False, description="Righ
 DEC = Annotated[float, Field(ge=-90, le=90, allow_inf_nan=False, description="Declination, ICRS degrees")]
 AU = Annotated[float, Field(ge=20, le=2000, allow_inf_nan=False, description="Distance of the objects you are after, au. The map has 45, 80, 150, 300 and 600; the closest is used")]
 MAG = Annotated[float, Field(ge=17, le=30, allow_inf_nan=False, description="r magnitude")]
-UNVERIFIED = Annotated[bool, Field(description="Also count unverified surveys (SkyDex posts) and reports that have not passed a blind test")]
+UNVERIFIED = Annotated[bool, Field(description="Also count SkyDex surveys, which this site has not verified, and reports that have not passed a blind test")]
 REGIONS = Annotated[list[dict[str, Any]], Field(description='Shapes: {"type":"circle","ra":150,"dec":2,"radius":1.5}, {"type":"polygon","points":[[ra,dec],...]}, '
                     '{"type":"zone","dec":[low,high],"ra":[low,high],"gal_lat_min":b,"ecl_lat_min":b,"ecl_lat_max":b} or {"type":"healpix","nside":n,"pixels":[ring order]}')]
 
@@ -65,20 +65,20 @@ def check_region(regions: REGIONS, mag: MAG, au: AU = 45, include_unverified: UN
 
 @tool(read=True)
 def depth_at(ra: RA, dec: DEC, au: AU = 45, include_unverified: UNVERIFIED = False) -> dict[str, Any]:
-    """Every search that covered one place, with its depth (r95, r50), and the share of objects already found at each magnitude."""
+    """Search depth (r95, r50) and estimated share already found. Depth-only searches do not affect that share. Coverage-only footprints are approximate and independent of distance."""
     return service.point(ra, dec, au, include_unverified)
 
 
 @tool(read=True)
 def find_gaps(mag: MAG, au: AU = 45, dec_min: DEC = -90, dec_max: DEC = 90, ecliptic_latitude_max: Annotated[float, Field(ge=0, le=90)] = 30,
               galactic_latitude_min: Annotated[float, Field(ge=0, le=90)] = 15, limit: Annotated[int, Field(ge=1, le=100)] = 20) -> dict[str, Any]:
-    """Where is sky that has not been searched to this magnitude? Blocks about 7 degrees across, nearest the ecliptic first."""
+    """Where is estimated discovery probability low? Depth-only and coverage-only searches may overlap these gaps. Blocks about 7 degrees across, nearest the ecliptic first."""
     return service.gaps(mag, au, (dec_min, dec_max), ecliptic_latitude_max, galactic_latitude_min, limit)
 
 
 @tool(read=True)
 def list_searches() -> dict[str, Any]:
-    """The surveys behind the map, their references and depths, surveys that could not be mapped and why, and user reports."""
+    """Surveys and depths, coverage-only overlays, unmapped surveys and reasons, and user reports."""
     return dict(service.surveys(), reports=service.list_reports())
 
 
@@ -198,7 +198,7 @@ def gaps(mag: Annotated[MAG, Query()], au: Annotated[AU, Query()] = 45, dec_min:
 
 @app.get("/api/v1/map", response_class=Response, responses={200: {"content": {"application/octet-stream": {}}}})
 def sky(request: Request, layer: Literal["depth95", "depth50", "found"] = "depth95", au: Annotated[AU, Query()] = 45, mag: Annotated[MAG, Query()] = 24, unverified: bool = False):
-    """One byte per HEALPix pixel (nside 128, ring order, ICRS). depth: 0 is not searched, else r = 17 + (byte - 1) / 20. found: percent of objects of this magnitude already found."""
+    """One byte per HEALPix pixel (nside 128, ring order, ICRS). Depth 0 means no estimate. Otherwise r = 17 + (byte - 1) / 20, capped at 29.7. found: percent of objects of this magnitude already found."""
     raw = service.map_bytes(layer, au, mag, unverified)
     tag = f'"{hashlib.sha256(raw).hexdigest()[:20]}"'
     headers = {"ETag": tag, "Cache-Control": "public, max-age=60"}
@@ -211,7 +211,7 @@ def sky(request: Request, layer: Literal["depth95", "depth50", "found"] = "depth
 
 @app.get("/api/v1/searches/{search_id}/pixels", response_class=Response)
 def footprint(search_id: str):
-    """Where one survey or report looked: one byte per HEALPix pixel (nside 128, ring order), percent of the pixel covered."""
+    """Where one survey or report looked: one byte per HEALPix pixel (nside 128, ring order), percent of the pixel covered. Coverage-only overlays mark intersecting pixels with 100."""
     return Response(gzip.compress(service.footprint(search_id), 5, mtime=0), media_type="application/octet-stream", headers={"Content-Encoding": "gzip"})
 
 

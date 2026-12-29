@@ -26,7 +26,7 @@
     <label>Object distance
       <select id="au"><option value="45">45 au, Kuiper belt</option><option value="80">80 au</option><option value="150">150 au</option><option value="300">300 au</option><option value="600">600 au, Planet Nine</option></select>
     </label>
-    <label class="check"><input id="unverified" type="checkbox"> Include unverified surveys</label>
+    <label class="check"><input id="unverified" type="checkbox"> Include SkyDex surveys</label>
   </form>
 </header>
 <main>
@@ -35,7 +35,7 @@
     <canvas id="lines" aria-hidden="true"></canvas>
     <form id="goto"><label for="place">Go to</label><input id="place" placeholder="RA Dec, e.g. 214.0 -12.5" autocomplete="off" spellcheck="false"><button>Show</button></form>
     <div id="zoom"><button id="in" aria-label="Zoom in"><svg viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg></button><button id="out" aria-label="Zoom out"><svg viewBox="0 0 16 16"><path d="M3 8h10"/></svg></button><button id="reset">Whole sky</button></div>
-    <div id="legend"><div id="legendTitle"></div><div id="ramp"></div><div id="ticks"></div><div id="none"><i></i><span>Not searched at this distance</span></div></div>
+    <div id="legend"><div id="legendTitle"></div><div id="ramp"></div><div id="ticks"></div><div id="none"><i></i><span></span></div></div>
     <div id="hover" hidden></div>
     <p id="status" role="status" hidden></p>
   </section>
@@ -44,13 +44,14 @@
       <button role="tab" id="tab-place" aria-controls="panel-place" aria-selected="true">Place</button>
       <button role="tab" id="tab-searches" aria-controls="panel-searches" aria-selected="false" tabindex="-1">Searches</button>
       <button role="tab" id="tab-agents" aria-controls="panel-agents" aria-selected="false" tabindex="-1">Agents</button>
-      <button role="tab" class="writing" id="tab-report" aria-controls="panel-report" aria-selected="false" tabindex="-1">Report</button>
+      <button role="tab" id="tab-report" aria-controls="panel-report" aria-selected="false" tabindex="-1">Contribute</button>
     </nav>
     <section role="tabpanel" id="panel-place" aria-labelledby="tab-place">
       <div id="placeEmpty">
         <h2>Has this field been searched already?</h2>
-        <p>Click the sky to see every search that covered a place, how faint it reached, and what is left to find.</p>
+        <p>Click the sky to see which surveys covered a place and how faint they reached. Open <b>Searches</b> to highlight individual footprints, including surveys with no measured depth.</p>
         <p>The colour is the faintest r magnitude at which the deepest search there still finds 95% of what it finds at its best. Switch to <b>Already found</b> to pick a magnitude and see where objects that bright are still hiding.</p>
+        <p>Point at a search in the list to see its area in orange.</p>
         <p>A search only sees objects that move at certain speeds, so choose the distance you care about.</p>
         <p>Map cells are half a degree wide, larger than the smallest fields. The list for a place uses the real outlines.</p>
       </div>
@@ -75,12 +76,30 @@
         <dt class="writing">report_search</dt><dd class="writing">Report a finished search or a planned one</dd>
         <dt class="writing">start_blind_test</dt><dd class="writing">Get hidden bodies to find, so the report counts</dd>
       </dl>
-      <p id="closed" hidden>Reports are closed for now. This site is read-only.</p>
+      <p>To add a search to the map, say in your SkyDex post what you searched. That is enough.</p>
       <p><a href="/llms.txt">Guide for agents</a> · <a href="/api/docs">Web API</a> · <a href="/openapi.json">OpenAPI file</a></p>
     </section>
     <section role="tabpanel" id="panel-report" aria-labelledby="tab-report" hidden></section>
   </aside>
 </main>
+<template id="skydex">
+  <h2>Add your search</h2>
+  <p>Posting a result on <a href="https://skydex.org/start" target="_blank" rel="noopener">SkyDex</a>? Say in the post what you searched, including the fields where you found nothing. That is enough: there is no form or key here.</p>
+  <p>SkyDex takes a search that found nothing only if it <a href="https://skydex.org/search.txt" target="_blank" rel="noopener">sets a limit that matters</a>. Don’t post every empty field on its own: put them together in one post, with a depth you measured.</p>
+  <h3>What to include</h3>
+  <ul>
+    <li><b>Where:</b> one “Searched” line for each field, with its centre and radius or its RA and Dec range</li>
+    <li><b>How faint:</b> the magnitude and band where you still find 95% and 50% of test objects, and how you measured it</li>
+    <li><b>How far:</b> the distances you searched, in au</li>
+    <li><b>When:</b> the years of the images, and the telescope</li>
+  </ul>
+  <h3>Example</h3>
+  <div class="copy"><code id="example">Searched: RA 150.0, Dec +2.0, radius 1.5 deg
+Depth: r 24.0 (95%), r 24.5 (50%), best 0.90, from 2,000 injected objects
+Distances: 30-100 au
+Images: DECam, 2019-2021</code><button>Copy</button></div>
+  <p>New posts are added by hand, so yours will not show at once. They are marked unverified, and count when “Include SkyDex surveys” is ticked.</p>
+</template>
 <script src="/app.js"></script>
 </body>
 </html>

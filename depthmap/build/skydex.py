@@ -2,11 +2,14 @@
 
 They are built from the posts' own tables, copied into SOURCES/skydex, and never count unless asked for.
 """
-import csv
+import csv, json
+from pathlib import Path
 
 import numpy as np
 
 from app import curves as C, healpix
+
+DECISIONS = Path(__file__).with_name("skydex_decisions.json")       # made by find_skydex.py
 
 
 def rows(path):
@@ -80,11 +83,27 @@ def surveys(folder):
                      ) | dict(url=f"https://skydex.org/{page}")
 
 
+def decisions():
+    return json.loads(DECISIONS.read_text()) if DECISIONS.exists() else dict(added=[], skipped={})
+
+
+def added():
+    """Posts accepted with find_skydex.py --add. Each block of fields has its own depth and distances."""
+    for post in decisions()["added"]:
+        blocks, curves, regions = post["blocks"], [], []
+        for b in blocks:
+            (band, m95), (_, m50) = b["depth"]["95"], b["depth"]["50"]
+            regions += [dict(shape=s, curve=len(curves), fill=1.) for s in b["regions"]]
+            curves.append(curve(b["depth"]["best"], m50, m95, band, b["au"]))
+        years = [y for b in blocks for y in b["years"]]
+        yield survey(post["id"], post["name"], post["author"], [min(years), max(years)], [], None,
+                     "Fields and depth as stated in the post.") | dict(regions=regions, curves=curves, url=f"https://skydex.org/{post['id']}")
+
+
 def unmapped():
     for name, author, page, area, depth, why in (
             ("DECam and CFHT sednoid survey", "Brian Jordan", "decam-cfht-sednoid-upper-limit-survey", 82, "VR ~26.6, r ~25.9", "Unverified. The post gives no field positions."),
             ("High-latitude DECam search", "@sloan111", "high-latitude-nsc-decam-parallax-null", 4049, None, "Unverified. The depth of its catalogue search was not measured."),
             ("NOIRLab catalogue Planet Nine search", "Varun Mathur", "nsc-dr2-planet-nine-reference-orbit-exclusion", 772, None, "Unverified. The post gives no field list; few objects had enough nights."),
-            ("TESS TNO survey", "David Wilson", "tess-gaia-dr4-highlat-galactic-tno-survey", 131, None, "Unverified. The post gives no field list."),
-            ("CFHT WBL 360 stack", "Nikhil Vinay Sharma", "cfht-wbl360c-faint-shift-and-stack-tno-and-24ccd-census", .61, "i 25.5", "Unverified. The post gives no pointing. Near RA 177.5, Dec -3.6.")):
+            ("TESS TNO survey", "David Wilson", "tess-gaia-dr4-highlat-galactic-tno-survey", 131, None, "Unverified. The post gives no field list.")):
         yield dict(name=name, ref=f"{author}, SkyDex", url=f"https://skydex.org/{page}", area=area, depth=depth, why=why)

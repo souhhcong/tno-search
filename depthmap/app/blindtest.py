@@ -82,7 +82,7 @@ def scene(test):
     ra, dec, m95 = test["ra"], test["dec"], test["m95"]
     start = opposition(ra, dec)
     if test["kind"] == "catalogue":
-        times = np.concatenate([[n, n + 1.2 / 24] for n in NIGHTS]) + start - 15 + r.uniform(-.05, .05, 2 * len(NIGHTS))
+        times = np.concatenate([[n, n + 1.2 / 24] for n in NIGHTS]) + start - 15 + np.repeat(r.uniform(-.05, .05, len(NIGHTS)), 2)
         spread = .85
     else:
         times = start + np.linspace(0, 5 / 24, FRAMES)

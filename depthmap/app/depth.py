@@ -20,7 +20,7 @@ class Search:
 
     def __init__(self, info, grid=None):
         self.info = {k: v for k, v in info.items() if k not in ("regions", "curves")}
-        self.exact = {k: info[k] for k in ("regions", "curves", "need", "linked") if k in info}
+        self.exact = {k: info[k] for k in ("regions", "curves", "need", "linked", "depth_only", "best_visit") if k in info}
         self.pixel, self.cover, self.row, self.eff = grid or raster.raster(self.exact)
         self.bounds = raster.bounds(self.exact)
         self.limits = {level: depth(self.eff, level / 100) for level in LEVELS}
@@ -29,11 +29,28 @@ class Search:
         return raster.at(self.exact, ra, dec, self.bounds)
 
 
+class Coverage:
+    """A published search area with no calibrated depth or discovery probability."""
+
+    def __init__(self, info, pixels):
+        self.info = {k: v for k, v in info.items() if k != "regions"}
+        self.regions = info.get("regions")
+        self.pixel = pixels
+
+    def contains(self, ra, dec):
+        if self.regions:
+            return any(shapes.holds(r, ra, dec)[0] for r in self.regions)
+        return healpix.ang2pix(raster.NSIDE, ra, dec) in self.pixel
+
+
 def load():
     built = json.loads(gzip.decompress((DATA / "surveys.json.gz").read_bytes()))
     grid = np.load(DATA / "surveys.npz")
     part = lambda s: (grid[f"{s}_pixel"], grid[f"{s}_cover"].astype(np.float32) / 16, grid[f"{s}_row"], grid[f"{s}_eff"].astype(np.float32) / 250)
-    return [Search(s, part(s["id"])) for s in built["surveys"]], built["missing"]
+    with grid:
+        searches = [Search(s, part(s["id"])) for s in built["surveys"]]
+        coverage = [Coverage(s, grid[s["id"] + "_pixel"]) for s in built["coverage_only"]]
+    return searches, coverage, built["missing"]
 
 
 def from_report(report):
@@ -60,7 +77,8 @@ class Maps:
         for i in range(len(AU)):
             missed = np.ones((raster.NPIX, len(COARSE)), np.float32)
             for s in searches:
-                missed[s.pixel] *= 1 - s.cover[:, None] * s.eff[s.row, i, ::2]
+                if not s.info.get("depth_only"):
+                    missed[s.pixel] *= 1 - s.cover[:, None] * s.eff[s.row, i, ::2]
                 for level in LEVELS:
                     limit, peak = (x[s.row, i] for x in s.limits[level])
                     self.depth[level][i, s.pixel] = np.fmax(self.depth[level][i, s.pixel], np.where(peak >= MIN_PEAK, limit, np.nan))
@@ -73,7 +91,7 @@ class Maps:
 
 class Atlas:
     def __init__(self):
-        self.surveys, self.missing = load()
+        self.surveys, self.coverage, self.missing = load()
         self.reports = {}
         self.cache = {}
 
@@ -103,14 +121,17 @@ class Atlas:
             if eff is None or not eff[i].any():
                 continue
             limits = {level: depth(eff[i], level / 100) for level in LEVELS}
-            counted = unverified or s.info["trust"] in COUNTED
+            enabled = unverified or s.info["trust"] in COUNTED
+            counted = enabled and not s.info.get("depth_only")
             if counted:
                 missed *= 1 - eff[i]
             rows.append(dict(s.info, r95=round(float(limits[95][0]), 2), r50=round(float(limits[50][0]), 2), peak=round(float(limits[95][1]), 2),
-                             counted=counted, sets_depth=bool(counted and limits[95][1] >= MIN_PEAK)))
+                             r50_lower_bound=bool(limits[50][0] >= MAGS[-1]), counted=counted, sets_depth=bool(enabled and limits[95][1] >= MIN_PEAK)))
         rows.sort(key=lambda r: -r["r95"])
         best = {level: max((r[f"r{level}"] for r in rows if r["sets_depth"]), default=None) for level in LEVELS}
         return dict(ra=ra, dec=dec, au=AU[i], r95=best[95], r50=best[50], searches=rows,
+                    coverage_only=[s.info for s in self.coverage if s.contains(ra, dec)],
+                    r50_lower_bound=best[50] == float(MAGS[-1]),
                     found=[[float(m), round(float(1 - x), 3)] for m, x in zip(MAGS[::5], missed[::5])],
                     ecliptic_latitude=round(float(shapes.latitude(ra, dec, shapes.ECLIPTIC_POLE)), 1),
                     galactic_latitude=round(float(shapes.latitude(ra, dec, shapes.GALACTIC_POLE)), 1), drift_deg_per_year=round(drift(AU[i]), 2))
@@ -134,15 +155,18 @@ class Atlas:
                 eff = s.eff[s.row[a], i]
                 if eff.any():
                     k = int(np.argmin(np.abs(MAGS - mag)))
-                    inside.append(dict(id=s.info["id"], name=s.info["name"], trust=s.info["trust"], counted=unverified or s.info["trust"] in COUNTED, ref=s.info.get("ref"), url=s.info.get("url"), years=s.info["years"],
+                    inside.append(dict(id=s.info["id"], name=s.info["name"], trust=s.info["trust"],
+                                       depth_only=bool(s.info.get("depth_only")),
+                                       counted=(unverified or s.info["trust"] in COUNTED) and not s.info.get("depth_only"), ref=s.info.get("ref"), url=s.info.get("url"), years=s.info["years"],
                                        area_share=round(float(np.minimum(n[b], 16 * s.cover[a]).sum() / n.sum()), 3),
-                                       found_at_mag=round(float((eff[:, k] * np.minimum(n[b], 16 * s.cover[a])).sum() / n.sum()), 3)))
-        inside.sort(key=lambda s: -s["found_at_mag"])
+                                       found_at_mag=None if s.info.get("depth_only") else round(float((eff[:, k] * np.minimum(n[b], 16 * s.cover[a])).sum() / n.sum()), 3)))
+        inside.sort(key=lambda s: -(s["found_at_mag"] or 0))
         found = float((share * n).sum() / n.sum())
         return dict(mag=mag, au=AU[i], area_deg2=round(len(fine) * PIXEL_AREA / 16, 3), already_found=round(found, 3), still_to_find=round(1 - found, 3),
                     verdict="searched" if found >= .9 else "partly searched" if found >= .3 else "open",
                     open_area_deg2=round(float(n[share < .5].sum() * PIXEL_AREA / 16), 2),
                     r95_deepest=round(float(limit[seen].max()), 2) if seen.any() else None, r95_median=round(float(np.median(np.repeat(np.where(seen, limit, 0), n))), 2) or None,
+                    coverage_only=[s.info for s in self.coverage if np.intersect1d(s.pixel, pixel, assume_unique=True).size],
                     searches=inside, drift_deg_per_year=round(drift(AU[i]), 2))
 
     def gaps(self, mag, au, dec=(-90, 90), ecl_lat_max=90, gal_lat_min=0, limit=20, unverified=False):

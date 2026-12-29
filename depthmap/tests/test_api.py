@@ -151,3 +151,97 @@ def test_unverified_surveys_count_only_on_request(web):
     region = "ra=290&dec=10&mag=21&radius=2"
     assert web.get("/api/v1/check?" + region).json()["verdict"] == "open"
     assert web.get("/api/v1/check?unverified=true&" + region).json()["already_found"] > .7
+
+
+def test_discovery_fields(web):
+    import csv
+    from pathlib import Path
+    with (Path(__file__).parents[1] / "build/discovery.csv").open() as f:
+        fields = list(csv.DictReader(f))
+    assert len(fields) == 44
+    for field in fields:
+        data = web.get("/api/v1/depth", params=dict(ra=field["ra"], dec=field["dec"], au=45)).json()
+        hit = next(s for s in data["searches"] if s["id"] == field["survey"])
+        r50 = float(field["half"]) + {"g": -.7, "R": .1, "r": 0, "VR": 0}[field["band"]]
+        assert hit["r50"] == pytest.approx(r50, abs=.02)
+        assert hit["depth_only"] and hit["sets_depth"] and not hit["counted"]
+        assert data["r50"] >= r50 - .02
+
+
+def test_depth_only_does_not_raise_discovery_probability(web):
+    from app import healpix
+    a, d = 340.408333, -7.626389
+    point = web.get(f"/api/v1/depth?ra={a}&dec={d}&au=45").json()
+    assert point["r50"] == 26.86 and dict(point["found"])[25.] == 0
+    assert "fgh09" not in [s["id"] for s in web.get(f"/api/v1/depth?ra={a}&dec={d}&au=300").json()["searches"]]
+    region = web.get(f"/api/v1/check?ra={a}&dec={d}&mag=25&radius=0.2").json()
+    assert region["verdict"] == "open"
+    assert next(s for s in region["searches"] if s["id"] == "fgh09")["found_at_mag"] is None
+    pixel = int(healpix.ang2pix(128, a, d))
+    assert web.get("/api/v1/map?layer=found&mag=25&au=45").content[pixel] == 0
+    assert web.get("/api/v1/map?layer=depth50&au=45").content[pixel] >= 197
+
+
+def test_overlapping_nights_and_distant_fields(web):
+    near = web.get("/api/v1/depth?ra=353.20607&dec=-2.52153&au=45").json()
+    row = next(s for s in near["searches"] if s["id"] == "deep-night")
+    assert row["r50"] == 26.01 and row["peak"] == .81 and not row["counted"]
+    for au in (45, 150, 300, 600):
+        d = web.get(f"/api/v1/depth?ra=43.42&dec=5.05934&au={au}").json()
+        cols = {s["id"]: s for s in d["searches"]}
+        assert ("cneos14" in cols) == (au >= 300)
+        if au >= 300:
+            assert cols["cneos14"]["r50"] == 21.59
+
+
+def test_new_skydex_fields_are_opt_in(web):
+    for key, ra, dec in [("sd-scl2241", 340.416538, -9.499967), ("sd-go7700", 210.951, -11.5804)]:
+        base = f"/api/v1/depth?ra={ra}&dec={dec}&au=45"
+        off, on = (web.get(base + suffix).json() for suffix in ("", "&unverified=true"))
+        for result in (off, on):
+            row = next(s for s in result["searches"] if s["id"] == key)
+            assert row["trust"] == "unverified" and not row["counted"]
+            assert row["sets_depth"] == (result is on)
+        assert on["r50"] > (off["r50"] or 0)
+        assert on["r50_lower_bound"] == (key == "sd-go7700")
+
+
+@pytest.mark.parametrize("key, ra, dec, au, r95, r50, peak", [
+    ("sd-xmmlss", 35.65, -4.85, 45, 27.3, 27.6, 1.), ("sd-cosmos14", 150.25, 2.23, 45, 26.1, 26.9, .69), ("sd-cosmos14", 150.25, 2.23, 150, 26.1, 26.8, .70),
+    ("sd-wbl360", 177.30, -3.65, 600, 25.2, 26.2, .81), ("sd-m31", 8.8886, 39.3223, 45, 23.1, 24.0, .67)])
+def test_reviewed_skydex_searches(web, key, ra, dec, au, r95, r50, peak):
+    for flag, counted in (("", False), ("&unverified=true", True)):
+        row = next(s for s in web.get(f"/api/v1/depth?ra={ra}&dec={dec}&au={au}{flag}").json()["searches"] if s["id"] == key)
+        assert row["counted"] == row["sets_depth"] == counted
+        assert (row["r95"], row["r50"], row["peak"]) == (pytest.approx(r95, abs=.06), pytest.approx(r50, abs=.06), pytest.approx(peak, abs=.04))
+
+
+def test_reviewed_searches_end_where_they_were_tested(web):
+    for key, ra, dec, au in [("sd-xmmlss", 35.65, -4.85, 300), ("sd-cosmos14", 150.25, 2.23, 300), ("sd-m31", 8.8886, 39.3223, 150), ("sd-xmmlss", 38, -4.85, 45), ("sd-cosmos14", 150.62, 1.86, 45)]:
+        found = [s for s in web.get(f"/api/v1/depth?ra={ra}&dec={dec}&au={au}&unverified=true").json()["searches"] if s["id"] == key]
+        assert not any(s["r95"] or s["peak"] for s in found)
+
+
+def test_coverage_overlays(web):
+    inventory = web.get("/api/v1/surveys").json()
+    coverage = {s["id"] for s in inventory["coverage_only"]}
+    assert {"tess", "orbitsift", "ps1holman", "arrokoth"} <= coverage
+    assert coverage.isdisjoint(s["id"] for s in inventory["surveys"])
+    for key in coverage:
+        mask = web.get(f"/api/v1/searches/{key}/pixels").content
+        assert len(mask) == 196608 and set(mask) == {0, 100}
+    for path in ("depth", "check?mag=22&radius=0.2&"):
+        path = path + "?" if "?" not in path else path
+        d = web.get(f"/api/v1/{path}ra=281.28335&dec=-20.842101&au=45").json()
+        assert "arrokoth" in [s["id"] for s in d["coverage_only"]]
+        assert not any(s["counted"] or s["sets_depth"] for s in d["coverage_only"])
+    assert [s["id"] for s in web.get("/api/v1/depth?ra=10&dec=89").json()["coverage_only"]] == ["ps1holman"]
+
+
+def test_spacewatch_repeat_visits_count_once(web):
+    # Two adjacent, partially overlapping pairs in the Spacewatch pointing history.
+    point = web.get("/api/v1/depth?ra=201.895767&dec=-5.333378&au=600").json()
+    s = next(s for s in point["searches"] if s["id"] == "spacewatch")
+    assert s["counted"] and s["peak"] == .92
+    assert 20.36 < s["r50"] < 20.42
+    assert 3000 < s["area"] < 4000

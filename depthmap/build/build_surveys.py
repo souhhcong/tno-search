@@ -12,7 +12,7 @@ import numpy as np
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 from app import curves as C, healpix, raster, shapes
-from build import skydex
+from build import fields, skydex
 
 SOURCES = Path(sys.argv[1]) if len(sys.argv) > 1 else HERE / "sources"
 CHAR = SOURCES / "SurveyCharacterizations" / "characterization"
@@ -282,8 +282,23 @@ MISSING = [
 
 
 def main():
-    out, arrays = [], {}
-    for s in [*surveys(), *skydex.surveys(SOURCES / "skydex")]:
+    data = HERE.parent / "data"
+    refresh = sys.argv[1:] == ["--refresh-fields"]
+    arrays = {}
+    if refresh:
+        with gzip.open(data / "surveys.json.gz") as source:
+            base = json.load(source)["surveys"]
+    else:
+        base = [*surveys(), *skydex.surveys(SOURCES / "skydex")]
+    deep = next(s for s in base if s["id"] == "deep")
+    additions = [fields.spacewatch(box), *fields.discovery(box), fields.deep_nights(deep), fields.cneos(), *fields.community(box), *fields.reviewed(box), *skydex.added()]
+    base = [s for s in base if not s.get("depth_only") and s["id"] not in {a["id"] for a in additions}]
+    out = []
+    if refresh:
+        out = base.copy()
+        with np.load(data / "surveys.npz") as grid:
+            arrays = {name: grid[name] for s in base for name in (f"{s['id']}_{key}" for key in ("pixel", "cover", "row", "eff"))}
+    for s in (additions if refresh else base + additions):
         s["curves"] = [np.round(np.asarray(c), 3) for c in s["curves"]]
         s.setdefault("trust", "approximate" if s["footprint"] == "approximate" else "published")
         p, cover, row, eff = raster.raster(s)
@@ -292,13 +307,27 @@ def main():
         for level in (.95, .5):
             d, peak = C.depth(typical, level)
             print(f"{s['id']:8s} {len(s['regions']):5d} regions {area:8.1f} deg2  r{100 * level:.0f} " + " ".join(f"{x:5.2f}" for x in d) + f"  peak {peak.max():.2f}")
-        s["area"] = round(float(area), 2)
+        s.setdefault("area", round(float(area), 2))
         arrays |= {f"{s['id']}_pixel": p, f"{s['id']}_cover": np.round(cover * 16).astype(np.uint8), f"{s['id']}_row": row, f"{s['id']}_eff": np.round(eff * 250).astype(np.uint8)}
         s["curves"] = [c.tolist() for c in s["curves"]]
         out.append(s)
-    data = HERE.parent / "data"
+    coverage = list(fields.coverage(box))
+    with np.load(data / "coverage.npz") as masks:
+        for s in coverage:
+            if "regions" in s:
+                # HST pointings are smaller than the grid. Preserve their outlines for point queries.
+                centres = np.array([shapes.around(shape)[:2] for shape in s["regions"]])
+                pixels = np.unique(healpix.ang2pix(raster.NSIDE, *centres.T))
+                s["area"] = round(.045**2 * len(centres), 3)
+            else:
+                mask = masks[s["id"]]
+                assert mask.shape == (raster.NPIX,) and mask.dtype == bool
+                pixels = np.flatnonzero(mask)
+                s["area"] = round(len(pixels) * 41252.96 / raster.NPIX, 1)
+            arrays[s["id"] + "_pixel"] = pixels.astype(np.int32)
+    assert len({s["id"] for s in out + coverage}) == len(out) + len(coverage)
     with gzip.GzipFile(data / "surveys.json.gz", "wb", mtime=0) as f:
-        f.write(json.dumps(dict(surveys=out, missing=[*MISSING, *skydex.unmapped()]), separators=(",", ":")).encode())
+        f.write(json.dumps(dict(surveys=out, coverage_only=coverage, missing=[*MISSING, *skydex.unmapped(), *fields.unmapped()]), separators=(",", ":")).encode())
     np.savez_compressed(data / "surveys.npz", **arrays)
     print({p.name: p.stat().st_size for p in data.iterdir()})
 

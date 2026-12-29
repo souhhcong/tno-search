@@ -126,7 +126,7 @@ class Service:
     # ---- reading
     def surveys(self):
         s = [dict(x.info, r95={str(a): self._typical(x, i) for i, a in enumerate(AU)}) for x in self.atlas.surveys]
-        return dict(distances_au=AU, surveys=s, not_on_the_map=self.atlas.missing, reports_open=REPORTS_OPEN)
+        return dict(distances_au=AU, surveys=s, coverage_only=[x.info for x in self.atlas.coverage], not_on_the_map=self.atlas.missing, reports_open=REPORTS_OPEN)
 
     @staticmethod
     def _typical(s, i):
@@ -167,8 +167,12 @@ class Service:
         return np.where(np.isfinite(d), np.clip(np.round((np.nan_to_num(d) - 17) * 20) + 1, 1, 255), 0).astype(np.uint8).tobytes()
 
     def footprint(self, key):
-        search = next((s for s in self.atlas.surveys + list(self.atlas.reports.values()) if s.info["id"] == key), None) or self._none("search")
         out = np.zeros(raster.NPIX, np.uint8)
+        for s in self.atlas.coverage:
+            if s.info["id"] == key:
+                out[s.pixel] = 100
+                return out.tobytes()
+        search = next((s for s in self.atlas.surveys + list(self.atlas.reports.values()) if s.info["id"] == key), None) or self._none("search")
         out[search.pixel] = np.ceil(100 * search.cover)
         return out.tobytes()
 
@@ -196,7 +200,7 @@ class Service:
     @staticmethod
     def _need_open():
         if not REPORTS_OPEN:
-            raise Problem(403, "Reports are closed for now: this site is read-only.")
+            raise Problem(403, "This site takes no reports. Say what you searched in your SkyDex post (https://skydex.org/submit.txt); that is enough. /llms.txt lists what to include.")
 
     def register(self, name, kind, ip):
         self._need_open()

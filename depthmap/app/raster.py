@@ -20,6 +20,8 @@ def looks(search):
 
 def combined(search, kinds, members):
     curves = [np.asarray(search["curves"][int(kinds[k][0])]) * kinds[k][1] for k in members]
+    if search.get("depth_only") or search.get("best_visit"):
+        return np.maximum.reduce(curves)
     return at_least(search.get("need", 1), curves) * search.get("linked", 1.)
 
 
@@ -68,8 +70,8 @@ def at(search, ra, dec, bounds=None):
     inside = [r for r in regions if shapes.holds(r["shape"], ra, dec)[0]]
     if not inside:
         return None
-    eff = at_least(search.get("need", 1), [np.asarray(search["curves"][r["curve"]]) * r.get("fill", 1.) for r in inside])
-    return eff * search.get("linked", 1.)
+    kinds = [(r["curve"], r.get("fill", 1.)) for r in inside]
+    return combined(search, kinds, range(len(kinds)))
 
 
 def bounds(search):
