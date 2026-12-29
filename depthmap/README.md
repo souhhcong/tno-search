@@ -29,6 +29,7 @@ Reports are kept in `depthmap-store.json`, or in Firestore when `FIRESTORE_PROJE
 | `build/sky_pictures.py` | Draws the pictures in `static/pictures` from the live map |
 | `build/fields.py` | Additional published and community fields, discovery curves, footprint metadata and the SkyDex searches added after review |
 | `build/spacewatch.py`, `build/coverage.py` | Convert the Spacewatch table and survey figures to field rectangles and approximate sky masks |
+| `build/archive_fields.py` | Converts journal tables, one figure and public observing logs to `searched.csv`, `hsc_ssp.csv` and `outlines.json` |
 | `build/build_surveys.py` | Makes `data/` from the survey papers; see [`build/SOURCES.md`](build/SOURCES.md) |
 
 ## Search depth and previous coverage

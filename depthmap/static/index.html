@@ -49,7 +49,7 @@
   </section>
   <aside>
     <nav role="tablist" aria-label="Details">
-      <button role="tab" id="tab-place" aria-controls="panel-place" aria-selected="true">Place</button>
+      <button role="tab" id="tab-place" aria-controls="panel-place" aria-selected="true">Location</button>
       <button role="tab" id="tab-searches" aria-controls="panel-searches" aria-selected="false" tabindex="-1">Searches</button>
       <button role="tab" id="tab-agents" aria-controls="panel-agents" aria-selected="false" tabindex="-1">Agents</button>
     </nav>
@@ -57,7 +57,9 @@
       <div id="placeEmpty">
         <h2>Has this field been searched already?</h2>
         <p>Click or tap the sky to see who searched there and how faint they reached.</p>
-        <p>The colour is the faintest r magnitude at which a search there still finds 95% of what it finds at its best. <b>Already found</b> shows what is left at the magnitude you pick.</p>
+        <p>The switch at the top of the page sets what the colours show:</p>
+        <p><b>Depth:</b> the faintest r magnitude at which a search there still finds 95% of what it finds at its best.</p>
+        <p><b>Already found:</b> the share of objects found so far, at the magnitude you set with the slider.</p>
       </div>
       <div id="placeBody" hidden></div>
     </section>

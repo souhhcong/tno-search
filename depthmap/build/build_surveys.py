@@ -271,14 +271,18 @@ FIG_RABINOWITZ = (18, 1682, 13, 1190)
 FIG_SHEPPARD = (25, 1374, 210, 1118)
 
 MISSING = [
-    dict(name="Sheppard & Trujillo", ref="AJ 152, 221 (2016) and AJ 157, 139 (2019)", area=2130, depth="r 24-25.5", why="Field list not public with an efficiency."),
-    dict(name="Pan-STARRS1 outer solar system", ref="Weryk et al. 2016, arXiv:1607.04895", area=None, depth=None, why="Most of the sky north of Dec -30, searched for TNOs in 2010-2015 images, with no published efficiency."),
-    dict(name="NGVS", ref="Chen et al. 2013, ApJL 775, L8", area=76, depth="g 25.5", why="Outline of the searched part not published. Near RA 187, Dec +12."),
-    dict(name="FOSSIL", ref="Chang et al. 2021, PSJ 2, 191", area=None, depth=None, why="Deep Subaru fields near the ecliptic, with no published efficiency per field."),
-    dict(name="CLASSY", ref="CFHT Large Program", area=10, depth="r 26.5-26.8", why="Not released yet."),
     dict(name="COIAS / HSC-SSP", ref="Subaru citizen science", area=None, depth=None, why="Volunteers and an app search the HSC-SSP survey images. No published efficiency."),
     dict(name="Rubin / LSST", ref="Rubin Observatory", area=None, depth=None, why="Under way over the southern sky, with no published TNO efficiency yet."),
 ]
+
+
+def outline(regions):
+    """Map pixels that the regions cover by a quarter or more, plus the pixel at the centre of each, and their area in deg2."""
+    fine = np.unique(np.concatenate([shapes.pixels(r, raster.FINE) for r in regions]))
+    share = np.bincount(healpix.ang2pix(raster.NSIDE, *healpix.pix2ang(raster.FINE, fine)), minlength=raster.NPIX) / 16
+    centres = [c[:2] for c in map(shapes.around, regions) if c]
+    middle = healpix.ang2pix(raster.NSIDE, *np.array(centres).T) if centres else []
+    return np.union1d(np.flatnonzero(share >= .25), middle).astype(np.int32), round(len(fine) / 16 * 41252.96 / raster.NPIX, 2)
 
 
 def main():
@@ -291,7 +295,7 @@ def main():
     else:
         base = [*surveys(), *skydex.surveys(SOURCES / "skydex")]
     deep = next(s for s in base if s["id"] == "deep")
-    additions = [fields.spacewatch(box), *fields.discovery(box), fields.deep_nights(deep), fields.cneos(), *fields.community(box), *fields.reviewed(box), *skydex.added()]
+    additions = [fields.spacewatch(box), *fields.discovery(box), fields.hits(), fields.deep_nights(deep), fields.cneos(), *fields.community(box), *fields.reviewed(box), *fields.from_archives(box), *skydex.added()]
     base = [s for s in base if not s.get("depth_only") and s["id"] not in {a["id"] for a in additions}]
     out = []
     if refresh:
@@ -315,10 +319,10 @@ def main():
     with np.load(data / "coverage.npz") as masks:
         for s in coverage:
             if "regions" in s:
-                # HST pointings are smaller than the grid. Preserve their outlines for point queries.
-                centres = np.array([shapes.around(shape)[:2] for shape in s["regions"]])
-                pixels = np.unique(healpix.ang2pix(raster.NSIDE, *centres.T))
-                s["area"] = round(.045**2 * len(centres), 3)
+                pixels, area = outline(s["regions"])
+                s.setdefault("area", area)
+                if len(s["regions"]) > 500:     # too many to test one by one for every place looked up; the map pixels do instead
+                    del s["regions"]
             else:
                 mask = masks[s["id"]]
                 assert mask.shape == (raster.NPIX,) and mask.dtype == bool

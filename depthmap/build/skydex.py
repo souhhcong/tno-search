@@ -103,7 +103,5 @@ def added():
 def unmapped():
     for name, author, page, area, depth, why in (
             ("DECam and CFHT sednoid survey", "Brian Jordan", "decam-cfht-sednoid-upper-limit-survey", 82, "VR ~26.6, r ~25.9", "Unverified. The post gives no field positions."),
-            ("High-latitude DECam search", "@sloan111", "high-latitude-nsc-decam-parallax-null", 4049, None, "Unverified. The depth of its catalogue search was not measured."),
-            ("NOIRLab catalogue Planet Nine search", "Varun Mathur", "nsc-dr2-planet-nine-reference-orbit-exclusion", 772, None, "Unverified. The post gives no field list; few objects had enough nights."),
             ("TESS TNO survey", "David Wilson", "tess-gaia-dr4-highlat-galactic-tno-survey", 131, None, "Unverified. The post gives no field list.")):
         yield dict(name=name, ref=f"{author}, SkyDex", url=f"https://skydex.org/{page}", area=area, depth=depth, why=why)

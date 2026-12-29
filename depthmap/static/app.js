@@ -216,7 +216,7 @@ async function showPlace(ra, dec, open = true) {
   if (open) { tab("place"); $("panel-place").scrollTop = 0; toPanel(); }
   const mine = ++asked, body = $("placeBody"), where = el("p", `RA ${deg(ra)}°, Dec ${deg(dec)}° · objects at ${au()} au`, "where");
   $("placeEmpty").hidden = true; body.hidden = false; body.style.minHeight = body.offsetHeight + "px";   // keeps the page from jumping while it loads
-  body.replaceChildren(el("h2", "Looking up this place…"), where);
+  body.replaceChildren(el("h2", "Looking up this location…"), where);
   try {
     const d = await (await api(`/api/v1/depth?ra=${ra.toFixed(5)}&dec=${dec.toFixed(5)}&au=${au()}&unverified=${unverified()}`)).json();
     if (mine !== asked) return;
@@ -271,14 +271,14 @@ function listSearches() {
     r.children[0].after(el("p", `${(s.area ?? s.area_deg2).toLocaleString("en", {maximumFractionDigits: s.area < .01 ? 4 : s.area < 1 ? 3 : (s.area ?? s.area_deg2) < 10 ? 2 : 0})} deg²`)); return s.status === "planned" ? r : highlightable(r, s.id, true); };
   p.replaceChildren(el("h2", "Searches on the map"), el("p", `Click or tap one to see its area and details. Magnitudes are typical 95% limits at ${key} au.`));
   if (state.reports.length) { p.append(el("h3", "Reported here")); state.reports.forEach(s => p.append(row(s, s.status === "planned" ? "Planned" : "r " + s.r95.toFixed(1)))); p.append(el("h3", "Published surveys")); }
-  const list = trusted => a.surveys.filter(s => (s.trust !== "unverified") === trusted).sort((x, y) => y.area - x.area).forEach(s => p.append(row(s, s.r95[key] ? "r " + s.r95[key].toFixed(1) : "Not sensitive")));
+  const list = trusted => a.surveys.filter(s => (s.trust !== "unverified") === trusted).sort((x, y) => y.area - x.area).forEach(s => p.append(row(s, s.r95[key] ? "r " + s.r95[key].toFixed(1) : `Not at ${key} au`)));
   list(true);
   if (a.coverage_only?.length) {
     p.append(el("h3", "Coverage only"), el("p", "Where people searched, with no measured depth."));
     a.coverage_only.forEach(s => p.append(row(s, "Outline")));
   }
   p.append(el("h3", "SkyDex surveys"), el("p", "Not verified. They count only while \u201cInclude SkyDex surveys\u201d is ticked.")); list(false);
-  const more = el("details"); more.append(el("summary", `${a.not_on_the_map.length} known searches are not on the map`), el("p", "They may have covered sky that looks open here.")); p.append(more);
+  const more = el("details"); more.append(el("summary", `${a.not_on_the_map.length} known searches are not on the map`), el("p", "They may have covered sky that looks open here. Searches for a distant planet's own heat (WISE, IRAS, AKARI, ACT) are not listed, because their limits have no r magnitude.")); p.append(more);
   a.not_on_the_map.forEach(s => { const d = el("article", null, "search"), h = el("header"); h.append(el("h4", s.name), el("span", s.depth || "Depth unknown", "limit")); const about = el("p", (s.area ? `${s.area.toLocaleString("en")} deg² · ` : "") + (s.url ? "" : s.ref)); if (s.url) { const l = el("a", s.ref); l.href = s.url; l.target = "_blank"; l.rel = "noopener nofollow"; about.append(l); } d.append(h, about, el("p", s.why)); more.append(d); });
 }
 

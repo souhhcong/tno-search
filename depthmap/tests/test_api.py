@@ -158,14 +158,30 @@ def test_discovery_fields(web):
     from pathlib import Path
     with (Path(__file__).parents[1] / "build/discovery.csv").open() as f:
         fields = list(csv.DictReader(f))
-    assert len(fields) == 44
+    assert len(fields) == 45
     for field in fields:
         data = web.get("/api/v1/depth", params=dict(ra=field["ra"], dec=field["dec"], au=45)).json()
         hit = next(s for s in data["searches"] if s["id"] == field["survey"])
-        r50 = float(field["half"]) + {"g": -.7, "R": .1, "r": 0, "VR": 0}[field["band"]]
+        r50 = float(field["half"]) + {"g": -.7, "R": .1, "r": 0, "VR": 0, "V": -.28}[field["band"]]
         assert hit["r50"] == pytest.approx(r50, abs=.02)
         assert hit["depth_only"] and hit["sets_depth"] and not hit["counted"]
         assert data["r50"] >= r50 - .02
+
+
+def test_hits_fields(web):
+    near, far = (web.get(f"/api/v1/depth?ra=138.3798&dec=-6.3013&au={au}").json() for au in (45, 150))
+    row = next(s for s in near["searches"] if s["id"] == "hits")
+    assert row["r50"] == pytest.approx(24.1 - .7, abs=.02) and not row["counted"]
+    assert "hits" not in [s["id"] for s in far["searches"]]
+
+
+def test_roman_1020_covers_its_own_candidates(web):
+    candidates = [(324.6153, -34.0460), (326.0740, -38.5165), (326.1444, -38.6164), (327.0471, -43.1694), (239.7305, 6.0078), (239.7401, 6.1417)]
+    for ra, dec in candidates:
+        for extra, used in (("", False), ("&unverified=true", True)):
+            searches = web.get(f"/api/v1/depth?ra={ra}&dec={dec}&au=45{extra}").json()["searches"]
+            row = next(s for s in searches if s["id"] == "sd-roman1020")
+            assert row["sets_depth"] == used and row["r50"] == pytest.approx(25.6 + .8, abs=.02)
 
 
 def test_depth_only_does_not_raise_discovery_probability(web):
@@ -247,7 +263,32 @@ def test_coverage_overlays(web):
         d = web.get(f"/api/v1/{path}ra=281.28335&dec=-20.842101&au=45").json()
         assert "arrokoth" in [s["id"] for s in d["coverage_only"]]
         assert not any(s["counted"] or s["sets_depth"] for s in d["coverage_only"])
-    assert [s["id"] for s in web.get("/api/v1/depth?ra=10&dec=89").json()["coverage_only"]] == ["ps1holman"]
+    assert [s["id"] for s in web.get("/api/v1/depth?ra=10&dec=89").json()["coverage_only"]] == ["ps1holman", "ps1weryk"]
+
+
+@pytest.mark.parametrize("key, ra, dec, au, r50, counted", [
+    ("sheppard2019", 162.8292, 11.6, 80, 25.4, False),      # first row of Table 1: hsc0440, limit r 25.4
+    ("patrol", 90.5042, -16, 45, 18.9, False),              # first field, f4384, 1999 January
+    ("ngvs", 189.0, 12.0, 80, 24.8, False),                 # one of the filled squares, g 25.5
+    ("tess-north", 60.4729, 57.1763, 150, 20.7, False),     # centre of a detector in sector 19
+    ("hsc-ssp", 34.5, -5.3, 80, 24.6, True),                # XMM-LSS, the paper's first region
+])
+def test_searches_placed_from_archives(web, key, ra, dec, au, r50, counted):
+    row = next(s for s in web.get(f"/api/v1/depth?ra={ra}&dec={dec}&au={au}").json()["searches"] if s["id"] == key)
+    assert row["r50"] == pytest.approx(r50, abs=.1) and row["counted"] == counted
+
+
+@pytest.mark.parametrize("key, ra, dec", [
+    ("essence", 352.4705, -8.65), ("lids", 247.5, 25), ("fossil", 197.25, -7.32), ("classy", 124.3, 20.1), ("larsen2001", 14.7, 1.85),    # 1995 SN55 on 20 September 1995
+    ("stripe82", 0, 0), ("ps1weryk", 120, 40), ("deep-other", 214.7, -12.3), ("nh2004", 267.4833, -23.0625), ("sd-highlat", 237.36828, 30.29872), ("sd-nscp9", 120.94, 19.47), ("sd-grb040916", 345.32, -5.6)])
+def test_outlines_placed_from_archives(web, key, ra, dec):
+    assert key in [s["id"] for s in web.get(f"/api/v1/depth?ra={ra}&dec={dec}").json()["coverage_only"]]
+
+
+def test_placed_searches_leave_the_missing_list(web):
+    d = web.get("/api/v1/surveys").json()
+    placed = {s["name"] for s in d["surveys"] + d["coverage_only"]}
+    assert placed.isdisjoint(m["name"] for m in d["not_on_the_map"]) and len(d["not_on_the_map"]) == 15
 
 
 def test_spacewatch_repeat_visits_count_once(web):

@@ -58,7 +58,36 @@ The depth map shows the strongest available recovery at each magnitude in overla
 | COSMOS 2014 | David Jiménez Alba, [SkyDex](https://skydex.org/decam-subaru-hsc-extreme-tnos-farfarout-null), efficiency table in section 4.2 of REPORT.md and patch positions from inputs/pillar1_cosmos_v4.json, [release v1.0.0](https://github.com/Belzedar94/decam-subaru-hsc-extreme-tnos-farfarout-null). The 160–270 au tests fall between the map's distances and are not shown. |
 | WBL 360 | Nikhil Vinay Sharma, SkyDex [first 8 chips](https://skydex.org/two-new-archival-cfht-megacam-tnos-wbl360-shift-and-stack) and [24 chips](https://skydex.org/cfht-wbl360c-faint-shift-and-stack-tno-and-24ccd-census). Field centre and completeness by distance from diagnostics.json. The chip layout reproduces the chip of every position in pixels.csv. |
 | andromeda.csv | Vedant Badoni, [SkyDex Andromeda](https://skydex.org/andromeda-cfht-37-distant-candidates). Mean position of each field in images.csv, drawn 0.96° wide as in the post's own test. |
+| hits.csv | Field centres from [Förster et al. 2016](https://arxiv.org/abs/1609.03567), Table 7. Efficiency for g > 21 from [Whidden et al. 2019](https://arxiv.org/abs/1901.02492), Section 4.1. The slowest motion searched, 1 arcsec/h, is about 135 au at opposition, so only 45 and 80 au are shown. |
+| Keck pencil beam (cb99 in discovery.csv) | [Chiang & Brown 1999](https://arxiv.org/abs/astro-ph/9905292), Eq. 1. A square of the 0.009 deg² searched for the faintest objects; the field's real shape is a rectangle. |
+| roman_1020.csv | @pmcao, Anna Cao and Alex Cao, [SkyDex Roman](https://skydex.org/roman-eight-distant-mover-candidates). The seven fields of stares.csv that the post calls new. Centres dated September, 24 October and 29 November are moved by +0.073°, -0.092° and +0.085° in Dec, the offsets between stares.csv and the field centres of roman-1020-kbo-candidates on the same dates. Circles of 0.41° at 70% fill keep the 2.6 deg² of the post while covering any detector angle. The planting was in source lists. |
+| searched.csv, hsc_ssp.csv, outlines.json | Written by `archive_fields.py` from the files in the next section. |
+| JWST GO 7700 tiles 1 and 3 | @lbillings-pixel, [SkyDex](https://skydex.org/jwst-7700-tiles-t1-t3), "all" completeness bins in results.json. Bins brighter than 29 are averaged. |
 | arrokoth.csv | [Buie et al., Table 7](https://content.cld.iop.org/journals/2632-3338/5/9/196/revision1/psjad676dt7_mrt.txt). Average each pair of KBO1- visits, excluding guide-star failures and bright moon. Use 78 approximate 0.045° squares. |
 | coverage.npz | Regenerate with `.venv/bin/python -B depthmap/build/coverage.py FOLDER` and then refresh the fields. Requires Poppler, matplotlib, Pillow and scipy. The folder contains [orbit.pdf](https://arxiv.org/pdf/2611.14330v6), [ps1.pdf](https://arxiv.org/pdf/2506.02144v1) and [tess.pdf](https://arxiv.org/pdf/2611.18452v1). Only derived binary masks are stored. |
 
 OrbitSift uses the main connected interior of the blue outline in Fig. 1 intersected with observed sky. It covers about 25,850 deg² of the reported 27,114 deg². The contour omits small patches. The Holman overlay estimates input exposure coverage from Fig. 1, with no claim of successful linking. TESS uses the ecliptic CCD polygons in Fig. 3a, including the pieces across longitude zero. These overlays and the HST search apply to the footprint view across all distances. No numeric depth or probability is inferred from them.
+
+## Fields from journal tables and observing logs
+
+`.venv/bin/python -B depthmap/build/archive_fields.py FOLDER` reads these files. None needs a login.
+
+| File in FOLDER | Source | Check against the paper |
+|---|---|---|
+| sheppard2019.txt | [Sheppard et al. 2019](https://content.cld.iop.org/journals/1538-3881/157/4/139/revision1/ajab0895t1_mrt.txt), Table 1 | 1,019 of about 1,050 deg² |
+| decam_nights.json | [NOIRLab archive](https://astroarchive.noirlab.edu/) raw DECam exposures on the nights of [Sheppard & Trujillo 2016](https://arxiv.org/abs/1608.08772), Table 1, keyed `night\|limit\|area` | 941 of 958 deg² on the nights used. The two shared nights of November 2012 are left out. |
+| patrol.txt | [Sheppard et al. 2000](https://content.cld.iop.org/journals/1538-3881/120/5/2687/revision1/datafile3.txt) | 1,428 of 1,428 deg² |
+| larsen2001.txt | [Larsen et al. 2001](https://content.cld.iop.org/journals/1538-3881/121/1/562/revision1/datafile1.txt) | The listed position is the start of a scan: MPC observations of five of the survey's objects lie 1.3–7.0° east of it. |
+| ngvs.json | Squares in Fig. 1 of [Chen et al. 2013](https://arxiv.org/abs/1308.6041), and NGVS field centres from [CADC](https://www.cadc-ccda.hia-iha.nrc-cnrc.gc.ca/en/) | 76 filled squares for 76 deg² |
+| HSC_YEAR.txt | [SMOKA observing logs](https://smoka.nao.ac.jp/status/obslog/HSC_2016.txt) | 75 fields of [Pike et al.](https://arxiv.org/abs/2001.10144); 13 of [FOSSIL I](https://arxiv.org/abs/2107.06685) and 16 of [FOSSIL II](https://arxiv.org/abs/2508.02162) |
+| classy.csv | CADC, CFHT programmes 22BP34 to 25AP34 | |
+| essence.tex | [Miknaitis et al. 2007](https://arxiv.org/abs/astro-ph/0701043), Table 1 | 32 fields |
+| deep.tex | [Trujillo et al. 2024](https://arxiv.org/abs/2310.19864), observing summary | |
+| newhorizons.tex | [Buie et al. 2024](https://arxiv.org/abs/2403.04927), Table 1 | |
+| tess18.json, tess19.json, jwst.json | [MAST](https://mast.stsci.edu/) outlines of the TESS sectors and JWST programme 7700 | |
+| highlat.csv | [SkyDex](https://skydex.org/high-latitude-nsc-decam-parallax-null), survey/fields.csv | 4,048 of 4,049 deg² |
+| nscp9.csv | [Zenodo 25166951](https://zenodo.org/records/25166951), results/units.csv | 71 areas |
+
+The Hyper Suprime-Cam regions keep only places with six exposures of 100 s or more in g, r or i during one dark run, because the efficiency in [Chen et al. 2018](https://arxiv.org/abs/1705.01722) is for six images. That is 131 deg² of sky. The paper's 221 deg² fits a minimum of two or three exposures.
+
+An outline goes on the map without a depth when its source gives no measured share of objects found, or only a limit for single images.
