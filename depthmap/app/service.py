@@ -134,35 +134,35 @@ class Service:
         limit = limit[np.isfinite(limit)]
         return round(float(np.median(limit)), 2) if len(limit) else None
 
-    def point(self, ra, dec, au=45, unverified=False):
+    def point(self, ra, dec, au=45, unverified=False, motion=True):
         self.refresh(False)
-        out = self.atlas.point(ra, dec, au, unverified)
+        out = self.atlas.point(ra, dec, au, unverified, motion)
         out["planned"] = [self._brief(r) for r in self._plans() if any(shapes.holds(s, ra, dec)[0] for s in r["regions"])]
         return out
 
-    def check(self, regions, mag, au=45, unverified=False):
+    def check(self, regions, mag, au=45, unverified=False, motion=True):
         self.refresh(False)
         if not 1 <= len(regions) <= 500:
             raise Problem(422, "give 1 to 500 regions")
         try:
             regions = [shapes.check(s) for s in regions]
-            out = self.atlas.region(regions, mag, au, unverified)
+            out = self.atlas.region(regions, mag, au, unverified, motion)
         except ValueError as e:
             raise Problem(422, str(e))
         mine = np.unique(np.concatenate([shapes.pixels(s, 128) for s in regions]))
         out["planned"] = [self._brief(r) for r in self._plans() if any(np.isin(shapes.pixels(s, 128), mine).any() for s in r["regions"])]
         return out
 
-    def gaps(self, mag, au=45, dec=(-90, 90), ecl_lat_max=90, gal_lat_min=0, limit=20, unverified=False):
+    def gaps(self, mag, au=45, dec=(-90, 90), ecl_lat_max=90, gal_lat_min=0, limit=20, unverified=False, motion=True):
         self.refresh(False)
-        return self.atlas.gaps(mag, au, dec, ecl_lat_max, gal_lat_min, limit, unverified)
+        return self.atlas.gaps(mag, au, dec, ecl_lat_max, gal_lat_min, limit, unverified, motion)
 
-    def map_bytes(self, layer, au, mag=24, unverified=False):
+    def map_bytes(self, layer, au, mag=24, unverified=False, motion=True):
         """One byte per HEALPix pixel. depth: 0 none, else r = 17 + (byte - 1) / 20. found: percent."""
         self.refresh(False)
         maps, i = self.atlas.maps(unverified), int(np.argmin(np.abs(np.log(np.array(AU) / au))))
         if layer == "found":
-            return np.round(100 * maps.share(i, mag)).astype(np.uint8).tobytes()
+            return np.round(100 * maps.share(i, mag, motion)).astype(np.uint8).tobytes()
         d = maps.depth[int(layer[5:])][i]
         return np.where(np.isfinite(d), np.clip(np.round((np.nan_to_num(d) - 17) * 20) + 1, 1, 255), 0).astype(np.uint8).tobytes()
 

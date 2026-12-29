@@ -148,7 +148,7 @@ def test_unverified_surveys_count_only_on_request(web):
         assert (on["r95"] or 0) > (off["r95"] or 0), place
     a, b = (np.frombuffer(web.get(f"/api/v1/map?layer=found&mag=20&au=45&unverified={u}").content, np.uint8).astype(int) for u in ("false", "true"))
     assert (b >= a).all() and (b > a).any()
-    region = "ra=290&dec=10&mag=21&radius=2"
+    region = "ra=290&dec=10&mag=21&radius=2&motion=false"
     assert web.get("/api/v1/check?" + region).json()["verdict"] == "open"
     assert web.get("/api/v1/check?unverified=true&" + region).json()["already_found"] > .7
 
@@ -187,14 +187,14 @@ def test_roman_1020_covers_its_own_candidates(web):
 def test_depth_only_does_not_raise_discovery_probability(web):
     from app import healpix
     a, d = 340.408333, -7.626389
-    point = web.get(f"/api/v1/depth?ra={a}&dec={d}&au=45").json()
+    point = web.get(f"/api/v1/depth?ra={a}&dec={d}&au=45&motion=false").json()
     assert point["r50"] == 26.86 and dict(point["found"])[25.] == 0
     assert "fgh09" not in [s["id"] for s in web.get(f"/api/v1/depth?ra={a}&dec={d}&au=300").json()["searches"]]
     region = web.get(f"/api/v1/check?ra={a}&dec={d}&mag=25&radius=0.2").json()
     assert region["verdict"] == "open"
     assert next(s for s in region["searches"] if s["id"] == "fgh09")["found_at_mag"] is None
     pixel = int(healpix.ang2pix(128, a, d))
-    assert web.get("/api/v1/map?layer=found&mag=25&au=45").content[pixel] == 0
+    assert web.get("/api/v1/map?layer=found&mag=25&au=45&motion=false").content[pixel] == 0
     assert web.get("/api/v1/map?layer=depth50&au=45").content[pixel] >= 197
 
 

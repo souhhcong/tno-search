@@ -20,13 +20,13 @@ How deep each part of the sky has already been searched for trans-Neptunian obje
 - All magnitudes are r. Other bands are converted with typical TNO colours: r = g - 0.7, V - 0.28, R + 0.1, i + 0.5, z + 1.0, VR + 0.
 - `r95`: the faintest magnitude at which a search still finds 95% of what it finds at its best. `r50`: the same for half.
 - `peak`: the share of bright objects it finds at its best, after chip gaps. A search with r95 = 24 and peak = 0.8 finds 76% of objects at r = 24.
-- `found`: chance that at least one counted search has found an object of that magnitude there, treating searches as independent.
+- `found`, `already_found`: chance that at least one counted search has found an object of that magnitude that is there now, treating searches as independent. Objects are first traced back to where they were on the date of each search, so a search somewhere else can count and an old search of this very place may not. This needs assumed orbits (see Sources) and is averaged over half-degree map pixels. Add `motion=false` to compare places as if objects never moved. Reports made on this site are recent and are not traced.
 - `au`: a search is only sensitive to some speeds, so every answer is for one distance: 45, 80, 150, 300 or 600 au.
 - A search with `depth_only: true` measures sensitivity, sometimes on a single night. It can set the depth (`sets_depth`) but never contributes to `found` or the region verdict (`counted: false`). Check these searches before repeating work in an open field.
 - `coverage_only` lists approximate footprints across all distances, independent of the requested au. These are overlays only. Region intersections use the half-degree map grid. Use the point endpoint for small fields. An open verdict does not mean nobody has looked.
 - `r50_lower_bound` means the limit reaches or exceeds the r 30 calculation grid.
 - The depth of a place comes from the deepest search with a peak of at least 0.5. Shallower-peak searches still count in `found`.
-- Objects move. `drift_deg_per_year` is how far a typical one moves along its orbit in a year (1.2 deg at 45 au). An old search says little about which objects are in the field today, but its objects are usually known by now.
+- Objects move. `drift_deg_per_year` is how far a typical one moves along its orbit in a year (1.2 deg at 45 au). `searches` lists who looked at the place itself, whenever that was; `already_found` says how many of the objects there today they and others would have found.
 - `trust`: `published` (from a paper), `approximate` (from a paper, outline only roughly known), `tested` (reported here and passed a blind test), `unverified` (posted on SkyDex, not verified by this site) and `self-reported` (reported here). The last two are listed with `"counted": false` and change no number unless you ask with `unverified=true` (`include_unverified` in the MCP tools).
 
 ## Contribute

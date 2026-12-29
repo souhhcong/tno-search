@@ -33,6 +33,7 @@
     <label>Object distance
       <select id="au"><option value="45">45 au, Kuiper belt</option><option value="80">80 au</option><option value="150">150 au</option><option value="300">300 au</option><option value="600">600 au, Planet Nine</option></select>
     </label>
+    <label class="check found-only" hidden><input id="motion" type="checkbox" checked> Account for motion</label>
     <label class="check"><input id="unverified" type="checkbox"> Include SkyDex surveys</label>
   </form>
 </header>
@@ -59,7 +60,7 @@
         <p>Click or tap the sky to see who searched there and how faint they reached.</p>
         <p>The switch at the top of the page sets what the colours show:</p>
         <p><b>Depth:</b> the faintest r magnitude at which a search there still finds 95% of what it finds at its best.</p>
-        <p><b>Already found:</b> the share of objects found so far, at the magnitude you set with the slider.</p>
+        <p><b>Already found:</b> the share of objects found so far, at the magnitude you set with the slider. Objects move, so each one is traced back to where it was when a search was done. Untick “Account for motion” to compare places as if nothing moved.</p>
       </div>
       <div id="placeBody" hidden></div>
     </section>

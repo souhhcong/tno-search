@@ -10,7 +10,7 @@ from .curves import AU, MAGS, TO_R, depth, drift, logistic, table
 DATA = Path(__file__).parents[1] / "data"
 LEVELS = (95, 50)
 MIN_PEAK = .5               # a search sets the depth of a place only if it finds at least half of the bright objects there
-COARSE = MAGS[::2]          # magnitudes at which the share already found is kept
+COARSE = MAGS[::2]          # magnitudes for the share already found
 PIXEL_AREA = 41252.96 / raster.NPIX
 COUNTED = ("published", "approximate", "tested")   # unverified surveys and self-reports are shown, and counted only on request
 
@@ -66,32 +66,45 @@ def from_report(report):
                 note=report.get("method"), need=1, curves=[table(eff, *report["au"])], regions=[dict(shape=s, curve=0, fill=1.) for s in report["regions"]])
 
 
-class Maps:
-    """Whole-sky maps for one set of searches."""
+def traced():
+    """Percent already found once objects are moved back to the date of each search: [with SkyDex or not, distance, magnitude, pixel].
 
-    def __init__(self, searches):
-        self.searches = searches
+    Made by build/motion.py, because it takes minutes.
+    """
+    with np.load(DATA / "motion.npz") as f:
+        return f["found"]
+
+
+class Maps:
+    """Whole-sky maps for one set of searches. traced: percent already found by the surveys among them, for moving objects."""
+
+    def __init__(self, searches, traced, reports=()):
+        self.searches, self.traced, self.reports = searches, traced, list(reports)
         n = len(AU), raster.NPIX
         self.depth = {level: np.full(n, np.nan, np.float32) for level in LEVELS}
-        self.found = np.zeros((*n, len(COARSE)), np.uint8)
         for i in range(len(AU)):
-            missed = np.ones((raster.NPIX, len(COARSE)), np.float32)
             for s in searches:
-                if not s.info.get("depth_only"):
-                    missed[s.pixel] *= 1 - s.cover[:, None] * s.eff[s.row, i, ::2]
                 for level in LEVELS:
                     limit, peak = (x[s.row, i] for x in s.limits[level])
                     self.depth[level][i, s.pixel] = np.fmax(self.depth[level][i, s.pixel], np.where(peak >= MIN_PEAK, limit, np.nan))
-            self.found[i] = np.round(250 * (1 - missed))
 
-    def share(self, au_index, mag):
-        """Share of objects of this brightness already found, per pixel."""
-        return self.found[au_index, :, int(np.argmin(np.abs(COARSE - mag)))] / 250
+    def share(self, au_index, mag, motion=True):
+        """Share of objects of this brightness already found, per pixel. Without motion, as if objects never left their place.
+
+        Reports by users are recent and are not traced, so their objects count as still being there.
+        """
+        k = int(np.argmin(np.abs(COARSE - mag)))
+        missed = 1 - self.traced[au_index, k] / 100 if motion else np.ones(raster.NPIX)
+        for s in self.reports if motion else self.searches:
+            if not s.info.get("depth_only"):
+                missed[s.pixel] *= 1 - s.cover * s.eff[s.row, au_index, 2 * k]
+        return 1 - missed
 
 
 class Atlas:
     def __init__(self):
         self.surveys, self.coverage, self.missing = load()
+        self.traced = traced()
         self.reports = {}
         self.cache = {}
 
@@ -110,12 +123,15 @@ class Atlas:
 
     def maps(self, unverified=False):
         if unverified not in self.cache:
-            self.cache[unverified] = Maps(self.searches(unverified))
+            searches = self.searches(unverified)
+            self.cache[unverified] = Maps(searches, self.traced[int(unverified)], [s for s in searches if s.info["id"] in self.reports])
         return self.cache[unverified]
 
-    def point(self, ra, dec, au, unverified=False):
+    def point(self, ra, dec, au, unverified=False, motion=True):
         i = nearest(au)
         rows, missed = [], np.ones(len(MAGS))
+        if motion:
+            missed -= np.interp(MAGS, COARSE, self.traced[int(unverified), i, :, healpix.ang2pix(raster.NSIDE, ra, dec)] / 100)
         for s in self.surveys + list(self.reports.values()):
             eff = s.at(ra, dec)
             if eff is None or not eff[i].any():
@@ -123,20 +139,20 @@ class Atlas:
             limits = {level: depth(eff[i], level / 100) for level in LEVELS}
             enabled = unverified or s.info["trust"] in COUNTED
             counted = enabled and not s.info.get("depth_only")
-            if counted:
+            if counted and not (motion and s.info["id"] not in self.reports):
                 missed *= 1 - eff[i]
             rows.append(dict(s.info, r95=round(float(limits[95][0]), 2), r50=round(float(limits[50][0]), 2), peak=round(float(limits[95][1]), 2),
                              r50_lower_bound=bool(limits[50][0] >= MAGS[-1]), counted=counted, sets_depth=bool(enabled and limits[95][1] >= MIN_PEAK)))
         rows.sort(key=lambda r: -r["r95"])
         best = {level: max((r[f"r{level}"] for r in rows if r["sets_depth"]), default=None) for level in LEVELS}
-        return dict(ra=ra, dec=dec, au=AU[i], r95=best[95], r50=best[50], searches=rows,
+        return dict(ra=ra, dec=dec, au=AU[i], motion=motion, r95=best[95], r50=best[50], searches=rows,
                     coverage_only=[s.info for s in self.coverage if s.contains(ra, dec)],
                     r50_lower_bound=best[50] == float(MAGS[-1]),
                     found=[[float(m), round(float(1 - x), 3)] for m, x in zip(MAGS[::5], missed[::5])],
                     ecliptic_latitude=round(float(shapes.latitude(ra, dec, shapes.ECLIPTIC_POLE)), 1),
                     galactic_latitude=round(float(shapes.latitude(ra, dec, shapes.GALACTIC_POLE)), 1), drift_deg_per_year=round(drift(AU[i]), 2))
 
-    def region(self, regions, mag, au, unverified=False):
+    def region(self, regions, mag, au, unverified=False, motion=True):
         """How much of these regions has been searched to this magnitude."""
         i = nearest(au)
         fine = [shapes.pixels(s, raster.FINE) for s in regions]
@@ -146,7 +162,7 @@ class Atlas:
         fine = np.unique(np.concatenate(fine))
         pixel, n = np.unique(healpix.ang2pix(raster.NSIDE, *healpix.pix2ang(raster.FINE, fine)), return_counts=True)
         maps = self.maps(unverified)
-        share, limit = maps.share(i, mag)[pixel], maps.depth[95][i, pixel]
+        share, limit = maps.share(i, mag, motion)[pixel], maps.depth[95][i, pixel]
         seen = np.isfinite(limit)
         inside = []
         for s in self.surveys + list(self.reports.values()):
@@ -162,20 +178,20 @@ class Atlas:
                                        found_at_mag=None if s.info.get("depth_only") else round(float((eff[:, k] * np.minimum(n[b], 16 * s.cover[a])).sum() / n.sum()), 3)))
         inside.sort(key=lambda s: -(s["found_at_mag"] or 0))
         found = float((share * n).sum() / n.sum())
-        return dict(mag=mag, au=AU[i], area_deg2=round(len(fine) * PIXEL_AREA / 16, 3), already_found=round(found, 3), still_to_find=round(1 - found, 3),
+        return dict(mag=mag, au=AU[i], motion=motion, area_deg2=round(len(fine) * PIXEL_AREA / 16, 3), already_found=round(found, 3), still_to_find=round(1 - found, 3),
                     verdict="searched" if found >= .9 else "partly searched" if found >= .3 else "open",
                     open_area_deg2=round(float(n[share < .5].sum() * PIXEL_AREA / 16), 2),
                     r95_deepest=round(float(limit[seen].max()), 2) if seen.any() else None, r95_median=round(float(np.median(np.repeat(np.where(seen, limit, 0), n))), 2) or None,
                     coverage_only=[s.info for s in self.coverage if np.intersect1d(s.pixel, pixel, assume_unique=True).size],
                     searches=inside, drift_deg_per_year=round(drift(AU[i]), 2))
 
-    def gaps(self, mag, au, dec=(-90, 90), ecl_lat_max=90, gal_lat_min=0, limit=20, unverified=False):
+    def gaps(self, mag, au, dec=(-90, 90), ecl_lat_max=90, gal_lat_min=0, limit=20, unverified=False, motion=True):
         """Blocks of sky, about 7 degrees across, where objects this bright are mostly still unfound. Nearest the ecliptic first."""
         i = nearest(au)
         p = np.arange(raster.NPIX)
         ra, d = healpix.pix2ang(raster.NSIDE, p)
         ecl, gal = shapes.latitude(ra, d, shapes.ECLIPTIC_POLE), shapes.latitude(ra, d, shapes.GALACTIC_POLE)
-        share = self.maps(unverified).share(i, mag)
+        share = self.maps(unverified).share(i, mag, motion)
         ok = (share < .5) & (d >= dec[0]) & (d <= dec[1]) & (np.abs(ecl) <= ecl_lat_max) & (np.abs(gal) >= gal_lat_min)
         block = healpix.ang2pix(8, ra, d)
         area = np.bincount(block[ok], minlength=768) * PIXEL_AREA
@@ -188,7 +204,7 @@ class Atlas:
                             ecliptic_latitude=round(float(ecl[q].mean()), 1), galactic_latitude=round(float(gal[q].mean()), 1),
                             region=dict(type="healpix", nside=8, pixels=[int(b)])))
         out.sort(key=lambda g: (round(abs(g["ecliptic_latitude"]) / 5), -g["open_area_deg2"]))
-        return dict(mag=mag, au=AU[i], total_open_deg2=round(float(area.sum())), blocks=len(out), gaps=out[:limit])
+        return dict(mag=mag, au=AU[i], motion=motion, total_open_deg2=round(float(area.sum())), blocks=len(out), gaps=out[:limit])
 
 
 def nearest(au):

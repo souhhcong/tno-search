@@ -35,6 +35,7 @@ DEC = Annotated[float, Field(ge=-90, le=90, allow_inf_nan=False, description="De
 AU = Annotated[float, Field(ge=20, le=2000, allow_inf_nan=False, description="Distance of the objects you are after, au. The map has 45, 80, 150, 300 and 600; the closest is used")]
 MAG = Annotated[float, Field(ge=17, le=30, allow_inf_nan=False, description="r magnitude")]
 UNVERIFIED = Annotated[bool, Field(description="Also count SkyDex surveys, which this site has not verified, and reports that have not passed a blind test")]
+MOTION = Annotated[bool, Field(description="Count an object as found if a search would have seen it where it was on the date of that search. False: as if objects never moved")]
 REGIONS = Annotated[list[dict[str, Any]], Field(description='Shapes: {"type":"circle","ra":150,"dec":2,"radius":1.5}, {"type":"polygon","points":[[ra,dec],...]}, '
                     '{"type":"zone","dec":[low,high],"ra":[low,high],"gal_lat_min":b,"ecl_lat_min":b,"ecl_lat_max":b} or {"type":"healpix","nside":n,"pixels":[ring order]}')]
 
@@ -58,22 +59,22 @@ def tool(read=False):
 
 
 @tool(read=True)
-def check_region(regions: REGIONS, mag: MAG, au: AU = 45, include_unverified: UNVERIFIED = False) -> dict[str, Any]:
+def check_region(regions: REGIONS, mag: MAG, au: AU = 45, include_unverified: UNVERIFIED = False, motion: MOTION = True) -> dict[str, Any]:
     """Start here before searching a field: has it already been searched to this magnitude? Returns a verdict, the share of objects already found, which searches found them, and who plans to search it now."""
-    return service.check(regions, mag, au, include_unverified)
+    return service.check(regions, mag, au, include_unverified, motion)
 
 
 @tool(read=True)
-def depth_at(ra: RA, dec: DEC, au: AU = 45, include_unverified: UNVERIFIED = False) -> dict[str, Any]:
+def depth_at(ra: RA, dec: DEC, au: AU = 45, include_unverified: UNVERIFIED = False, motion: MOTION = True) -> dict[str, Any]:
     """Search depth (r95, r50) and estimated share already found. Depth-only searches do not affect that share. Coverage-only footprints are approximate and independent of distance."""
-    return service.point(ra, dec, au, include_unverified)
+    return service.point(ra, dec, au, include_unverified, motion)
 
 
 @tool(read=True)
 def find_gaps(mag: MAG, au: AU = 45, dec_min: DEC = -90, dec_max: DEC = 90, ecliptic_latitude_max: Annotated[float, Field(ge=0, le=90)] = 30,
-              galactic_latitude_min: Annotated[float, Field(ge=0, le=90)] = 15, limit: Annotated[int, Field(ge=1, le=100)] = 20) -> dict[str, Any]:
+              galactic_latitude_min: Annotated[float, Field(ge=0, le=90)] = 15, limit: Annotated[int, Field(ge=1, le=100)] = 20, motion: MOTION = True) -> dict[str, Any]:
     """Where is estimated discovery probability low? Depth-only and coverage-only searches may overlap these gaps. Blocks about 7 degrees across, nearest the ecliptic first."""
-    return service.gaps(mag, au, (dec_min, dec_max), ecliptic_latitude_max, galactic_latitude_min, limit)
+    return service.gaps(mag, au, (dec_min, dec_max), ecliptic_latitude_max, galactic_latitude_min, limit, motion=motion)
 
 
 @tool(read=True)
@@ -175,31 +176,35 @@ def surveys():
 
 
 @app.get("/api/v1/depth")
-def depth(ra: Annotated[RA, Query()], dec: Annotated[DEC, Query()], au: Annotated[AU, Query()] = 45, unverified: bool = False):
-    return service.point(ra, dec, au, unverified)
+def depth(ra: Annotated[RA, Query()], dec: Annotated[DEC, Query()], au: Annotated[AU, Query()] = 45, unverified: bool = False,
+          motion: Annotated[MOTION, Query()] = True):
+    return service.point(ra, dec, au, unverified, motion)
 
 
 @app.get("/api/v1/check")
 def check_circle(ra: Annotated[RA, Query()], dec: Annotated[DEC, Query()], mag: Annotated[MAG, Query()], radius: Annotated[float, Query(ge=.01, le=90)] = 1, au: Annotated[AU, Query()] = 45,
-                 unverified: bool = False):
-    return service.check([dict(type="circle", ra=ra, dec=dec, radius=radius)], mag, au, unverified)
+                 unverified: bool = False, motion: Annotated[MOTION, Query()] = True):
+    return service.check([dict(type="circle", ra=ra, dec=dec, radius=radius)], mag, au, unverified, motion)
 
 
 @app.post("/api/v1/check")
-def check(regions: Annotated[REGIONS, Body()], mag: Annotated[MAG, Body()], au: Annotated[AU, Body()] = 45, unverified: Annotated[bool, Body()] = False):
-    return service.check(regions, mag, au, unverified)
+def check(regions: Annotated[REGIONS, Body()], mag: Annotated[MAG, Body()], au: Annotated[AU, Body()] = 45, unverified: Annotated[bool, Body()] = False,
+          motion: Annotated[MOTION, Body()] = True):
+    return service.check(regions, mag, au, unverified, motion)
 
 
 @app.get("/api/v1/gaps")
 def gaps(mag: Annotated[MAG, Query()], au: Annotated[AU, Query()] = 45, dec_min: Annotated[DEC, Query()] = -90, dec_max: Annotated[DEC, Query()] = 90,
-         ecl_lat_max: Annotated[float, Query(ge=0, le=90)] = 30, gal_lat_min: Annotated[float, Query(ge=0, le=90)] = 15, limit: Annotated[int, Query(ge=1, le=100)] = 20, unverified: bool = False):
-    return service.gaps(mag, au, (dec_min, dec_max), ecl_lat_max, gal_lat_min, limit, unverified)
+         ecl_lat_max: Annotated[float, Query(ge=0, le=90)] = 30, gal_lat_min: Annotated[float, Query(ge=0, le=90)] = 15, limit: Annotated[int, Query(ge=1, le=100)] = 20, unverified: bool = False,
+         motion: Annotated[MOTION, Query()] = True):
+    return service.gaps(mag, au, (dec_min, dec_max), ecl_lat_max, gal_lat_min, limit, unverified, motion)
 
 
 @app.get("/api/v1/map", response_class=Response, responses={200: {"content": {"application/octet-stream": {}}}})
-def sky(request: Request, layer: Literal["depth95", "depth50", "found"] = "depth95", au: Annotated[AU, Query()] = 45, mag: Annotated[MAG, Query()] = 24, unverified: bool = False):
+def sky(request: Request, layer: Literal["depth95", "depth50", "found"] = "depth95", au: Annotated[AU, Query()] = 45, mag: Annotated[MAG, Query()] = 24, unverified: bool = False,
+        motion: Annotated[MOTION, Query()] = True):
     """One byte per HEALPix pixel (nside 128, ring order, ICRS). Depth 0 means no estimate. Otherwise r = 17 + (byte - 1) / 20, capped at 29.7. found: percent of objects of this magnitude already found."""
-    raw = service.map_bytes(layer, au, mag, unverified)
+    raw = service.map_bytes(layer, au, mag, unverified, motion)
     tag = f'"{hashlib.sha256(raw).hexdigest()[:20]}"'
     headers = {"ETag": tag, "Cache-Control": "public, max-age=60"}
     if request.headers.get("if-none-match") == tag:

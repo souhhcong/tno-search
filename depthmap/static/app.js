@@ -111,7 +111,7 @@ function overlay() {
 }
 
 // ---- data
-const mode = () => document.querySelector("[name=view]:checked").value, au = () => +$("au").value, unverified = () => $("unverified").checked;
+const mode = () => document.querySelector("[name=view]:checked").value, au = () => +$("au").value, unverified = () => $("unverified").checked, motion = () => $("motion").checked;
 async function api(path, options) {
   let r;
   try { r = await fetch(path, options); } catch { throw new Error("The server did not answer. Check your connection and try again."); }
@@ -122,7 +122,7 @@ const post = (path, body, key, method = "POST") => api(path, {method, headers: {
 function say(text) { $("status").textContent = text || ""; $("status").hidden = !text; }
 let turn = 0, slow;
 async function loadMap() {
-  const mine = ++turn, found = mode() === "found", q = new URLSearchParams({layer: found ? "found" : "depth95", au: au(), mag: $("mag").value, unverified: unverified()});
+  const mine = ++turn, found = mode() === "found", q = new URLSearchParams({layer: found ? "found" : "depth95", au: au(), mag: $("mag").value, unverified: unverified(), motion: motion()});
   legend(); map.classList.add("loading"); $("hover").hidden = true;
   clearTimeout(slow); slow = setTimeout(() => say("Loading the map…"), 300);
   try { const b = new Uint8Array(await (await api("/api/v1/map?" + q)).arrayBuffer()); if (mine !== turn) return; state.layer = b; state.found = found; say(""); }
@@ -218,7 +218,7 @@ async function showPlace(ra, dec, open = true) {
   $("placeEmpty").hidden = true; body.hidden = false; body.style.minHeight = body.offsetHeight + "px";   // keeps the page from jumping while it loads
   body.replaceChildren(el("h2", "Looking up this location…"), where);
   try {
-    const d = await (await api(`/api/v1/depth?ra=${ra.toFixed(5)}&dec=${dec.toFixed(5)}&au=${au()}&unverified=${unverified()}`)).json();
+    const d = await (await api(`/api/v1/depth?ra=${ra.toFixed(5)}&dec=${dec.toFixed(5)}&au=${au()}&unverified=${unverified()}&motion=${motion()}`)).json();
     if (mine !== asked) return;
     const facts = el("dl", null, "facts");
     for (const [k, v] of [["95% limit", d.r95 ? "r " + d.r95.toFixed(1) : "None"], ["Half limit", d.r50 ? (d.r50_lower_bound ? "r ≥ " : "r ") + d.r50.toFixed(1) : "None"]]) facts.append(el("dt", k), el("dd", v));
@@ -231,7 +231,7 @@ async function showPlace(ra, dec, open = true) {
       : d.searches.length ? "Only unverified searches here" : `No mapped depth at ${d.au} au`;
     body.replaceChildren(el("h2", headline), where);
     if (d.r95 || d.r50) body.append(facts);
-    if (d.found.some(f => f[1] >= .005)) body.append(el("h3", "Share of objects already found"), chart(d.found), el("p", "By r magnitude. Objects here move about " + d.drift_deg_per_year.toFixed(d.drift_deg_per_year < 1 ? 2 : 1) + "° a year, so older searches saw different ones.", "where"));
+    if (d.found.some(f => f[1] >= .005)) body.append(el("h3", "Share of objects already found"), chart(d.found), el("p", `By r magnitude. Objects here move about ${d.drift_deg_per_year.toFixed(d.drift_deg_per_year < 1 ? 2 : 1)}° a year, ` + (d.motion ? "so a search counts if it looked where they were at the time, even if that was somewhere else." : "so older searches saw different ones. This is not taken into account."), "where"));
     if (d.planned.length) { body.append(el("h3", "Being searched now")); d.planned.forEach(s => body.append(searchRow(s, "Planned"))); }
     const left = unverified() ? [] : d.searches.filter(s => s.trust === "unverified"), listed = d.searches.filter(s => !left.includes(s));
     if (listed.length) body.append(el("h3", "Searches at this distance"));
@@ -338,7 +338,7 @@ function openTest(d, t) {
 const TABS = ["place", "searches", "agents"];
 function tab(name) { for (const t of TABS) { const on = t === name; $("tab-" + t).setAttribute("aria-selected", on); $("tab-" + t).tabIndex = on ? 0 : -1; $("panel-" + t).hidden = !on; } if (name === "agents" && !$("contribute").childElementCount) reportPanel(); }
 TABS.forEach((t, i) => { $("tab-" + t).onclick = () => { tab(t); toPanel(); }; $("tab-" + t).onkeydown = e => { const s = {ArrowRight: 1, ArrowLeft: -1}[e.key]; if (s) { const n = TABS[(i + s + TABS.length) % TABS.length]; tab(n); $("tab-" + n).focus(); } }; });
-function remember() { const q = new URLSearchParams({view: mode(), au: au()}); if (unverified()) q.set("unverified", 1); if (mode() === "found") q.set("mag", $("mag").value); if (state.place) { q.set("ra", state.place.ra.toFixed(3)); q.set("dec", state.place.dec.toFixed(3)); } history.replaceState(null, "", "#" + q); }
+function remember() { const q = new URLSearchParams({view: mode(), au: au()}); if (unverified()) q.set("unverified", 1); if (!motion()) q.set("motion", 0); if (mode() === "found") q.set("mag", $("mag").value); if (state.place) { q.set("ra", state.place.ra.toFixed(3)); q.set("dec", state.place.dec.toFixed(3)); } history.replaceState(null, "", "#" + q); }
 function changed() { const found = mode() === "found"; document.querySelectorAll(".found-only").forEach(e => e.hidden = !found); $("magText").textContent = (+$("mag").value).toFixed(1); remember(); loadMap(); listSearches(); if (state.place) showPlace(state.place.ra, state.place.dec, false); }
 $("controls").addEventListener("submit", e => e.preventDefault());
 $("controls").addEventListener("change", changed);
@@ -387,7 +387,7 @@ $("skydex").content.getElementById("contributeLine").textContent = `Read "Contri
 function readLink() {
   const q = new URLSearchParams(location.hash.slice(1)), pick = (id, v) => { if (v && [...$(id).options].some(o => o.value === v)) $(id).value = v; };
   if (["depth", "found"].includes(q.get("view"))) document.querySelector(`[value=${q.get("view")}]`).checked = true;
-  $("unverified").checked = q.has("unverified"); pick("au", q.get("au")); if (+q.get("mag")) $("mag").value = q.get("mag");
+  $("unverified").checked = q.has("unverified"); $("motion").checked = q.get("motion") !== "0"; pick("au", q.get("au")); if (+q.get("mag")) $("mag").value = q.get("mag");
   const p = q.has("ra") && q.has("dec") && parsePlace(q.get("ra") + " " + q.get("dec")); if (p) state.place = {ra: p[0], dec: p[1]};
 }
 readLink(); addEventListener("hashchange", () => { readLink(); changed(); });

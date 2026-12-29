@@ -91,3 +91,21 @@ OrbitSift uses the main connected interior of the blue outline in Fig. 1 interse
 The Hyper Suprime-Cam regions keep only places with six exposures of 100 s or more in g, r or i during one dark run, because the efficiency in [Chen et al. 2018](https://arxiv.org/abs/1705.01722) is for six images. That is 131 deg² of sky. The paper's 221 deg² fits a minimum of two or three exposures.
 
 An outline goes on the map without a depth when its source gives no measured share of objects found, or only a limit for single images.
+
+## Objects that move
+
+"Already found" is about the objects that are at a place today (1 January 2027). `motion.py` draws 64 orbits through every map
+pixel at each distance, moves them back to the date of each search and looks up the chance of finding them there and then.
+
+- **Orbits at 45 au** (now at 38 to 50 au): semi-major axes 39.3 to 48 au, eccentricities from a normal distribution of width 0.12,
+  inclinations from two Rayleigh distributions, 40% of width 2.6° and 60% of width 14°.
+- **Orbits farther out**: perihelia spread evenly from 33 au to the distance itself, many more small orbits than large ones, inclinations
+  from a Rayleigh distribution of width 16°.
+- These are simple stand-ins for the real populations. Nodes and perihelia are spread evenly, so resonances and any clustering are ignored.
+- **Dates**: that of each field where the survey gives one, to 0.2 years. Surveys with only a range of years are spread over up to four
+  dates in it. DES counts at the middle of its seasons, because it linked objects over all of them.
+- Positions are as seen from the Sun. The Earth's motion shifts an object at 45 au by up to 1.3°, but surveys mostly look opposite the
+  Sun, where the shift is smallest.
+- An object that was found counts as found for good, even if it has been lost since.
+
+Run `.venv/bin/python -B build/motion.py` in `depthmap/` after every change to the surveys. A test fails if the table is older than they are.
