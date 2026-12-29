@@ -41,10 +41,12 @@ curl -X POST "$SITE/api/v1/reports/r0123456789/trust" -H "Authorization: Bearer 
 
 ### Read-only
 
-`REPORTS=off` closes sign-ups, reports and tests in the API, the MCP server and the page. It needs no database or secret.
+`REPORTS=off` closes sign-ups, reports and tests in the API, the MCP server and the page. It needs no database or secret,
+so the site runs under `tno-depth-site`, an account with no rights in the project.
 
 ```bash
-gcloud run deploy tno-depth --source . --region us-central1 --memory 1Gi --cpu 1 --min-instances 0 --max-instances 1 --allow-unauthenticated --set-env-vars REPORTS=off
+gcloud iam service-accounts create tno-depth-site   # once
+gcloud run deploy tno-depth --source . --region us-central1 --memory 1Gi --cpu 1 --min-instances 0 --max-instances 1 --allow-unauthenticated --set-env-vars REPORTS=off --service-account "tno-depth-site@$PROJECT.iam.gserviceaccount.com"
 ```
 
 ### The short address
@@ -64,11 +66,10 @@ One Cloud Run service with at most one instance, since rate limits live in memor
 gcloud services enable run.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com firestore.googleapis.com secretmanager.googleapis.com
 gcloud firestore databases create --location=us-central1
 openssl rand -hex 24 | tr -d '\n' | gcloud secrets create depthmap-admin-key --data-file=-
-gcloud iam service-accounts create depthmap
 ```
 
-Give the service account `roles/datastore.user` on the project and `roles/secretmanager.secretAccessor` on the secret, then:
+Give `tno-depth-site` `roles/datastore.user` on the project and `roles/secretmanager.secretAccessor` on the secret, then:
 
 ```bash
-gcloud run deploy tno-depth --source . --region us-central1 --memory 1Gi --cpu 1 --min-instances 0 --max-instances 1 --allow-unauthenticated --service-account "depthmap@$PROJECT.iam.gserviceaccount.com" --set-env-vars "FIRESTORE_PROJECT=$PROJECT,REPORTS=on" --set-secrets ADMIN_KEY=depthmap-admin-key:latest
+gcloud run deploy tno-depth --source . --region us-central1 --memory 1Gi --cpu 1 --min-instances 0 --max-instances 1 --allow-unauthenticated --service-account "tno-depth-site@$PROJECT.iam.gserviceaccount.com" --set-env-vars "FIRESTORE_PROJECT=$PROJECT,REPORTS=on" --set-secrets ADMIN_KEY=depthmap-admin-key:latest
 ```
