@@ -44,12 +44,13 @@ def values(query, wide):
     return picture, inside
 
 
-def draw(name, theme, file):
+def draw(name, theme, file, preview=False):
+    """`preview` is the 1200 x 630 card that chats show under a link: larger words, no grid labels."""
     query, label, ticks, form = PICTURES[name]
     c = THEMES[theme]
     picture, inside = values(query, 3200)
-    fig = plt.figure(figsize=(8, 4.75), facecolor=c["page"])
-    ax = fig.add_axes([.01, .15, .98, .84], frameon=False, xticks=[], yticks=[], xlim=(-2.02, 2.02), ylim=(-1.01, 1.01), aspect="equal")
+    fig = plt.figure(figsize=(6, 3.15) if preview else (8, 4.75), facecolor=c["page"])
+    ax = fig.add_axes([.01, .23, .98, .75] if preview else [.01, .15, .98, .84], frameon=False, xticks=[], yticks=[], xlim=(-2.02, 2.02), ylim=(-1.01, 1.01), aspect="equal")
     where = dict(extent=(-2, 2, -1, 1), interpolation="antialiased")
     ax.imshow(np.where(inside, 1., np.nan), cmap=LinearSegmentedColormap.from_list("none", [c["none"]] * 2), **where)
     shown = ax.imshow(picture, cmap=LinearSegmentedColormap.from_list("ramp", RAMP.split(",")), vmin=ticks[0], vmax=ticks[-1], **where)
@@ -64,13 +65,13 @@ def draw(name, theme, file):
     halo = [matplotlib.patheffects.withStroke(linewidth=3, foreground=c["page"])]
     ax.text(*project(118., 27.), "Ecliptic", color=c["ecliptic"], fontsize=10, ha="center", path_effects=halo)
     ax.text(*project(35., -38.), "DES", color="#191919", fontsize=13, ha="center")
-    for ra in (120, 60, 0, 300, 240):
+    for ra in () if preview else (120, 60, 0, 300, 240):
         ax.text(*project(float(ra), 1.5), f"{ra}°", color=c["ink"], fontsize=9, ha="center", path_effects=halo)
-    bar = fig.add_axes([.2, .085, .6, .028])
+    bar = fig.add_axes([.1, .1, .8, .035] if preview else [.2, .085, .6, .028])
     fig.colorbar(shown, cax=bar, orientation="horizontal", ticks=ticks)
     bar.set_xticklabels([form.format(t) + ("+" if name == "depth" and t == ticks[-1] else "") for t in ticks])
-    bar.tick_params(length=0, colors=c["ink2"], labelsize=10)
-    bar.set_title(label, color=c["ink"], fontsize=11, pad=5)
+    bar.tick_params(length=0, colors=c["ink2"], labelsize=12 if preview else 10)
+    bar.set_title("Faintest r magnitude searched for TNOs at 45 au" if preview else label, color=c["ink"], fontsize=13 if preview else 11, pad=5)
     for edge in bar.spines.values():
         edge.set_visible(False)
     fig.savefig(file, dpi=200, facecolor=c["page"])
@@ -81,3 +82,4 @@ if __name__ == "__main__":
     for name in PICTURES:
         for theme in THEMES:
             draw(name, theme, Path(sys.argv[1]) / f"{name}-{theme}.png")
+    draw("depth", "dark", Path(sys.argv[1]) / "preview.png", preview=True)

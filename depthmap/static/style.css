@@ -70,19 +70,23 @@ nav button[aria-selected=true]{color:var(--ink);font-weight:600;border-bottom-co
 footer{padding:10px 16px;border-top:1px solid var(--line);font-size:12px;color:var(--ink2)}
 footer p{margin:0}
 .where{color:var(--ink2);margin-bottom:14px}
-.facts{display:grid;grid-template-columns:repeat(3,auto);justify-content:space-between;margin:0 0 4px}
+.facts{display:grid;grid-template-columns:repeat(2,auto);justify-content:start;column-gap:48px;margin:0 0 4px}
 .facts dt{color:var(--ink2);font-size:12px;grid-row:1}
 .facts dd{margin:0;font-size:17px;font-weight:600;grid-row:2}
 .search{padding:12px 0;border-top:1px solid var(--line)}
 .search:first-of-type{border-top:0}
 .search header{all:unset;display:flex;justify-content:space-between;gap:10px;align-items:baseline}
-.on-map{margin:0 -16px;padding-inline:16px}
-.on-map:hover{background:var(--wash)}
+.on-map{margin:0 -16px;padding-inline:16px;cursor:pointer}
+@media (hover:hover){.on-map:hover{background:var(--wash)}}
+.on-map.pinned{background:var(--wash);box-shadow:inset 3px 0 var(--ecliptic)}
 .search h4{margin:0;font-size:14px;font-weight:600}
 .search .limit{font-variant-numeric:tabular-nums;font-weight:600;white-space:nowrap}
 .search p{margin:2px 0 0;font-size:13px;color:var(--ink2)}
-.search button{margin-top:6px;padding:2px 9px;font-size:13px}
-.search button[aria-pressed=true]{border-color:var(--ecliptic);color:var(--ecliptic)}
+#panel-searches{overflow-anchor:none}
+#panel-searches .on-map:not(.pinned)>p,#panel-searches .on-map:not(.pinned) .tag{display:none}
+summary{margin-top:20px;font-weight:650;cursor:pointer}
+summary+p{margin-top:6px}
+.on-map h4 button{padding:0;border:0;background:none;font:inherit;text-align:left}
 .tag{display:inline-block;padding:0 6px;border:1px solid var(--edge);border-radius:4px;font-size:12px;color:var(--ink2);font-weight:400}
 .chart{position:relative;margin:4px 0 6px}
 .chart svg{display:block;width:100%;height:auto;overflow:visible}
@@ -110,5 +114,6 @@ code{font:12.5px/1.5 ui-monospace,Menlo,monospace}
 .message{padding:9px 12px;border:1px solid var(--edge);border-radius:6px;background:var(--page);overflow-wrap:anywhere}
 .message.bad{border-color:#dc3c3d}
 .message.bad::before{content:"Not sent. ";font-weight:600}
-@media (max-width:860px){html,body{height:auto}main{display:block}#sky{height:62vh;min-height:360px}aside{border-left:0;border-top:1px solid var(--line)}[role=tabpanel]{overflow:visible}#goto input{width:150px}#legend{width:210px}#reset{display:none!important}}
+@media (max-width:860px){html,body{height:auto}main{display:block}#sky{height:max(335px,42vh)}aside{border-left:0;border-top:1px solid var(--line)}[role=tabpanel]{overflow:visible}#goto input{width:150px}#legend{left:0;right:0;bottom:0;width:auto;padding:0 12px 8px;background:none;border:0}#legendTitle,#ticks{margin-bottom:2px}#reset{display:none!important}}
+@media (max-width:860px) and (min-height:560px){html{scroll-padding-top:max(345px,43vh)}#sky{position:sticky;top:0;z-index:2;background:var(--page);border-bottom:1px solid var(--line)}aside{border-top:0}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}

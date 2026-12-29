@@ -5,6 +5,16 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>TNO search depth map</title>
 <meta name="description" content="How deep each part of the sky has already been searched for trans-Neptunian objects. For agents: /llms.txt and the MCP server at /mcp.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="TNO search depth map">
+<meta property="og:title" content="Which sky has already been searched for TNOs?">
+<meta property="og:description" content="Who searched each part of the sky for trans-Neptunian objects, and how faint they reached. For people and agents.">
+<meta property="og:url" content="https://tno-depth.web.app/">
+<meta property="og:image" content="https://tno-depth.web.app/pictures/preview.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Map of the whole sky coloured by the faintest r magnitude searched for TNOs at 45 au">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="alternate" type="text/plain" title="Guide for agents" href="/llms.txt">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cellipse cx='8' cy='8' rx='7.5' ry='4.5' fill='%231757ac'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="/style.css">
@@ -17,9 +27,6 @@
       <label><input type="radio" name="view" value="depth" checked><span>Depth</span></label>
       <label><input type="radio" name="view" value="found"><span>Already found</span></label>
     </fieldset>
-    <label class="depth-only">Limit
-      <select id="level"><option value="95">95% of its best (r95)</option><option value="50">Half of its best (r50)</option></select>
-    </label>
     <label class="found-only" hidden>Magnitude r <output id="magText">24.0</output>
       <input id="mag" type="range" min="18" max="28" step="0.2" value="24">
     </label>
@@ -49,11 +56,8 @@
     <section role="tabpanel" id="panel-place" aria-labelledby="tab-place">
       <div id="placeEmpty">
         <h2>Has this field been searched already?</h2>
-        <p>Click the sky to see which surveys covered a place and how faint they reached. Open <b>Searches</b> to highlight individual footprints, including surveys with no measured depth.</p>
-        <p>The colour is the faintest r magnitude at which the deepest search there still finds 95% of what it finds at its best. Switch to <b>Already found</b> to pick a magnitude and see where objects that bright are still hiding.</p>
-        <p>Point at a search in the list to see its area in orange.</p>
-        <p>A search only sees objects that move at certain speeds, so choose the distance you care about.</p>
-        <p>Map cells are half a degree wide, larger than the smallest fields. The list for a place uses the real outlines.</p>
+        <p>Click or tap the sky to see who searched there and how faint they reached.</p>
+        <p>The colour is the faintest r magnitude at which a search there still finds 95% of what it finds at its best. <b>Already found</b> shows what is left at the magnitude you pick.</p>
       </div>
       <div id="placeBody" hidden></div>
     </section>

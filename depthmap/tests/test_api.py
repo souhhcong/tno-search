@@ -222,8 +222,13 @@ def test_reviewed_searches_end_where_they_were_tested(web):
         assert not any(s["r95"] or s["peak"] for s in found)
 
 
+def test_link_preview(web):
+    page = web.get("/").text
+    assert 'property="og:image" content="https://tno-depth.web.app/pictures/preview.png"' in page and "summary_large_image" in page
+
+
 def test_pictures_for_posts(web):
-    for name in ("depth-light", "depth-dark", "found-light", "found-dark"):
+    for name in ("depth-light", "depth-dark", "found-light", "found-dark", "preview"):
         r = web.get(f"/pictures/{name}.png")
         assert r.status_code == 200 and r.headers["content-type"] == "image/png" and "max-age" in r.headers["cache-control"]
     assert web.get("/pictures/../../app/main.py").status_code == 404 and web.get("/pictures/x.png").status_code == 404
