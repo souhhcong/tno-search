@@ -27,7 +27,7 @@
       <label><input type="radio" name="view" value="depth" checked><span>Depth</span></label>
       <label><input type="radio" name="view" value="found"><span>Already found</span></label>
     </fieldset>
-    <label class="found-only" hidden>Magnitude r <output id="magText">24.0</output>
+    <label class="found-only" for="mag" hidden>Magnitude r <output id="magText">24.0</output>
       <input id="mag" type="range" min="18" max="28" step="0.2" value="24">
     </label>
     <label>Object distance
@@ -40,9 +40,10 @@
   <section id="sky" aria-label="Sky map">
     <canvas id="map" tabindex="0" role="img" aria-label="Map of the whole sky. Arrow keys move, plus and minus zoom, Enter reads the depth at the centre."></canvas>
     <canvas id="lines" aria-hidden="true"></canvas>
-    <form id="goto"><label for="place">Go to</label><input id="place" placeholder="RA Dec, e.g. 214.0 -12.5" autocomplete="off" spellcheck="false"><button>Show</button></form>
-    <div id="zoom"><button id="in" aria-label="Zoom in"><svg viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg></button><button id="out" aria-label="Zoom out"><svg viewBox="0 0 16 16"><path d="M3 8h10"/></svg></button><button id="reset">Whole sky</button></div>
+    <form id="goto"><label for="place">Go to</label><input id="place" placeholder="RA Dec: 214.0 -12.5" autocomplete="off" spellcheck="false"><button>Show</button></form>
+    <div id="zoom"><button id="in" aria-label="Zoom in"><svg viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg></button><button id="out" aria-label="Zoom out"><svg viewBox="0 0 16 16"><path d="M3 8h10"/></svg></button><button id="reset" aria-label="Whole sky"><svg viewBox="0 0 16 16"><ellipse cx="8" cy="8" rx="7" ry="4.5"/><path d="M1 8h14"/></svg><span>Whole sky</span></button></div>
     <div id="legend"><div id="legendTitle"></div><div id="ramp"></div><div id="ticks"></div><div id="none"><i></i><span></span></div></div>
+    <div id="shown" hidden><i></i><span id="shownName"></span><button id="unpin" aria-label="Stop showing this search">×</button></div>
     <div id="hover" hidden></div>
     <p id="status" role="status" hidden></p>
   </section>

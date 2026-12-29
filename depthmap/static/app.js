@@ -55,22 +55,27 @@ function centreOf(p) { // RA and Dec of a HEALPix ring pixel
 
 // ---- drawing
 let pending = false;
-const draw = () => { if (!pending) { pending = true; requestAnimationFrame(() => { pending = false; paint(); overlay(); }); } };
+const draw = () => { $("out").disabled = view.zoom <= 1; if (!pending) { pending = true; requestAnimationFrame(() => { pending = false; paint(); overlay(); }); } };
+function outline(out, inside, W, H, thick) { // the colours inside the line stay as in the legend
+  const line = pack(HIGHLIGHT), open = (x, y) => x >= 0 && x < W && y >= 0 && y < H && !inside[y * W + x];
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++)
+    if (inside[y * W + x] && (open(x - thick, y) || open(x + thick, y) || open(x, y - thick) || open(x, y + thick))) out[y * W + x] = line;
+}
 function paint() {
   const {w, h, k} = size(), dpr = Math.min(2, devicePixelRatio || 1), W = Math.round(w * dpr), H = Math.round(h * dpr);
   if (map.width !== W || map.height !== H) { map.width = W; map.height = H; }
-  const g = map.getContext("2d"), img = g.createImageData(W, H), out = new Uint32Array(img.data.buffer), data = state.layer, mark = state.outline?.pixels, K = k * dpr;
-  const lut = new Uint32Array(256), found = mode() === "found";
+  const g = map.getContext("2d"), img = g.createImageData(W, H), out = new Uint32Array(img.data.buffer), data = state.layer, mark = state.outline?.pixels, inside = mark && new Uint8Array(W * H), K = k * dpr;
+  const lut = new Uint32Array(256), found = state.found;
   for (let b = 0; b < 256; b++) lut[b] = b === 0 ? pack(noneColour) : pack(ramp(found ? b / 100 : (17 + (b - 1) / 20 - DEPTH[0]) / (DEPTH[1] - DEPTH[0])));
-  const blend = new Uint32Array(256);
-  for (let b = 0; b < 256; b++) { const c = lut[b]; blend[b] = pack([c & 255, c >> 8 & 255, c >> 16 & 255].map((x, i) => Math.round(x * .35 + HIGHLIGHT[i] * .65))); }
+  const dim = lut.map(c => pack([c & 255, c >> 8 & 255, c >> 16 & 255].map((x, i) => Math.round(x * .45 + theme.page[i] * .55))));   // outside the highlighted search
   if (data) for (let j = 0; j < H; j++) {
     const s = (H / 2 - j - .5) / K + view.y;
     if (Math.abs(s) >= 1) continue;
     const t = Math.asin(s), z = (2 * t + Math.sin(2 * t)) / Math.PI, step = 90 / (K * Math.cos(t)), reach = 180 / step;
     const from = Math.max(0, Math.ceil(W / 2 - reach - .5)), to = Math.min(W - 1, Math.floor(W / 2 + reach - .5));
-    for (let i = from; i <= to; i++) { const p = pixelOf(view.ra - (i + .5 - W / 2) * step, z); out[j * W + i] = mark && mark[p] ? blend[data[p]] : lut[data[p]]; }
+    for (let i = from; i <= to; i++) { const p = pixelOf(view.ra - (i + .5 - W / 2) * step, z); out[j * W + i] = mark && !mark[p] ? dim[data[p]] : lut[data[p]]; if (mark && mark[p]) inside[j * W + i] = 1; }
   }
+  if (mark && data) outline(out, inside, W, H, Math.round(2 * dpr));
   g.putImageData(img, 0, 0);
 }
 function overlay() {
@@ -87,13 +92,13 @@ function overlay() {
     const c = Math.cos(a * RAD), s = Math.sin(a * RAD), v = A.map((x, i) => x * c + B[i] * s); return [Math.atan2(v[1], v[0]) / RAD, Math.asin(v[2]) / RAD]; });
   g.lineWidth = 1.5; g.strokeStyle = theme.ecliptic; path(circle(270, 66.5607)); g.strokeStyle = theme.galaxy; g.setLineDash([6, 5]); path(circle(192.8595, 27.1283)); g.setLineDash([]);
   g.lineJoin = "round"; g.font = "11px system-ui,sans-serif"; g.lineWidth = 3; g.strokeStyle = `rgb(${theme.page})`; g.textAlign = "center"; g.textBaseline = "middle";
-  const label = (text, x, y, c) => { if (x > 16 && x < w - 16 && y > 52 && y < h - 8) { g.strokeText(text, x, y); g.fillStyle = c; g.fillText(text, x, y); } };
+  const label = (text, x, y, c) => { if (x > 16 && x < w - 16 && y > 52 - map.offsetTop && y < h - 8) { g.strokeText(text, x, y); g.fillStyle = c; g.fillText(text, x, y); } };
   const base = Math.max(-85, Math.min(85, Math.round((toSky(w / 2, h / 2) || [0, 0])[1] / gap) * gap));
   const step = gap * Math.ceil(44 / (k * gap / 90));   // labels at least 44 px apart
   for (let ra = 0; ra < 360; ra += step) if (Math.abs(wrap(ra - view.ra)) < 171) label(ra + "°", ...toScreen(ra, base), theme.ink2);
   for (let d = -90 + step; d < 90; d += step) if (d !== base) label((d > 0 ? "+" : "") + d + "°", ...toScreen(view.ra, d), theme.ink2);
   for (const [name, pr, pd, at, c] of [["Ecliptic", 270, 66.5607, 120, theme.ecliptic], ["Milky Way", 192.8595, 27.1283, 60, theme.galaxy]]) {
-    const spots = circle(pr, pd).map(p => toScreen(...p)).filter(p => p[0] > 60 && p[0] < w - 60 && p[1] > 70 && p[1] < h - 30);
+    const spots = circle(pr, pd).map(p => toScreen(...p)).filter(p => p[0] > 60 && p[0] < w - 60 && p[1] > 70 - map.offsetTop && p[1] < h - 30);
     if (spots.length) { const p = spots[Math.floor(spots.length * at / 360)]; label(name, p[0], p[1] - 9, c); }
   }
   if (state.outline?.spots && k / 200 < 5) for (const [r, c] of [[4.5, theme.mark], [3, `rgb(${HIGHLIGHT})`]]) { // a map cell is k / 200 px: mark small fields until their real shape shows
@@ -115,12 +120,14 @@ async function api(path, options) {
 }
 const post = (path, body, key, method = "POST") => api(path, {method, headers: {"Content-Type": "application/json", ...(key && {Authorization: "Bearer " + key})}, body: body && JSON.stringify(body)}).then(r => r.json());
 function say(text) { $("status").textContent = text || ""; $("status").hidden = !text; }
-let turn = 0;
+let turn = 0, slow;
 async function loadMap() {
-  const mine = ++turn, q = new URLSearchParams({layer: mode() === "found" ? "found" : "depth95", au: au(), mag: $("mag").value, unverified: unverified()});
-  map.classList.add("loading");
-  try { const b = new Uint8Array(await (await api("/api/v1/map?" + q)).arrayBuffer()); if (mine !== turn) return; state.layer = b; say(""); } catch (e) { if (mine === turn) say(e.message); }
-  if (mine === turn) { map.classList.remove("loading"); legend(); draw(); }
+  const mine = ++turn, found = mode() === "found", q = new URLSearchParams({layer: found ? "found" : "depth95", au: au(), mag: $("mag").value, unverified: unverified()});
+  legend(); map.classList.add("loading"); $("hover").hidden = true;
+  clearTimeout(slow); slow = setTimeout(() => say("Loading the map…"), 300);
+  try { const b = new Uint8Array(await (await api("/api/v1/map?" + q)).arrayBuffer()); if (mine !== turn) return; state.layer = b; state.found = found; say(""); }
+  catch (e) { if (mine !== turn) return; state.layer = null; say(e.message); }   // no map is better than one that contradicts the controls
+  clearTimeout(slow); map.classList.remove("loading"); draw();
 }
 function legend() {
   const found = mode() === "found";
@@ -148,11 +155,14 @@ function hoverSearch(id) {
   if (!id || areas.has(id)) highlight(); else rest = setTimeout(highlight, 80);   // no request for rows the pointer only passes over
 }
 const touch = matchMedia("(hover:none)");
+function setPinned(id, name) {
+  state.pinned = id; if (!id || touch.matches) state.hovered = null;
+  $("shown").hidden = !id; $("shownName").textContent = name || "";
+  document.querySelectorAll(".on-map").forEach(r => r.mark()); highlight();
+}
 function pin(id, row) {
   const top = row.getBoundingClientRect().top;
-  state.pinned = state.pinned === id ? null : id;
-  if (!state.pinned || touch.matches) state.hovered = null;
-  say(""); document.querySelectorAll(".on-map").forEach(r => r.mark()); highlight();
+  setPinned(state.pinned === id ? null : id, row.querySelector("h4 button").textContent);
   const shift = row.getBoundingClientRect().top - top;   // details closing above must not move the row away from the finger
   row.closest("[role=tabpanel]").scrollTop += shift; scrollBy(0, row.getBoundingClientRect().top - top);
 }
@@ -202,9 +212,11 @@ function toPanel() { // on phones the map stays at the top while the page scroll
 }
 let asked = 0;
 async function showPlace(ra, dec, open = true) {
-  state.place = {ra, dec}; draw(); remember();
-  if (open) { tab("place"); toPanel(); }
-  const mine = ++asked, body = $("placeBody");
+  state.place = {ra, dec}; draw(); remember(); showCoordinates();
+  if (open) { tab("place"); $("panel-place").scrollTop = 0; toPanel(); }
+  const mine = ++asked, body = $("placeBody"), where = el("p", `RA ${deg(ra)}°, Dec ${deg(dec)}° · objects at ${au()} au`, "where");
+  $("placeEmpty").hidden = true; body.hidden = false; body.style.minHeight = body.offsetHeight + "px";   // keeps the page from jumping while it loads
+  body.replaceChildren(el("h2", "Looking up this place…"), where);
   try {
     const d = await (await api(`/api/v1/depth?ra=${ra.toFixed(5)}&dec=${dec.toFixed(5)}&au=${au()}&unverified=${unverified()}`)).json();
     if (mine !== asked) return;
@@ -217,24 +229,32 @@ async function showPlace(ra, dec, open = true) {
       : d.r95 ? "Search depth measured, discovery rate unknown"
       : coverage.length ? "Survey coverage with no depth estimate"
       : d.searches.length ? "Only unverified searches here" : `No mapped depth at ${d.au} au`;
-    body.replaceChildren(el("h2", headline),
-      el("p", `RA ${deg(ra)}°, Dec ${deg(dec)}° · objects at ${d.au} au`, "where"), facts, el("h3", "Share of objects already found"), chart(d.found), el("p", "By r magnitude. Objects here move about " + d.drift_deg_per_year.toFixed(d.drift_deg_per_year < 1 ? 2 : 1) + "° a year, so older searches saw different ones.", "where"));
+    body.replaceChildren(el("h2", headline), where);
+    if (d.r95 || d.r50) body.append(facts);
+    if (d.found.some(f => f[1] >= .005)) body.append(el("h3", "Share of objects already found"), chart(d.found), el("p", "By r magnitude. Objects here move about " + d.drift_deg_per_year.toFixed(d.drift_deg_per_year < 1 ? 2 : 1) + "° a year, so older searches saw different ones.", "where"));
     if (d.planned.length) { body.append(el("h3", "Being searched now")); d.planned.forEach(s => body.append(searchRow(s, "Planned"))); }
-    if (d.searches.length) body.append(el("h3", "Searches at this distance"));
+    const left = unverified() ? [] : d.searches.filter(s => s.trust === "unverified"), listed = d.searches.filter(s => !left.includes(s));
+    if (listed.length) body.append(el("h3", "Searches at this distance"));
     if (!d.searches.length && !coverage.length) body.append(el("p", "Other surveys may have covered this place. See the unmapped surveys in Searches."));
-    d.searches.forEach(s => {
+    listed.forEach(s => {
       const r = searchRow(s, "r " + s.r95.toFixed(1));
       const role = s.depth_only && s.sets_depth ? "Depth only. Excluded from Already found."
         : s.counted ? (s.sets_depth ? "" : "Peak too low to set the depth.") : "Excluded from both estimates.";
       r.children[1].before(el("p", `Peak recovery ${Math.round(s.peak * 100)}%. Half of peak at r ${s.r50_lower_bound ? "≥ " : ""}${s.r50.toFixed(1)}. ${role}`));
       body.append(highlightable(r, s.id));
     });
+    if (left.length) body.append(el("p", `${left.length === 1 ? "One SkyDex search also covers" : left.length + " SkyDex searches also cover"} this place. Tick “Include SkyDex surveys” to see and count ${left.length === 1 ? "it" : "them"}.`, "where"));
     if (coverage.length) {
       body.append(el("h3", "Other survey footprints"), el("p", "Approximate sky coverage across all distances. These outlines do not change the estimates."));
       coverage.forEach(s => body.append(highlightable(searchRow(s, "Coverage only"), s.id)));
     }
-  } catch (e) { if (mine !== asked) return; body.replaceChildren(el("p", e.message, "message")); }
-  $("placeEmpty").hidden = true; body.hidden = false;
+  } catch (e) { if (mine !== asked) return; body.replaceChildren(where, el("p", e.message, "message")); }
+  body.style.minHeight = "";
+}
+function showCoordinates() { // the search box follows the chosen place, but keeps what was typed for it
+  const box = $("place"), typed = parsePlace(box.value), {ra, dec} = state.place;
+  if (!typed || Math.abs(typed[0] - ra) > .001 || Math.abs(typed[1] - dec) > .001) box.value = `${deg(ra)} ${deg(dec)}`;
+  if (box.ariaInvalid) { box.ariaInvalid = null; say(""); }
 }
 
 // ---- searches panel
@@ -317,7 +337,7 @@ function openTest(d, t) {
 // ---- tabs, controls, map gestures
 const TABS = ["place", "searches", "agents"];
 function tab(name) { for (const t of TABS) { const on = t === name; $("tab-" + t).setAttribute("aria-selected", on); $("tab-" + t).tabIndex = on ? 0 : -1; $("panel-" + t).hidden = !on; } if (name === "agents" && !$("contribute").childElementCount) reportPanel(); }
-TABS.forEach((t, i) => { $("tab-" + t).onclick = () => tab(t); $("tab-" + t).onkeydown = e => { const s = {ArrowRight: 1, ArrowLeft: -1}[e.key]; if (s) { const n = TABS[(i + s + TABS.length) % TABS.length]; tab(n); $("tab-" + n).focus(); } }; });
+TABS.forEach((t, i) => { $("tab-" + t).onclick = () => { tab(t); toPanel(); }; $("tab-" + t).onkeydown = e => { const s = {ArrowRight: 1, ArrowLeft: -1}[e.key]; if (s) { const n = TABS[(i + s + TABS.length) % TABS.length]; tab(n); $("tab-" + n).focus(); } }; });
 function remember() { const q = new URLSearchParams({view: mode(), au: au()}); if (unverified()) q.set("unverified", 1); if (mode() === "found") q.set("mag", $("mag").value); if (state.place) { q.set("ra", state.place.ra.toFixed(3)); q.set("dec", state.place.dec.toFixed(3)); } history.replaceState(null, "", "#" + q); }
 function changed() { const found = mode() === "found"; document.querySelectorAll(".found-only").forEach(e => e.hidden = !found); $("magText").textContent = (+$("mag").value).toFixed(1); remember(); loadMap(); listSearches(); if (state.place) showPlace(state.place.ra, state.place.dec, false); }
 $("controls").addEventListener("submit", e => e.preventDefault());
@@ -346,18 +366,19 @@ map.addEventListener("wheel", e => { e.preventDefault(); zoomBy(Math.exp(-e.delt
 map.addEventListener("keydown", e => { const k = size().k, s = 40 / k, move = {ArrowLeft: [1, 0], ArrowRight: [-1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1]}[e.key];
   if (move) { view.ra = (view.ra + move[0] * s * 90 + 360) % 360; if (view.zoom > 1) view.y = Math.max(-1, Math.min(1, view.y + move[1] * s)); draw(); } else if (e.key === "+" || e.key === "=") zoomBy(1.5); else if (e.key === "-") zoomBy(1 / 1.5); else if (e.key === "Enter") { const {w, h} = size(), p = toSky(w / 2, h / 2); if (p) showPlace(...p); } else return; e.preventDefault(); });
 function hover(e) {
-  const p = toSky(e.offsetX, e.offsetY), b = $("hover"); if (!p || !state.layer) return b.hidden = true;
+  const p = toSky(e.offsetX, e.offsetY), b = $("hover"); if (!p || !state.layer || map.classList.contains("loading")) return b.hidden = true;
   const v = state.layer[pixelOf(p[0], Math.sin(p[1] * RAD))]; b.hidden = false;
-  b.replaceChildren(el("b", mode() === "found" ? `${v}% found` : v ? `r ${v === 255 ? "≥ " : ""}${(17 + (v - 1) / 20).toFixed(1)}` : "No depth estimate"), el("span", `RA ${deg(p[0], 1)}°, Dec ${deg(p[1], 1)}°`));
-  const {w, h} = size(); b.style.left = Math.min(e.offsetX + 14, w - b.offsetWidth - 6) + "px"; b.style.top = Math.min(e.offsetY + 14, h - b.offsetHeight - 6) + "px";
+  b.replaceChildren(el("b", state.found ? `${v}% found` : v ? `r ${v === 255 ? "≥ " : ""}${(17 + (v - 1) / 20).toFixed(1)}` : "No depth estimate"), el("span", `RA ${deg(p[0], 1)}°, Dec ${deg(p[1], 1)}°`));
+  const {w, h} = size(); b.style.left = Math.min(e.offsetX + 14, w - b.offsetWidth - 6) + "px"; b.style.top = map.offsetTop + Math.min(e.offsetY + 14, h - b.offsetHeight - 6) + "px";
 }
+$("unpin").onclick = () => { setPinned(null); map.focus({preventScroll: true}); };
 $("in").onclick = () => zoomBy(1.6); $("out").onclick = () => zoomBy(1 / 1.6); $("reset").onclick = () => { view.zoom = 1; view.y = 0; draw(); };
 function parsePlace(text) {
   const parts = text.trim().split(/[\s,]+/), six = (a, s) => { const n = a.map(Number); if (n.some(isNaN)) return NaN; return (a[0].startsWith("-") ? -1 : 1) * (Math.abs(n[0]) + (n[1] || 0) / 60 + (n[2] || 0) / 3600) * s; };
   let ra, dec; if (parts.length === 2) [ra, dec] = parts.map((p, i) => p.includes(":") ? six(p.split(":"), i ? 1 : 15) : +p); else if (parts.length === 6) { ra = six(parts.slice(0, 3), 15); dec = six(parts.slice(3), 1); }
   return ra >= 0 && ra <= 360 && Math.abs(dec) <= 90 ? [ra, dec] : null;
 }
-$("goto").onsubmit = e => { e.preventDefault(); const p = parsePlace($("place").value); if (!p) return say("Type RA and Dec in degrees (214.0 -12.5) or as 14:16:00 -12:30:00."); say(""); view.zoom = Math.max(view.zoom, 6); view.ra = p[0]; view.y = Math.sin(thetaOf(p[1])); showPlace(...p); };
+$("goto").onsubmit = e => { e.preventDefault(); const p = parsePlace($("place").value); if (!p) { $("place").ariaInvalid = "true"; return say("Type RA and Dec in degrees (214.0 -12.5) or as 14:16:00 -12:30:00."); } say(""); view.zoom = Math.max(view.zoom, 6); view.ra = p[0]; view.y = Math.sin(thetaOf(p[1])); showPlace(...p); };
 document.querySelector("aside").addEventListener("click", async e => { const b = e.target.closest(".copy button"); if (!b) return; try { await navigator.clipboard.writeText(b.previousElementSibling.textContent); b.textContent = "Copied"; } catch { getSelection().selectAllChildren(b.previousElementSibling); b.textContent = "Selected"; } setTimeout(() => b.textContent = "Copy", 1500); });
 
 // ---- start
