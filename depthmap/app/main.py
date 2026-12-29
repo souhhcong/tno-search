@@ -274,6 +274,7 @@ def guide():
 
 
 FILES = {"": "index.html", "app.js": "app.js", "style.css": "style.css"}
+PICTURES = {p.name for p in (STATIC / "pictures").glob("*.png")}      # for posts elsewhere, made by build/sky_pictures.py
 
 
 @app.get("/", include_in_schema=False)
@@ -282,6 +283,13 @@ def page(name: str = ""):
     if name not in FILES:
         raise Problem(404, "No such page. The API is described at /llms.txt and /openapi.json.")
     return FileResponse(STATIC / FILES[name], headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/pictures/{name}", include_in_schema=False)
+def picture(name: str):
+    if name not in PICTURES:
+        raise Problem(404, "No such picture.")
+    return FileResponse(STATIC / "pictures" / name, headers={"Cache-Control": "public, max-age=86400"})
 
 
 app.mount("/", mcp_app)

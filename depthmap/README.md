@@ -26,6 +26,7 @@ Reports are kept in `depthmap-store.json`, or in Firestore when `FIRESTORE_PROJE
 | `app/store.py` | Firestore or a file |
 | `build/skydex.py` | The original eight unverified searches from SkyDex, and posts added later |
 | `build/find_skydex.py` | Lists SkyDex posts that searched some sky, for a person to review and add |
+| `build/sky_pictures.py` | Draws the pictures in `static/pictures` from the live map |
 | `build/fields.py` | Additional published and community fields, discovery curves, footprint metadata and the SkyDex searches added after review |
 | `build/spacewatch.py`, `build/coverage.py` | Convert the Spacewatch table and survey figures to field rectangles and approximate sky masks |
 | `build/build_surveys.py` | Makes `data/` from the survey papers; see [`build/SOURCES.md`](build/SOURCES.md) |

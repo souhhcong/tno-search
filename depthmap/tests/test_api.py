@@ -222,6 +222,13 @@ def test_reviewed_searches_end_where_they_were_tested(web):
         assert not any(s["r95"] or s["peak"] for s in found)
 
 
+def test_pictures_for_posts(web):
+    for name in ("depth-light", "depth-dark", "found-light", "found-dark"):
+        r = web.get(f"/pictures/{name}.png")
+        assert r.status_code == 200 and r.headers["content-type"] == "image/png" and "max-age" in r.headers["cache-control"]
+    assert web.get("/pictures/../../app/main.py").status_code == 404 and web.get("/pictures/x.png").status_code == 404
+
+
 def test_coverage_overlays(web):
     inventory = web.get("/api/v1/surveys").json()
     coverage = {s["id"] for s in inventory["coverage_only"]}
