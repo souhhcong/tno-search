@@ -25,5 +25,5 @@ def test_read_only(tmp_path):
     a = json.loads(out.stdout)
     assert all(s in (403, 404) for s in a["writes"]) and a["writes"][:2] == [403, 403] and a["reads"] == [200] * 5
     assert sorted(a["tools"]) == ["check_region", "depth_at", "find_gaps", "list_searches"]
-    assert "## Contribute" in a["guide"] and "SkyDex post" in a["guide"] and "status\": \"planned" not in a["guide"] and "Blind test" not in a["guide"] and "/register" not in a["guide"] and "Whole-sky map" in a["guide"]
+    assert "## Contribute" in a["guide"] and "SkyDex post" in a["guide"] and "status\": \"planned" not in a["guide"] and "Blind test" not in a["guide"] and "/register" not in a["guide"] and "Whole-sky map" in a["guide"] and "## Licence and mistakes" in a["guide"]
     assert "/api/v1/register" not in a["paths"] and not store.exists()

@@ -80,3 +80,9 @@ Synthetic data for a random place in your region hides 40 bodies in your distanc
 
 240 requests a minute, 20 reports an hour. Errors are JSON: `{"error": "what to change"}`.
 For other known searches without usable outlines, see `not_on_the_map` in `GET /api/v1/surveys`.
+
+## Licence and mistakes
+
+Survey data: EUPL 1.2. Searches from SkyDex (ids starting with `sd-`): CC BY 4.0, by the author in `ref`. Code: MIT.
+Cite the survey papers in `ref` and `url`, not this map. Sources and changes: https://github.com/souhhcong/tno-search/blob/tno-depth-map/depthmap/build/SOURCES.md
+Report a mistake: https://github.com/souhhcong/tno-search/issues

@@ -15,7 +15,9 @@ Both are made by `build/build_surveys.py` from the sources below. Each survey's 
 ## Licence
 
 SurveyCharacterizations is published under the European Union Public Licence (EUPL) v1.2, which also covers works
-derived from it. The two files in `data/` are such works: they may be copied and changed under the same licence.
+derived from it. `data/surveys.json.gz` and `data/surveys.npz` are such works: they may be copied and changed under the
+same licence, whose text is in [`data/LICENCE.txt`](../data/LICENCE.txt).
+The Planet Nine reference population is CC0. The code is under the MIT licence of this repository.
 SkyDex posts are under CC BY 4.0; each author is named in `ref` and each post linked in `url`.
 Changes made: outlines converted to ICRS polygons, circles and pixels; efficiencies resampled in r at five distances.
 Please cite the survey papers, not this map, when you use a survey's numbers.
