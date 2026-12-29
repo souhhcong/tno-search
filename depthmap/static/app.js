@@ -240,11 +240,8 @@ async function showPlace(ra, dec, open = true) {
 // ---- searches panel
 async function loadSearches() {
   const [a, b] = await Promise.all([api("/api/v1/surveys").then(r => r.json()), api("/api/v1/reports").then(r => r.json())]);
-  const first = !state.surveys; state.surveys = a; state.reports = b; if (!a.reports_open) readOnly(); listSearches();
-  if (first && $("panel-report").childElementCount) reportPanel();
-}
-function readOnly() {
-  document.querySelectorAll(".writing").forEach(e => e.hidden = true);
+  const first = !state.surveys; state.surveys = a; state.reports = b; listSearches();
+  if (first && $("contribute").childElementCount) reportPanel();
 }
 function listSearches() {
   const p = $("panel-searches"), a = state.surveys, key = String(au());
@@ -270,7 +267,7 @@ const KEY = "depthmap-key", keyOf = () => { try { return localStorage.getItem(KE
 function field(label, name, attrs = {}, hint) { const l = el("label", label), i = document.createElement(attrs.tag || "input"); delete attrs.tag; i.name = name; for (const k in attrs) i.setAttribute(k, attrs[k]); l.append(i); if (hint) l.append(el("small", hint)); return l; }
 function group(cls, ...items) { const d = el("div", null, "pair " + cls); d.append(...items); return d; }
 function reportPanel(note) {
-  const p = $("panel-report"); p.replaceChildren($("skydex").content.cloneNode(true));
+  const p = $("contribute"); p.replaceChildren($("skydex").content.cloneNode(true));
   if (!state.surveys?.reports_open) return;
   p.append(el("h2", "Or report it here"), el("p", "Reports show at once, and count on the map after a blind test."));
   if (note) p.append(note);
@@ -295,7 +292,7 @@ function reportPanel(note) {
   f.onsubmit = async e => { e.preventDefault(); go.disabled = true; try {
       let regions; try { regions = f.regions.value.trim() ? JSON.parse(f.regions.value) : [{type: "circle", ra: +f.ra.value, dec: +f.dec.value, radius: +f.radius.value}]; } catch { throw new Error("The regions are not valid JSON. Check the brackets and commas."); }
       const a = await post("/api/v1/reports", {name: f.elements.name.value, status: f.status.value, regions, depth: {band: f.band.value, m95: +f.m95.value, m50: +f.m50.value, peak: +f.peak.value}, au: [+f.near.value, +f.far.value], years: [+f.y0.value, +f.y1.value], method: f.method.value, evidence_url: f.evidence_url.value || null}, keyOf());
-      await loadSearches(); draw(); const m = el("div", null, "message"); m.append(el("p", `Reported as ${a.id}: ${a.area_deg2} deg² to r ${a.r95}.`)); if (a.status === "done") m.append(testBox(a.id)); reportPanel(m); p.scrollTop = 0;
+      await loadSearches(); draw(); const m = el("div", null, "message"); m.append(el("p", `Reported as ${a.id}: ${a.area_deg2} deg² to r ${a.r95}.`)); if (a.status === "done") m.append(testBox(a.id)); reportPanel(m); p.scrollIntoView();
     } catch (x) { go.disabled = false; fail(f, x); } };
   const forget = el("button", "Use another key"); forget.onclick = () => { const k = prompt("Paste your key, or leave empty to get a new one."); if (k === null) return; try { k ? localStorage.setItem(KEY, k.trim()) : localStorage.removeItem(KEY); } catch {} reportPanel(); };
   p.append(f, el("h3", "Take a blind test"));
@@ -318,8 +315,8 @@ function openTest(d, t) {
 }
 
 // ---- tabs, controls, map gestures
-const TABS = ["place", "searches", "agents", "report"];
-function tab(name) { for (const t of TABS) { const on = t === name; $("tab-" + t).setAttribute("aria-selected", on); $("tab-" + t).tabIndex = on ? 0 : -1; $("panel-" + t).hidden = !on; } if (name === "report" && !$("panel-report").childElementCount) reportPanel(); }
+const TABS = ["place", "searches", "agents"];
+function tab(name) { for (const t of TABS) { const on = t === name; $("tab-" + t).setAttribute("aria-selected", on); $("tab-" + t).tabIndex = on ? 0 : -1; $("panel-" + t).hidden = !on; } if (name === "agents" && !$("contribute").childElementCount) reportPanel(); }
 TABS.forEach((t, i) => { $("tab-" + t).onclick = () => tab(t); $("tab-" + t).onkeydown = e => { const s = {ArrowRight: 1, ArrowLeft: -1}[e.key]; if (s) { const n = TABS[(i + s + TABS.length) % TABS.length]; tab(n); $("tab-" + n).focus(); } }; });
 function remember() { const q = new URLSearchParams({view: mode(), au: au()}); if (unverified()) q.set("unverified", 1); if (mode() === "found") q.set("mag", $("mag").value); if (state.place) { q.set("ra", state.place.ra.toFixed(3)); q.set("dec", state.place.dec.toFixed(3)); } history.replaceState(null, "", "#" + q); }
 function changed() { const found = mode() === "found"; document.querySelectorAll(".found-only").forEach(e => e.hidden = !found); $("magText").textContent = (+$("mag").value).toFixed(1); remember(); loadMap(); listSearches(); if (state.place) showPlace(state.place.ra, state.place.dec, false); }
@@ -364,8 +361,8 @@ $("goto").onsubmit = e => { e.preventDefault(); const p = parsePlace($("place").
 document.querySelector("aside").addEventListener("click", async e => { const b = e.target.closest(".copy button"); if (!b) return; try { await navigator.clipboard.writeText(b.previousElementSibling.textContent); b.textContent = "Copied"; } catch { getSelection().selectAllChildren(b.previousElementSibling); b.textContent = "Selected"; } setTimeout(() => b.textContent = "Copy", 1500); });
 
 // ---- start
-const base = location.origin; $("mcpUrl").textContent = base + "/mcp"; $("mcpClaude").textContent = `claude mcp add --transport http tno-depth ${base}/mcp`;
-$("anyAgent").textContent = `Before you search any field for TNOs, read ${base}/llms.txt, check that the field is still open, and if you post your results on SkyDex, say there what you searched.`;
+$("checkLine").textContent = `Before you search any field for TNOs, read ${location.origin}/llms.txt and check that the field is still open.`;
+$("skydex").content.getElementById("contributeLine").textContent = `Read "Contribute" in ${location.origin}/llms.txt and say in my SkyDex post what I searched, in that format.`;
 function readLink() {
   const q = new URLSearchParams(location.hash.slice(1)), pick = (id, v) => { if (v && [...$(id).options].some(o => o.value === v)) $(id).value = v; };
   if (["depth", "found"].includes(q.get("view"))) document.querySelector(`[value=${q.get("view")}]`).checked = true;

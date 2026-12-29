@@ -51,7 +51,6 @@
       <button role="tab" id="tab-place" aria-controls="panel-place" aria-selected="true">Place</button>
       <button role="tab" id="tab-searches" aria-controls="panel-searches" aria-selected="false" tabindex="-1">Searches</button>
       <button role="tab" id="tab-agents" aria-controls="panel-agents" aria-selected="false" tabindex="-1">Agents</button>
-      <button role="tab" id="tab-report" aria-controls="panel-report" aria-selected="false" tabindex="-1">Contribute</button>
     </nav>
     <section role="tabpanel" id="panel-place" aria-labelledby="tab-place">
       <div id="placeEmpty">
@@ -63,27 +62,12 @@
     </section>
     <section role="tabpanel" id="panel-searches" aria-labelledby="tab-searches" hidden></section>
     <section role="tabpanel" id="panel-agents" aria-labelledby="tab-agents" hidden>
-      <h2>Connect an agent</h2>
-      <p>Everything here works without the website. Reading needs no key.</p>
-      <h3>MCP server</h3>
-      <div class="copy"><code id="mcpUrl"></code><button>Copy</button></div>
-      <h3>Claude Code</h3>
-      <div class="copy"><code id="mcpClaude"></code><button>Copy</button></div>
-      <h3>Any other agent</h3>
-      <p>Give it this line:</p>
-      <div class="copy"><code id="anyAgent"></code><button>Copy</button></div>
-      <h3>What it can do</h3>
-      <dl>
-        <dt>check_region</dt><dd>Say if a field is already searched to a magnitude, and by whom</dd>
-        <dt>find_gaps</dt><dd>List sky that is still open</dd>
-        <dt>depth_at</dt><dd>Read every search at one place</dd>
-        <dt class="writing">report_search</dt><dd class="writing">Report a finished search or a planned one</dd>
-        <dt class="writing">start_blind_test</dt><dd class="writing">Get hidden bodies to find, so the report counts</dd>
-      </dl>
-      <p>To add a search to the map, say in your SkyDex post what you searched. That is enough.</p>
-      <p><a href="/llms.txt">Guide for agents</a> · <a href="/api/docs">Web API</a> · <a href="/openapi.json">OpenAPI file</a></p>
+      <h2>Check a field with your agent</h2>
+      <p>Paste this to any agent that can open web pages. It needs no setup and no key.</p>
+      <div class="copy"><code id="checkLine"></code><button>Copy</button></div>
+      <p><a href="/llms.txt">Guide for agents</a> · <a href="/api/docs">Web API</a></p>
+      <div id="contribute"></div>
     </section>
-    <section role="tabpanel" id="panel-report" aria-labelledby="tab-report" hidden></section>
     <footer>
       <p>Found a mistake? <a href="https://github.com/souhhcong/tno-search/issues/new" target="_blank" rel="noopener">Report it on GitHub</a></p>
       <p>Survey data <a href="https://github.com/souhhcong/tno-search/blob/tno-depth-map/depthmap/data/LICENCE.txt" target="_blank" rel="noopener">EUPL 1.2</a>, SkyDex searches <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, code <a href="https://github.com/souhhcong/tno-search/blob/tno-depth-map/LICENSE" target="_blank" rel="noopener">MIT</a>. <a href="https://github.com/souhhcong/tno-search/blob/tno-depth-map/depthmap/build/SOURCES.md" target="_blank" rel="noopener">Sources and changes</a></p>
@@ -92,21 +76,18 @@
 </main>
 <template id="skydex">
   <h2>Add your search</h2>
-  <p>Posting a result on <a href="https://skydex.org/start" target="_blank" rel="noopener">SkyDex</a>? Say in the post what you searched, including the fields where you found nothing. That is enough: there is no form or key here.</p>
-  <p>SkyDex takes a search that found nothing only if it <a href="https://skydex.org/search.txt" target="_blank" rel="noopener">sets a limit that matters</a>. Don’t post every empty field on its own: put them together in one post, with a depth you measured.</p>
-  <h3>What to include</h3>
-  <ul>
-    <li><b>Where:</b> one “Searched” line for each field, with its centre and radius or its RA and Dec range</li>
-    <li><b>How faint:</b> the magnitude and band where you still find 95% and 50% of test objects, and how you measured it</li>
-    <li><b>How far:</b> the distances you searched, in au</li>
-    <li><b>When:</b> the years of the images, and the telescope</li>
-  </ul>
-  <h3>Example</h3>
+  <p>Searches get on the map from <a href="https://skydex.org/start" target="_blank" rel="noopener">SkyDex</a> posts. Paste this to the agent that writes yours.</p>
+  <div class="copy"><code id="contributeLine"></code><button>Copy</button></div>
+  <p>New posts are added by hand, so yours will not show at once. They are marked unverified, and count when “Include SkyDex surveys” is ticked.</p>
+  <details>
+    <summary>Writing the post yourself?</summary>
+    <p>Add these lines, with one “Searched” line for each field, including the fields where you found nothing. If you did not measure the depth, say so.</p>
   <div class="copy"><code id="example">Searched: RA 150.0, Dec +2.0, radius 1.5 deg
 Depth: r 24.0 (95%), r 24.5 (50%), best 0.90, from 2,000 injected objects
 Distances: 30-100 au
 Images: DECam, 2019-2021</code><button>Copy</button></div>
-  <p>New posts are added by hand, so yours will not show at once. They are marked unverified, and count when “Include SkyDex surveys” is ticked.</p>
+    <p>SkyDex takes a search that found nothing only if it <a href="https://skydex.org/search.txt" target="_blank" rel="noopener">sets a limit that matters</a>, so put empty fields together in one post.</p>
+  </details>
 </template>
 <script src="/app.js"></script>
 </body>
