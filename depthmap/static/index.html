@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TNO search depth map</title>
+<meta name="description" content="How deep each part of the sky has already been searched for trans-Neptunian objects. For agents: /llms.txt and the MCP server at /mcp.">
+<link rel="alternate" type="text/plain" title="Guide for agents" href="/llms.txt">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cellipse cx='8' cy='8' rx='7.5' ry='4.5' fill='%231757ac'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header>
+  <h1>TNO search depth map</h1>
+  <form id="controls">
+    <fieldset class="switch"><legend>Show</legend>
+      <label><input type="radio" name="view" value="depth" checked><span>Depth</span></label>
+      <label><input type="radio" name="view" value="found"><span>Already found</span></label>
+    </fieldset>
+    <label class="depth-only">Limit
+      <select id="level"><option value="95">95% of its best (r95)</option><option value="50">Half of its best (r50)</option></select>
+    </label>
+    <label class="found-only" hidden>Magnitude r <output id="magText">24.0</output>
+      <input id="mag" type="range" min="18" max="28" step="0.2" value="24">
+    </label>
+    <label>Object distance
+      <select id="au"><option value="45">45 au, Kuiper belt</option><option value="80">80 au</option><option value="150">150 au</option><option value="300">300 au</option><option value="600">600 au, Planet Nine</option></select>
+    </label>
+    <label class="check"><input id="unverified" type="checkbox"> Include unverified surveys</label>
+  </form>
+</header>
+<main>
+  <section id="sky" aria-label="Sky map">
+    <canvas id="map" tabindex="0" role="img" aria-label="Map of the whole sky. Arrow keys move, plus and minus zoom, Enter reads the depth at the centre."></canvas>
+    <canvas id="lines" aria-hidden="true"></canvas>
+    <form id="goto"><label for="place">Go to</label><input id="place" placeholder="RA Dec, e.g. 214.0 -12.5" autocomplete="off" spellcheck="false"><button>Show</button></form>
+    <div id="zoom"><button id="in" aria-label="Zoom in"><svg viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg></button><button id="out" aria-label="Zoom out"><svg viewBox="0 0 16 16"><path d="M3 8h10"/></svg></button><button id="reset">Whole sky</button></div>
+    <div id="legend"><div id="legendTitle"></div><div id="ramp"></div><div id="ticks"></div><div id="none"><i></i><span>Not searched at this distance</span></div></div>
+    <div id="hover" hidden></div>
+    <p id="status" role="status" hidden></p>
+  </section>
+  <aside>
+    <nav role="tablist" aria-label="Details">
+      <button role="tab" id="tab-place" aria-controls="panel-place" aria-selected="true">Place</button>
+      <button role="tab" id="tab-searches" aria-controls="panel-searches" aria-selected="false" tabindex="-1">Searches</button>
+      <button role="tab" id="tab-agents" aria-controls="panel-agents" aria-selected="false" tabindex="-1">Agents</button>
+      <button role="tab" class="writing" id="tab-report" aria-controls="panel-report" aria-selected="false" tabindex="-1">Report</button>
+    </nav>
+    <section role="tabpanel" id="panel-place" aria-labelledby="tab-place">
+      <div id="placeEmpty">
+        <h2>Has this field been searched already?</h2>
+        <p>Click the sky to see every search that covered a place, how faint it reached, and what is left to find.</p>
+        <p>The colour is the faintest r magnitude at which the deepest search there still finds 95% of what it finds at its best. Switch to <b>Already found</b> to pick a magnitude and see where objects that bright are still hiding.</p>
+        <p>A search only sees objects that move at certain speeds, so choose the distance you care about.</p>
+        <p>Map cells are half a degree wide, larger than the smallest fields. The list for a place uses the real outlines.</p>
+      </div>
+      <div id="placeBody" hidden></div>
+    </section>
+    <section role="tabpanel" id="panel-searches" aria-labelledby="tab-searches" hidden></section>
+    <section role="tabpanel" id="panel-agents" aria-labelledby="tab-agents" hidden>
+      <h2>Connect an agent</h2>
+      <p>Everything here works without the website. Reading needs no key.</p>
+      <h3>MCP server</h3>
+      <div class="copy"><code id="mcpUrl"></code><button>Copy</button></div>
+      <h3>Claude Code</h3>
+      <div class="copy"><code id="mcpClaude"></code><button>Copy</button></div>
+      <h3>Any other agent</h3>
+      <p>Give it this line:</p>
+      <div class="copy"><code id="anyAgent"></code><button>Copy</button></div>
+      <h3>What it can do</h3>
+      <dl>
+        <dt>check_region</dt><dd>Say if a field is already searched to a magnitude, and by whom</dd>
+        <dt>find_gaps</dt><dd>List sky that is still open</dd>
+        <dt>depth_at</dt><dd>Read every search at one place</dd>
+        <dt class="writing">report_search</dt><dd class="writing">Report a finished search or a planned one</dd>
+        <dt class="writing">start_blind_test</dt><dd class="writing">Get hidden bodies to find, so the report counts</dd>
+      </dl>
+      <p id="closed" hidden>Reports are closed for now. This site is read-only.</p>
+      <p><a href="/llms.txt">Guide for agents</a> · <a href="/api/docs">Web API</a> · <a href="/openapi.json">OpenAPI file</a></p>
+    </section>
+    <section role="tabpanel" id="panel-report" aria-labelledby="tab-report" hidden></section>
+  </aside>
+</main>
+<script src="/app.js"></script>
+</body>
+</html>

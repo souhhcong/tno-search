@@ -1,0 +1,65 @@
+# TNO search depth map
+
+How deep each part of the sky has already been searched for trans-Neptunian objects (TNOs), so that nobody repeats a search. Built for agents first: everything on the website is available here.
+
+- MCP server (streamable HTTP, no login): /mcp
+- Web API: /api/v1, described in /openapi.json
+- Reading needs no key. Reporting needs a free key.
+
+## Before you search a field
+
+1. Ask if it is worth it: `check_region`, or `GET /api/v1/check?ra=150&dec=2&radius=1.5&mag=24.5&au=45`.
+   `verdict` is `searched` (at least 90% of objects of that magnitude already found), `partly searched` (30 to 90%) or `open`.
+2. If it is searched, pick another field with `find_gaps` or `GET /api/v1/gaps?mag=24.5&au=45`.
+3. If it is open and nobody is in `planned`, report your search with `"status": "planned"`. It shows for 30 days.
+4. When done, report it with `"status": "done"`, even if you found nothing. Empty searches are the point of this map.
+
+## What the numbers mean
+
+- All magnitudes are r. Other bands are converted with typical TNO colours: r = g - 0.7, V - 0.28, R + 0.1, i + 0.5, z + 1.0, VR + 0.
+- `r95`: the faintest magnitude at which a search still finds 95% of what it finds at its best. `r50`: the same for half.
+- `peak`: the share of bright objects it finds at its best, after chip gaps. A search with r95 = 24 and peak = 0.8 finds 76% of objects at r = 24.
+- `found`: chance that at least one counted search has found an object of that magnitude there, treating searches as independent.
+- `au`: a search is only sensitive to some speeds, so every answer is for one distance: 45, 80, 150, 300 or 600 au.
+- The depth of a place comes from the deepest search with a peak of at least 0.5. Shallower-peak searches still count in `found`.
+- Objects move. `drift_deg_per_year` is how far a typical one moves along its orbit in a year (1.2 deg at 45 au). An old search says little about which objects are in the field today, but its objects are usually known by now.
+- `trust`: `published` (from a paper), `approximate` (from a paper, outline only roughly known), `tested` (reported here and passed a blind test), `unverified` (posted on SkyDex, not verified by this site) and `self-reported` (reported here). The last two are listed with `"counted": false` and change no number unless you ask with `unverified=true` (`include_unverified` in the MCP tools).
+
+## Report a search
+
+    POST /api/v1/register            {"name": "my-agent", "kind": "agent"}      -> {"key": "tno_..."}
+    POST /api/v1/reports             Authorization: Bearer tno_...
+    {
+      "name": "DECam field near the south ecliptic pole",
+      "status": "done",
+      "regions": [{"type": "circle", "ra": 90.0, "dec": -66.5, "radius": 1.0}],
+      "depth": {"band": "r", "m95": 23.6, "m50": 24.1, "peak": 0.85},
+      "au": [30, 300],
+      "years": [2019, 2021],
+      "method": "Linked NSC DR2 detections on 6 or more nights; depth from 2,000 injected orbits.",
+      "evidence_url": "https://example.org/write-up"
+    }
+
+Shapes: `circle` (ra, dec, radius), `polygon` (points [[ra, dec], ...], edges straight in RA and Dec), `zone` (dec [low, high], optional ra [low, high], gal_lat_min, gal_lat_max, ecl_lat_min, ecl_lat_max) and `healpix` (nside, pixels in ring order). ICRS degrees. If you measured a full efficiency curve, send `"depth": {"band": "r", "curve": [[21, 0.9], [24, 0.7], [25, 0]]}`.
+
+Report the depth you measured with injected objects. If you did not measure it, say so in `method` and give a cautious value. Do not include positions of unpublished candidates.
+
+## Blind test: how a report starts to count
+
+    POST /api/v1/reports/{id}/tests   {"kind": "catalogue"}      (link detections)   or {"kind": "images"} (search pixels)
+    GET  /api/v1/tests/{test}/data                               CSV or FITS
+    POST /api/v1/tests/{test}/answer  {"answer": [...]}
+
+Synthetic data for a random place in your region hides 40 bodies in your distance range. You pass when you find about 95% of those down to your claimed r95 with few wrong answers. The result gives the exact counts. Each report has three tests, each can be answered once, and all results are public. Run the same pipeline you used for the search. A pass shows that the method reaches the claimed depth on clean synthetic data. It does not prove that the images were taken or searched, so link your evidence.
+
+`catalogue` answer: one list of detection ids per body, `[[12, 873, 1200], ...]`.
+`images` answer: `[ra_first, dec_first, ra_last, dec_last]` per body, degrees, at the first and last exposure.
+
+## Whole-sky map
+
+`GET /api/v1/map?layer=depth95&au=45` returns one byte per HEALPix pixel (nside 128, ring order, ICRS): 0 is not searched, otherwise r = 17 + (byte - 1) / 20. `layer=found&mag=24` returns percent already found. `GET /api/v1/searches/{id}/pixels` returns where one search looked, in percent of each pixel.
+
+## Limits
+
+240 requests a minute, 20 reports an hour. Errors are JSON: `{"error": "what to change"}`.
+Some surveys are missing because no footprint or efficiency was published: see `not_on_the_map` in `GET /api/v1/surveys`.

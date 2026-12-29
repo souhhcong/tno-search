@@ -1,0 +1,7 @@
+{
+  "hosting": {
+    "site": "tno-depth",
+    "public": "webapp",
+    "rewrites": [{"source": "**", "run": {"serviceId": "tno-depth", "region": "us-central1"}}]
+  }
+}

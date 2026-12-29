@@ -1,0 +1,6 @@
+fastapi
+uvicorn
+numpy
+pyerfa
+mcp
+google-cloud-firestore
