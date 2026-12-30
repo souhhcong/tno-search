@@ -74,7 +74,7 @@ class View:
         distance = f"{self.au} au" + (f" ({NAMES[self.au]})" if self.au in NAMES else "")
         if self.place:
             return f"Has RA {self.place[0]:.1f}°, Dec {self.place[1]:+.1f}° been searched for TNOs at {distance}?"
-        return f"How many r = {self.mag:.1f} TNOs at {distance} are already found?" if self.found else f"Which sky has been searched for TNOs at {distance}?"
+        return f"How many r = {self.mag:.1f} TNOs at {distance} are already found?" if self.found else f"How deeply has the sky been searched for TNOs at {distance}?"
 
     @property
     def description(self):
