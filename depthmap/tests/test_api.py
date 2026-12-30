@@ -184,6 +184,14 @@ def test_roman_1020_covers_its_own_candidates(web):
             assert row["sets_depth"] == used and row["r50"] == pytest.approx(25.6 + .8, abs=.02)
 
 
+def test_roman_bulge_covers_its_own_objects_and_only_sets_a_depth(web):
+    for ra, dec in [(266.8055196, -29.4843594), (267.5596398, -30.0247543), (267.9552418, -30.1803001)]:     # GCS0390 to GCS0392
+        for extra, used in (("", False), ("&unverified=true", True)):
+            searches = web.get(f"/api/v1/depth?ra={ra}&dec={dec}&au=45{extra}").json()["searches"]
+            row = next(s for s in searches if s["id"] == "sd-bulge")
+            assert row["r50"] == pytest.approx(25.6 + 1, abs=.02) and row["sets_depth"] == used and not row["counted"]
+
+
 def test_depth_only_does_not_raise_discovery_probability(web):
     from app import healpix
     a, d = 340.408333, -7.626389
@@ -224,7 +232,8 @@ def test_new_skydex_fields_are_opt_in(web):
 
 @pytest.mark.parametrize("key, ra, dec, au, r95, r50, peak", [
     ("sd-xmmlss", 35.65, -4.85, 45, 27.3, 27.6, 1.), ("sd-cosmos14", 150.25, 2.23, 45, 26.1, 26.9, .69), ("sd-cosmos14", 150.25, 2.23, 150, 26.1, 26.8, .70),
-    ("sd-wbl360", 177.30, -3.65, 600, 25.2, 26.2, .81), ("sd-m31", 8.8886, 39.3223, 45, 23.1, 24.0, .67)])
+    ("sd-wbl360", 177.30, -3.65, 600, 25.2, 26.2, .81), ("sd-m31", 8.8886, 39.3223, 45, 23.1, 24.0, .67),
+    ("sd-xmmstack", 35.65, -4.85, 45, 27.87, 28.31, .75), ("sd-xmmstack", 35.65, -4.85, 300, 27.87, 28.31, .75)])
 def test_reviewed_skydex_searches(web, key, ra, dec, au, r95, r50, peak):
     for flag, counted in (("", False), ("&unverified=true", True)):
         row = next(s for s in web.get(f"/api/v1/depth?ra={ra}&dec={dec}&au={au}{flag}").json()["searches"] if s["id"] == key)
@@ -233,7 +242,7 @@ def test_reviewed_skydex_searches(web, key, ra, dec, au, r95, r50, peak):
 
 
 def test_reviewed_searches_end_where_they_were_tested(web):
-    for key, ra, dec, au in [("sd-xmmlss", 35.65, -4.85, 300), ("sd-cosmos14", 150.25, 2.23, 300), ("sd-m31", 8.8886, 39.3223, 150), ("sd-xmmlss", 38, -4.85, 45), ("sd-cosmos14", 150.62, 1.86, 45)]:
+    for key, ra, dec, au in [("sd-xmmstack", 35.65, -4.85, 600), ("sd-xmmstack", 38, -4.85, 45), ("sd-bulge", 268.032, -29.423, 80), ("sd-bulge", 267.2, -29.4, 45), ("sd-xmmlss", 35.65, -4.85, 300), ("sd-cosmos14", 150.25, 2.23, 300), ("sd-m31", 8.8886, 39.3223, 150), ("sd-xmmlss", 38, -4.85, 45), ("sd-cosmos14", 150.62, 1.86, 45)]:
         found = [s for s in web.get(f"/api/v1/depth?ra={ra}&dec={dec}&au={au}&unverified=true").json()["searches"] if s["id"] == key]
         assert not any(s["r95"] or s["peak"] for s in found)
 

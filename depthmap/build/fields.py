@@ -131,7 +131,7 @@ def megacam_chip(box, ra, dec, chip):
 
 
 def reviewed(box):
-    """SkyDex searches added on 29 December 2026 after their posts and tables were read."""
+    """SkyDex searches added after their posts and tables were read."""
     common = dict(trust="unverified", footprint="approximate")
     planted = [[float(x) for x in r.values()] for r in rows("xmm_lss.csv")]
     yield dict(common, id="sd-xmmlss", name="Roman XMM-LSS deep field", ref="@lbillings-pixel, SkyDex", years=[2026, 2026],
@@ -172,6 +172,19 @@ def reviewed(box):
                regions=[dict(shape=dict(type="circle", ra=float(r["ra"]), dec=float(r["dec"]), radius=.41), curve=0, fill=.70) for r in rows("roman_1020.csv")],
                curves=[C.table(C.logistic(C.MAGS - F087_TO_R, .9, 25.6, 25.2), 30, 150)],
                note="Seven fields, each seen on one date. The post finds half of its planted objects at AB 25.6–26.2; 25.6 is used here. They were planted in the source lists, not the images, so the true depth may be shallower. Curve shape and a move to r by 0.8 mag are assumed. Drawn as circles.")
+
+    outline = [[float(r["ra"]), float(r["dec"])] for r in rows("roman_1400.csv")]
+    yield dict(common, id="sd-xmmstack", name="Roman XMM-LSS stack", ref="Gioele Cerati, SkyDex", years=[2026, 2026],
+               url="https://skydex.org/gct-roman-xmm-lss-tnos", area=8.14,
+               regions=[dict(shape=dict(type="polygon", points=outline), curve=0, fill=8.14 / 9.72)],
+               curves=[C.table(C.logistic(C.MAGS - C.TO_R["F150W2"], .89, 27.31, 26.87), 28, 300)],
+               note="Same images as the Roman XMM-LSS deep field, added along the motion. Depth from 3,906 objects planted in the images at 28–300 au, for the search step alone. The outline is the sky seen in all three passes; the post searched 84% of it. Curve shape assumed. F146 moved to r by 1.0 mag.")
+
+    yield dict(common, id="sd-bulge", name="Roman Galactic bulge stack", ref="Gioele Cerati, SkyDex", years=[2026, 2026],
+               url="https://skydex.org/gct-roman-bulge-tnos", area=1.6, depth_only=True,
+               regions=[dict(shape=dict(type="polygon", points=[[float(r[f"ra{i}"]), float(r[f"dec{i}"])] for i in range(1, 5)]), curve=0, fill=1.) for r in rows("roman_1054.csv")],
+               curves=[C.table(C.logistic(C.MAGS - C.TO_R["F150W2"], .9, 25.6, 25.2), 28, 50)],
+               note="Six fields on one night, 29–30 September 2026. Half of the planted objects found at about F146 25.6, from 25.3 to 26.1 depending on the star density. The post gives no best share, 95% depth or distance range: 90%, 25.2 and 28–50 au, where its finds lie, are assumed. F146 moved to r by 1.0 mag.")
 
 
 def searched(box, survey):

@@ -31,6 +31,7 @@ Reports are kept in `depthmap-store.json`, or in Firestore when `FIRESTORE_PROJE
 | `build/fields.py` | Additional published and community fields, discovery curves, footprint metadata and the SkyDex searches added after review |
 | `build/spacewatch.py`, `build/coverage.py` | Convert the Spacewatch table and survey figures to field rectangles and approximate sky masks |
 | `build/archive_fields.py` | Converts journal tables, one figure and public observing logs to `searched.csv`, `hsc_ssp.csv` and `outlines.json` |
+| `build/roman_fields.py` | Outlines of two Roman searches, `roman_1054.csv` and `roman_1400.csv`, from the public image listing. Takes a few minutes, mostly waiting for the archive |
 | `build/build_surveys.py` | Makes `data/` from the survey papers; see [`build/SOURCES.md`](build/SOURCES.md) |
 | `build/motion.py` | Traces objects back to the date of each search and makes `data/motion.npz`, the share already found. Run it after every change to the surveys; it takes minutes |
 
