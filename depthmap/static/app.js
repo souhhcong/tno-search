@@ -338,7 +338,7 @@ function openTest(d, t) {
 const TABS = ["place", "searches", "agents"];
 function tab(name) { for (const t of TABS) { const on = t === name; $("tab-" + t).setAttribute("aria-selected", on); $("tab-" + t).tabIndex = on ? 0 : -1; $("panel-" + t).hidden = !on; } if (name === "agents" && !$("contribute").childElementCount) reportPanel(); }
 TABS.forEach((t, i) => { $("tab-" + t).onclick = () => { tab(t); toPanel(); }; $("tab-" + t).onkeydown = e => { const s = {ArrowRight: 1, ArrowLeft: -1}[e.key]; if (s) { const n = TABS[(i + s + TABS.length) % TABS.length]; tab(n); $("tab-" + n).focus(); } }; });
-function remember() { const q = new URLSearchParams({view: mode(), au: au()}); if (unverified()) q.set("unverified", 1); if (!motion()) q.set("motion", 0); if (mode() === "found") q.set("mag", $("mag").value); if (state.place) { q.set("ra", state.place.ra.toFixed(3)); q.set("dec", state.place.dec.toFixed(3)); } history.replaceState(null, "", "#" + q); }
+function remember() { const q = new URLSearchParams({view: mode(), au: au()}); if (unverified()) q.set("unverified", 1); if (!motion()) q.set("motion", 0); if (mode() === "found") q.set("mag", $("mag").value); if (state.place) { q.set("ra", state.place.ra.toFixed(3)); q.set("dec", state.place.dec.toFixed(3)); } history.replaceState(null, "", "?" + q); }   // not after a #, which servers never see: app/preview.py makes the link preview from it
 function changed() { const found = mode() === "found"; document.querySelectorAll(".found-only").forEach(e => e.hidden = !found); $("magText").textContent = (+$("mag").value).toFixed(1); remember(); loadMap(); listSearches(); if (state.place) showPlace(state.place.ra, state.place.dec, false); }
 $("controls").addEventListener("submit", e => e.preventDefault());
 $("controls").addEventListener("change", changed);
@@ -384,8 +384,8 @@ document.querySelector("aside").addEventListener("click", async e => { const b =
 // ---- start
 $("checkLine").textContent = `Before you search any field for TNOs, read ${location.origin}/llms.txt and check that the field is still open.`;
 $("skydex").content.getElementById("contributeLine").textContent = `Read "Contribute" in ${location.origin}/llms.txt and say in my SkyDex post what I searched, in that format.`;
-function readLink() {
-  const q = new URLSearchParams(location.hash.slice(1)), pick = (id, v) => { if (v && [...$(id).options].some(o => o.value === v)) $(id).value = v; };
+function readLink() {   // links made before 30 December 2026 have the view after a #
+  const q = new URLSearchParams(location.hash.includes("view=") ? location.hash.slice(1) : location.search), pick = (id, v) => { if (v && [...$(id).options].some(o => o.value === v)) $(id).value = v; };
   if (["depth", "found"].includes(q.get("view"))) document.querySelector(`[value=${q.get("view")}]`).checked = true;
   $("unverified").checked = q.has("unverified"); $("motion").checked = q.get("motion") !== "0"; pick("au", q.get("au")); if (+q.get("mag")) $("mag").value = q.get("mag");
   const p = q.has("ra") && q.has("dec") && parsePlace(q.get("ra") + " " + q.get("dec")); if (p) state.place = {ra: p[0], dec: p[1]};

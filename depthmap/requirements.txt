@@ -83,6 +83,8 @@ opentelemetry-api==1.46.2
     #   fastapi
     #   google-api-core
     #   mcp
+pillow==13.0.0
+    # via -r requirements.in
 proto-plus==1.29.0
     # via
     #   google-api-core

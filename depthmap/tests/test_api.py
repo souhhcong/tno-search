@@ -243,6 +243,30 @@ def test_link_preview(web):
     assert 'property="og:image" content="https://tno-depth.web.app/pictures/preview.png"' in page and "summary_large_image" in page
 
 
+def test_link_preview_follows_the_view(web):
+    import html, io, re
+    from PIL import Image
+    tag = lambda page, name: html.unescape(re.search(rf'property="{name}" content="([^"]*)"', page)[1])
+    pictures = set()
+    for query, words in {"view=depth&au=45": "45 au", "view=depth&au=600": "600 au (Planet Nine)", "view=found&au=600&mag=22.4": "r = 22.4", "view=found&au=600&motion=0&mag=22.4": "r = 22.4",
+                         "view=depth&au=600&unverified=1": "600 au", "view=depth&au=600&ra=214.000&dec=-12.500": "RA 214.0°, Dec -12.5°"}.items():
+        page = web.get("/?" + query).text
+        assert words in tag(page, "og:title") and tag(page, "og:url") == "https://tno-depth.web.app/?" + query
+        image = tag(page, "og:image")
+        assert image == "https://tno-depth.web.app/preview.png?" + query
+        r = web.get(image.removeprefix("https://tno-depth.web.app"))
+        assert r.status_code == 200 and r.headers["content-type"] == "image/png" and Image.open(io.BytesIO(r.content)).size == (1200, 630)
+        pictures.add(r.content)
+    assert len(pictures) == 6
+
+
+def test_link_preview_survives_bad_links(web):
+    for query in ("view=depth&au=x&mag=nan&ra=inf&dec=95", 'view="><script>&au=600"><script>&mag=1e999', "view=found&au=50&mag=&ra=1"):
+        page = web.get("/", params=query)
+        assert page.status_code == 200 and "<script>" not in page.text and "au=45" in page.text
+        assert web.get("/preview.png", params=query).status_code == 200
+
+
 def test_pictures_for_posts(web):
     for name in ("depth-light", "depth-dark", "found-light", "found-dark", "preview"):
         r = web.get(f"/pictures/{name}.png")

@@ -6,12 +6,13 @@ from typing import Annotated, Any, Literal
 
 from fastapi import Body, FastAPI, Header, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse
 from mcp.server.mcpserver import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
 from pydantic import Field
 
+from . import preview
 from .service import REPORTS_OPEN, Problem, Report, Service
 from .store import connect
 
@@ -278,13 +279,28 @@ def guide():
     return PlainTextResponse(agent_guide())
 
 
-FILES = {"": "index.html", "app.js": "app.js", "style.css": "style.css"}
+FILES = {"app.js": "app.js", "style.css": "style.css"}
 PICTURES = {p.name for p in (STATIC / "pictures").glob("*.png")}      # for posts elsewhere, made by build/sky_pictures.py
 
 
 @app.get("/", include_in_schema=False)
+def page(request: Request):
+    """The map. A link to a view gets the preview tags of that view."""
+    text = (STATIC / "index.html").read_text()
+    if "view" in request.query_params:
+        text = preview.tags(text, preview.View.read(request.query_params))
+    return HTMLResponse(text, headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/preview.png", include_in_schema=False)
+def preview_picture(request: Request):
+    service.limits.use("preview", caller(request), 60, 60)
+    view = preview.View.read(request.query_params)
+    return Response(preview.draw(service.map_bytes(*view.layer), view.found, view.caption, view.place), media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
+
+
 @app.get("/{name}", include_in_schema=False)
-def page(name: str = ""):
+def file(name: str):
     if name not in FILES:
         raise Problem(404, "No such page. The API is described at /llms.txt and /openapi.json.")
     return FileResponse(STATIC / FILES[name], headers={"Cache-Control": "no-cache"})

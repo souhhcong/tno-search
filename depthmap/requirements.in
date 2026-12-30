@@ -1,6 +1,7 @@
 fastapi
 uvicorn
 numpy
+pillow
 pyerfa
 mcp
 google-cloud-firestore

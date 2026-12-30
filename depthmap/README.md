@@ -23,6 +23,7 @@ Reports are kept in `depthmap-store.json`, or in Firestore when `FIRESTORE_PROJE
 | `app/raster.py`, `shapes.py`, `healpix.py` | Outlines to map pixels |
 | `app/curves.py` | Efficiency against magnitude and distance |
 | `app/blindtest.py` | Makes and grades the synthetic data |
+| `app/preview.py` | The title, text and picture that chats show under a link, for the view in the link (`/?view=depth&au=600`) |
 | `app/store.py` | Firestore or a file |
 | `build/skydex.py` | The original eight unverified searches from SkyDex, and posts added later |
 | `build/find_skydex.py` | Lists SkyDex posts that searched some sky, for a person to review and add |
