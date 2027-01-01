@@ -18,6 +18,7 @@
   "two-new-archival-cfht-megacam-tnos-wbl360-shift-and-stack": "Part of sd-wbl360",
   "euclid-dr1-faint-t-dwarf-candidates": "Not a TNO search",
   "decam-deep-s29-mba-batch": "Asteroid search",
-  "roman-ecliptic-stare-asteroids": "Asteroid search; slow movers removed"
+  "roman-ecliptic-stare-asteroids": "Asteroid search; slow movers removed",
+  "roman-1400-035m06-tno-diffimg-audit-null": "Same field as sd-xmmlss; its depth comes from an assumed model"
  }
 }

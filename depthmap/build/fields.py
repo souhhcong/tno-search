@@ -133,12 +133,14 @@ def megacam_chip(box, ra, dec, chip):
 def reviewed(box):
     """SkyDex searches added after their posts and tables were read."""
     common = dict(trust="unverified", footprint="approximate")
-    planted = [[float(x) for x in r.values()] for r in rows("xmm_lss.csv")]
+    planted, edge = ([[float(x) for x in r.values()] for r in rows(name)] for name in ("xmm_lss.csv", "xmm_lss_edge_planted.csv"))
     yield dict(common, id="sd-xmmlss", name="Roman XMM-LSS deep field", ref="@lbillings-pixel, SkyDex", years=[2026, 2026],
-               url="https://skydex.org/roman-1400-xmm-lss-tnos", area=9.5,
-               regions=[dict(shape=dict(type="polygon", points=[[float(r["ra"]), float(r["dec"])] for r in rows("xmm_lss_outline.csv")]), curve=0, fill=.98)],
-               curves=[shares("F087", 30, 150, [(low + .1, found / n) for low, n, found in planted])],
-               note="Depth from the post's planted objects at 30–150 au. They were planted in the source lists, not the images, so the true depth may be shallower. Outline drawn around its detections. F087 moved to r by 0.8 mag.")
+               url="https://skydex.org/roman-1400-xmm-lss-tnos", area=10.1,
+               regions=[dict(shape=dict(type="polygon", points=[[float(r["ra"]), float(r["dec"])] for r in rows("xmm_lss_outline.csv")]), curve=0, fill=.98),
+                        dict(shape=dict(type="healpix", nside=2048, pixels=[int(r["pixel"]) for r in rows("xmm_lss_edge.csv")]), curve=1, fill=1.)],
+               curves=[shares("F087", 30, 150, [(low + .1, found / n) for low, n, found in planted]),
+                       shares("F087", 30, 150, [(low + .25, found / n) for low, n, found in edge] + [(27.25, 0)])],
+               note="Depth from the post's planted objects at 30–150 au. They were planted in the source lists, not the images, so the true depth may be shallower. Outline drawn around its detections, plus the strip at the edge that a follow-up searched with later images and tested separately. F087 moved to r by 0.8 mag.")
 
     patches = [(4, 2), *((c, 3) for c in range(2, 7)), *((c, 4) for c in range(2, 7)), *((c, 5) for c in range(2, 6)), (4, 6)]
     yield dict(common, id="sd-cosmos14", name="Subaru HSC COSMOS 2014", ref="David Jiménez Alba, SkyDex", years=[2014, 2014],
@@ -178,7 +180,7 @@ def reviewed(box):
                url="https://skydex.org/gct-roman-xmm-lss-tnos", area=8.14,
                regions=[dict(shape=dict(type="polygon", points=outline), curve=0, fill=8.14 / 9.72)],
                curves=[C.table(C.logistic(C.MAGS - C.TO_R["F150W2"], .89, 27.31, 26.87), 28, 300)],
-               note="Same images as the Roman XMM-LSS deep field, added along the motion. Depth from 3,906 objects planted in the images at 28–300 au, for the search step alone. The outline is the sky seen in all three passes; the post searched 84% of it. Curve shape assumed. F146 moved to r by 1.0 mag.")
+               note="Same images as the Roman XMM-LSS deep field, added along the motion. Depth from 3,906 objects planted in the images at 28–300 au, for the search step alone. The outline is the sky seen in all three passes; the post searched 84% of it. A later search of 0.24 deg² at the edge has no depth of its own and is left out. Curve shape assumed. F146 moved to r by 1.0 mag.")
 
     yield dict(common, id="sd-bulge", name="Roman Galactic bulge stack", ref="Gioele Cerati, SkyDex", years=[2026, 2026],
                url="https://skydex.org/gct-roman-bulge-tnos", area=1.6, depth_only=True,
